@@ -151,13 +151,7 @@ export default function CorregirFacturaModal({ opened, onClose, pedido, onListo,
                     </div>
 
                     <div>
-                        <Group justify="space-between" mb={6} wrap="wrap" gap="xs">
-                            <Text size="sm" fw={600}>Renglones ({renglones.length}{sinLimiteRenglones ? '' : `/${CONFIG_FISCAL.maxRenglonesFactura}`})</Text>
-                            <Group gap="xs">
-                                <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={!sinLimiteRenglones && renglones.length >= CONFIG_FISCAL.maxRenglonesFactura} onClick={() => setRenglones((l) => [...l, { clave: clave(), productoId: null, aMano: false, nombre: '', cantidad: 1, precioUnitario: '', aplicaIva: !esNotaEntrega, afectaInventario: true }])}>Agregar producto</Button>
-                                <Button size="xs" variant="subtle" disabled={!sinLimiteRenglones && renglones.length >= CONFIG_FISCAL.maxRenglonesFactura} onClick={() => setRenglones((l) => [...l, { clave: clave(), productoId: null, aMano: true, nombre: '', cantidad: 1, precioUnitario: '', aplicaIva: !esNotaEntrega, afectaInventario: false }])}>Renglón a mano</Button>
-                            </Group>
-                        </Group>
+                        <Text size="sm" fw={600} mb={6}>Renglones ({renglones.length}{sinLimiteRenglones ? '' : `/${CONFIG_FISCAL.maxRenglonesFactura}`})</Text>
                         <Stack gap={6}>
                             {renglones.map((r) => (
                                 <Paper key={r.clave} withBorder p="xs" radius="md">
@@ -174,6 +168,10 @@ export default function CorregirFacturaModal({ opened, onClose, pedido, onListo,
                                 </Paper>
                             ))}
                         </Stack>
+                        <Group gap="xs" mt={8}>
+                            <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={!sinLimiteRenglones && renglones.length >= CONFIG_FISCAL.maxRenglonesFactura} onClick={() => setRenglones((l) => [...l, { clave: clave(), productoId: null, aMano: false, nombre: '', cantidad: 1, precioUnitario: '', aplicaIva: !esNotaEntrega, afectaInventario: true }])}>Agregar producto</Button>
+                            <Button size="xs" variant="subtle" disabled={!sinLimiteRenglones && renglones.length >= CONFIG_FISCAL.maxRenglonesFactura} onClick={() => setRenglones((l) => [...l, { clave: clave(), productoId: null, aMano: true, nombre: '', cantidad: 1, precioUnitario: '', aplicaIva: !esNotaEntrega, afectaInventario: false }])}>Renglón a mano</Button>
+                        </Group>
                         {totales && (
                             <Text size="sm" mt="xs" ta="right">Subtotal {simbolo}{nf(totales.subtotal)} · IVA {simbolo}{nf(totales.montoIva)}{totales.flete > 0 ? ` · Flete ${simbolo}${nf(totales.flete)}` : ''} · <b>Total {simbolo}{nf(totales.totalFinal)}</b></Text>
                         )}

@@ -1173,17 +1173,7 @@ export default function FacturacionDigitalPage() {
 
                             {/* Renglones */}
                             <Card withBorder radius="md" p="md">
-                                <Group justify="space-between" mb="sm">
-                                    <Text fw={700}>3. Renglones (Productos / Servicios)</Text>
-                                    <Button
-                                        size="xs"
-                                        variant="light"
-                                        leftSection={<IconPlus size={14} />}
-                                        onClick={() => setItems((prev) => [...prev, { codigo: '', descripcion: '', cantidad: 1, precioUnitario: 100, aplicaIva: true }])}
-                                    >
-                                        Agregar renglón
-                                    </Button>
-                                </Group>
+                                <Text fw={700} mb="sm">3. Renglones (Productos / Servicios)</Text>
 
                                 <Box style={{ overflowX: 'auto' }}>
                                     <Table withTableBorder fz="xs">
@@ -1269,6 +1259,17 @@ export default function FacturacionDigitalPage() {
                                         </Table.Tbody>
                                     </Table>
                                 </Box>
+
+                                <Group mt="sm">
+                                    <Button
+                                        size="xs"
+                                        variant="light"
+                                        leftSection={<IconPlus size={14} />}
+                                        onClick={() => setItems((prev) => [...prev, { codigo: '', descripcion: '', cantidad: 1, precioUnitario: 100, aplicaIva: true }])}
+                                    >
+                                        Agregar renglón
+                                    </Button>
+                                </Group>
 
                                 <Divider my="md" />
                                 <Group justify="space-between" align="center" wrap="wrap">

@@ -177,10 +177,10 @@ function FormularioRecibo({ opened, onClose, empleados, historial }) {
                         <Stack gap={6}>
                             <Text size="sm" fw={600}>Conceptos (los montos son editables)</Text>
                             {f.filas.map((fila, i) => (
-                                <Group key={i} gap="xs" wrap="nowrap" align="flex-end">
-                                    <TextInput style={{ flex: 1 }} placeholder="Concepto" value={fila.concepto} onChange={(e) => setFila(i, { concepto: e.currentTarget.value })} maxLength={120} />
-                                    <NumberInput w={130} placeholder="Asignación" min={0} decimalScale={2} thousandSeparator="." decimalSeparator="," hideControls value={fila.asignacion} onChange={(v) => setFila(i, { asignacion: v })} />
-                                    <NumberInput w={120} placeholder="Deducción" min={0} decimalScale={2} thousandSeparator="." decimalSeparator="," hideControls value={fila.deduccion} onChange={(v) => setFila(i, { deduccion: v })} />
+                                <Group key={i} gap="xs" wrap="wrap" align="flex-end">
+                                    <TextInput style={{ flex: '1 1 180px' }} placeholder="Concepto" value={fila.concepto} onChange={(e) => setFila(i, { concepto: e.currentTarget.value })} maxLength={120} />
+                                    <NumberInput style={{ flex: '1 1 110px' }} placeholder="Asignación" min={0} decimalScale={2} thousandSeparator="." decimalSeparator="," hideControls value={fila.asignacion} onChange={(v) => setFila(i, { asignacion: v })} />
+                                    <NumberInput style={{ flex: '1 1 110px' }} placeholder="Deducción" min={0} decimalScale={2} thousandSeparator="." decimalSeparator="," hideControls value={fila.deduccion} onChange={(v) => setFila(i, { deduccion: v })} />
                                     <ActionIcon variant="subtle" color="red" onClick={() => setF((x) => ({ ...x, filas: x.filas.filter((_, j) => j !== i) }))} disabled={f.filas.length <= 1}><IconTrash size={16} /></ActionIcon>
                                 </Group>
                             ))}

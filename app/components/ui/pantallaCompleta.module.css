@@ -14,8 +14,8 @@
   /* Sin el relleno que el tema le pone a todo Paper: el encabezado y el cuerpo ya tienen el suyo (en el teléfono sobraba espacio a los lados) */
   .content {
     --modal-content-flex: 0 0 100%;
-    --modal-content-max-height: none;
-    --modal-content-height: 100dvh;
+    --modal-content-max-height: var(--vv-height, none);
+    --modal-content-height: var(--vv-height, 100dvh);
     border-radius: 0 !important;
     padding: 0 !important;
   }

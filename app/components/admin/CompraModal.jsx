@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useDeferredValue, memo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue, useRef, memo } from 'react';
 import { 
     Modal, Button, Group, Title, TextInput, NumberInput, 
     Select, Paper, Stack, Grid, Table, ActionIcon,
@@ -172,6 +172,7 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
     });
 
     const [modalCrearProv, setModalCrearProv] = useState(false);
+    const buscadorRef = useRef(null);
 
     // La retención de IVA la practica la EMPRESA (agente de retención) sobre toda factura con IVA, sea cual sea el proveedor;
     // el porcentaje sale de la ficha del proveedor (75 % por defecto). Se puede dejar para el pago o no retener en una compra puntual.
@@ -803,7 +804,7 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
             style={{ display: 'flex', flexDirection: 'column', ...(isMobile ? {} : { flex: '0 0 clamp(280px, 26%, 390px)', minHeight: 0 }) }}>
             {!isMobile && <Group justify="space-between" mb={4}><Text fw={700} size="xs">Productos disponibles</Text><Text size="xs" c="dimmed">{coincidencias.length} encontrados</Text></Group>}
             <Group gap={6} wrap="nowrap" align="flex-start" mb={isMobile ? 6 : 6}>
-                <TextInput size={isMobile ? 'sm' : 'xs'} style={{ flex: 1, minWidth: 0 }} placeholder="Buscar producto por nombre o SKU..." value={busquedaProd} onChange={(e) => setBusquedaProd(e.currentTarget.value)} data-autofocus />
+                <TextInput ref={buscadorRef} size={isMobile ? 'sm' : 'xs'} style={{ flex: 1, minWidth: 0 }} placeholder="Buscar producto por nombre o SKU..." value={busquedaProd} onChange={(e) => setBusquedaProd(e.currentTarget.value)} data-autofocus />
                 <Button size={isMobile ? 'sm' : 'xs'} variant="light" color="teal" tt="none" style={{ flex: '0 0 auto' }} leftSection={<IconPlus size={14} />} onClick={() => setModalProductoNuevo(true)}>Nuevo</Button>
             </Group>
             <ScrollArea style={{ flex: 1, minHeight: 0 }} type="auto">
@@ -1014,6 +1015,17 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
                     </Paper>
                 );
             })}
+            {carritoCompra.length > 0 && (
+                <Button
+                    fullWidth size="sm" variant="light" color="blue" leftSection={<IconPlus size={16} />}
+                    onClick={() => {
+                        buscadorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        buscadorRef.current?.focus({ preventScroll: true });
+                    }}
+                >
+                    Agregar otro producto
+                </Button>
+            )}
         </Stack>
     );
 
@@ -1153,7 +1165,7 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
     );
 
     const pieMovil = (
-        <Box style={{ position: 'sticky', bottom: 0, zIndex: 15, background: '#fff', margin: '6px -8px -8px', padding: '8px 12px calc(8px + env(safe-area-inset-bottom))', boxShadow: '0 -6px 16px rgba(0,0,0,0.12)', borderTop: '1px solid var(--mantine-color-gray-3)' }}>
+        <Box className="pie-fijo-movil" style={{ position: 'sticky', bottom: 0, zIndex: 15, background: '#fff', margin: '6px -8px -8px', padding: '8px 12px calc(8px + env(safe-area-inset-bottom))', boxShadow: '0 -6px 16px rgba(0,0,0,0.12)', borderTop: '1px solid var(--mantine-color-gray-3)' }}>
             {!esGasto && <NumberInput size="xs" mb={6} label="Descuento del proveedor sobre la base (%)" min={0} max={100} decimalScale={4} suffix=" %" placeholder="0" value={descuentoPct} onChange={setDescuentoPct} hideControls />}
             <Group justify="space-between" mb={6} wrap="nowrap">
                 <Text size="xs" c="dimmed">{montoDescuento > 0 && <>Desc. −<PrecioVisual exacto valor={montoDescuento} simbolo={sim} size="xs" /> · </>}Subtotal<PrecioVisual exacto valor={subtotal} simbolo={sim} size="xs" />{esFactura && <> · IVA <PrecioVisual exacto valor={montoIva} simbolo={sim} size="xs" /></>}{montoRetencion > 0 && <Text span size="xs" c="red" fw={700}> · Ret. −<PrecioVisual exacto valor={montoRetencion} simbolo={sim} size="xs" /></Text>}</Text>

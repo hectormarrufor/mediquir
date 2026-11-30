@@ -1842,7 +1842,7 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
     // ---------------- Teléfono: pantalla completa en tres partes (productos, carrito, datos) y el total siempre abajo ----------------
 
     const contenidoTelefono = (
-        <Box style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', background: '#f1f3f7' }}>
+        <Box style={{ minHeight: 'var(--vv-height, 100dvh)', display: 'flex', flexDirection: 'column', background: '#f1f3f7' }}>
             <Box style={{
                 position: 'sticky',
                 top: 0,
@@ -1967,12 +1967,12 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
                         <Stack gap={6}>
                             <Group justify="space-between" px={2}>
                                 <Text size="xs" fw={700} c="blue.9">{carrito.length} {carrito.length === 1 ? 'producto' : 'productos'} · {unidadesCarrito} und</Text>
-                                <Group gap={4}>
-                                    {botonImportarIA}
-                                    <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={13} />} onClick={() => setVista('productos')}>Agregar</Button>
-                                </Group>
+                                {botonImportarIA}
                             </Group>
                             {tarjetasCarrito}
+                            <Button fullWidth size="sm" variant="light" color="blue" leftSection={<IconPlus size={16} />} onClick={() => setVista('productos')}>
+                                Agregar otro renglón
+                            </Button>
                         </Stack>
                     )
                 )}
@@ -2002,7 +2002,7 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
             </Box>
 
             {/* Total y botones siempre a la vista */}
-            <Box style={{
+            <Box className="pie-fijo-movil" style={{
                 position: 'sticky',
                 bottom: 0,
                 zIndex: 15,

@@ -231,20 +231,62 @@ html { scroll-behavior: smooth; }
 }
 
 /* Teléfonos y tabletas (pantalla táctil): con letra menor de 16 px el iPhone acerca la página al tocar un campo y la deja ampliada.
-   Sin !important: un campo que fija su propio tamaño (en línea) lo conserva. */
+   Se incluye .mantine-Input-input porque tiene mayor especificidad que input y fijaba 12-14 px en size="xs"/"sm". */
 @media (pointer: coarse) and (max-width: 61.99em) {
+  .mantine-Input-input {
+    --input-fz: 16px;
+    font-size: 16px;
+  }
+
   input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
   select,
   textarea {
     font-size: 16px;
+    scroll-margin-top: 96px;
+    scroll-margin-bottom: 120px;
   }
 }
 
-/* Teclado de Android/iOS abierto: todos los modales se centran en el área visible (useVisualViewport) */
+/* Teclado de Android/iOS abierto: viewport visible publicado por useVisualViewport */
+html[data-teclado] body {
+  padding-bottom: calc(var(--vv-kb, 0px) + var(--vv-height, 50dvh) * 0.4);
+}
+
 html[data-teclado] .mantine-Modal-inner {
-  top: var(--vv-top);
+  top: var(--vv-top, 0px);
   bottom: auto;
-  height: var(--vv-height);
+  height: var(--vv-height, 100dvh);
   padding-top: 0;
   padding-bottom: 0;
+}
+
+html[data-teclado] .mantine-Modal-content {
+  max-height: var(--vv-height, 100dvh) !important;
+  overflow-y: auto !important;
+}
+
+html[data-teclado] .mantine-Modal-body {
+  padding-bottom: calc(var(--vv-height, 50dvh) * 0.45);
+}
+
+html[data-teclado] .mantine-Drawer-inner {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--vv-height, 100dvh);
+}
+
+html[data-teclado] .mantine-Drawer-content {
+  height: var(--vv-height, 100dvh) !important;
+  max-height: var(--vv-height, 100dvh) !important;
+  overflow-y: auto !important;
+}
+
+html[data-teclado] .mantine-Drawer-body {
+  padding-bottom: calc(var(--vv-height, 50dvh) * 0.45);
+}
+
+@media (max-width: 48em) {
+  html[data-teclado] .pie-fijo-movil {
+    position: static !important;
+  }
 }
