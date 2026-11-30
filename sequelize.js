@@ -20,16 +20,32 @@ if (!globalForDb.sequelize) {
     pool: {
       max: 2,           // 1 para una transacción + 1 de holgura; techo = instancias × 2
       min: 0,
-      // Una conexión ociosa vive como máximo idle + evict (~3 s), siempre por debajo del
-      // idle_session_timeout del servidor (5 s). Con idle 4000 llegaba a ~5 s y a veces se
-      // reutilizaba una conexión que Aiven ya había cerrado ("Connection terminated unexpectedly").
-      idle: 2000,
-      evict: 1000,
+      // Una conexión ociosa vive como máximo idle + evict (~2 s), siempre por debajo del
+      // idle_session_timeout del servidor (5 s) para evitar reutilizar sockets cerrados por Aiven.
+      idle: 1500,
+      evict: 500,
       acquire: 15000,   // falla antes del maxDuration en vez de colgarse
+    },
+    retry: {
+      max: 3,
+      backoffBase: 250,
+      backoffExponent: 1.5,
+      match: [
+        /Connection terminated unexpectedly/i,
+        /Connection terminated due to connection timeout/i,
+        /ECONNRESET/i,
+        /ETIMEDOUT/i,
+        /EPIPE/i,
+        /too many clients/i,
+        /remaining connection slots/i,
+        /SequelizeConnectionError/i,
+        /SequelizeConnectionAcquireTimeoutError/i,
+      ],
     },
     dialectOptions: {
       useUTC: false,
       timezone: 'America/Caracas',
+      connectionTimeoutMillis: 10000,
       ssl: {
         require: true,
         rejectUnauthorized: false

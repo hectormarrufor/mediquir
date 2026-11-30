@@ -9,27 +9,54 @@ const { Op } = db.Sequelize;
 let initPromise = null;
 let tieneAprobacionCol = null;
 
+const COLS_NOTAS = ['afectaCxc', 'aprobacionEstado'];
+const COLS_VENTAS = [
+    'empaqueNcEstado',
+    'empaqueNcResueltoAt',
+    'empaqueNcResueltoPorId',
+    'empaqueNcNota',
+    'empaqueNcSnapshot',
+];
+
 /**
  * Asegura en caliente las columnas nuevas de Ventas y NotasFiscales (idempotente, fuera de transacción).
+ * Solo ejecuta ALTER TABLE si falta alguna columna para evitar ACCESS EXCLUSIVE LOCK en arranques en frío.
  * También detecta si existe "aprobacionEstado" en NotasFiscales para filtrar notas pendientes de aprobación.
  */
 export async function asegurarColumnasEmpaqueNotas() {
     if (!initPromise) {
         initPromise = (async () => {
-            await sequelize.query(`ALTER TABLE "NotasFiscales" ADD COLUMN IF NOT EXISTS "afectaCxc" BOOLEAN`);
-            await sequelize.query(`
-                ALTER TABLE "Ventas"
-                    ADD COLUMN IF NOT EXISTS "empaqueNcEstado" VARCHAR(20),
-                    ADD COLUMN IF NOT EXISTS "empaqueNcResueltoAt" TIMESTAMPTZ,
-                    ADD COLUMN IF NOT EXISTS "empaqueNcResueltoPorId" INTEGER,
-                    ADD COLUMN IF NOT EXISTS "empaqueNcNota" TEXT,
-                    ADD COLUMN IF NOT EXISTS "empaqueNcSnapshot" JSONB
-            `);
             const cols = await sequelize.query(
-                `SELECT 1 AS ok FROM information_schema.columns WHERE table_name = 'NotasFiscales' AND column_name = 'aprobacionEstado' LIMIT 1`,
-                { type: sequelize.QueryTypes.SELECT },
+                `SELECT table_name, column_name
+                 FROM information_schema.columns
+                 WHERE table_schema = current_schema()
+                   AND (
+                     (table_name = 'NotasFiscales' AND column_name IN (:colsNotas))
+                     OR (table_name = 'Ventas' AND column_name IN (:colsVentas))
+                   )`,
+                {
+                    replacements: { colsNotas: COLS_NOTAS, colsVentas: COLS_VENTAS },
+                    type: sequelize.QueryTypes.SELECT,
+                },
             );
-            tieneAprobacionCol = cols.length > 0;
+
+            const notasCols = new Set(cols.filter((c) => c.table_name === 'NotasFiscales').map((c) => c.column_name));
+            const ventasCols = new Set(cols.filter((c) => c.table_name === 'Ventas').map((c) => c.column_name));
+
+            if (!notasCols.has('afectaCxc')) {
+                await sequelize.query(`ALTER TABLE "NotasFiscales" ADD COLUMN IF NOT EXISTS "afectaCxc" BOOLEAN`);
+            }
+            if (COLS_VENTAS.some((col) => !ventasCols.has(col))) {
+                await sequelize.query(`
+                    ALTER TABLE "Ventas"
+                        ADD COLUMN IF NOT EXISTS "empaqueNcEstado" VARCHAR(20),
+                        ADD COLUMN IF NOT EXISTS "empaqueNcResueltoAt" TIMESTAMPTZ,
+                        ADD COLUMN IF NOT EXISTS "empaqueNcResueltoPorId" INTEGER,
+                        ADD COLUMN IF NOT EXISTS "empaqueNcNota" TEXT,
+                        ADD COLUMN IF NOT EXISTS "empaqueNcSnapshot" JSONB
+                `);
+            }
+            tieneAprobacionCol = notasCols.has('aprobacionEstado');
         })().catch((err) => {
             initPromise = null;
             throw err;

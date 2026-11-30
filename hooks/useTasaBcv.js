@@ -15,9 +15,10 @@ export function useTasaBcv() {
             if (!(tasa > 0)) throw new Error('Tasa BCV inválida');
             return tasa;
         },
-        staleTime: 10 * 60 * 1000,
-        refetchInterval: 10 * 60 * 1000,
-        retry: 2,
+        staleTime: 30 * 60 * 1000,
+        refetchInterval: 30 * 60 * 1000,
+        refetchIntervalInBackground: false,
+        retry: 1,
     });
     return { tasa: data ?? null, cargando: isLoading, error: isError };
 }

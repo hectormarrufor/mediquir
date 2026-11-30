@@ -20,8 +20,8 @@ export function useUnreadCount() {
     return useQuery({
         queryKey: KEY_CONTEO,
         enabled: Boolean(isAuthenticated),
-        staleTime: 30_000,
-        refetchInterval: 60_000,
+        staleTime: 60_000,
+        refetchInterval: 180_000,
         refetchIntervalInBackground: false,
         queryFn: async () => (await getJson('/api/notificaciones?soloConteo=1')).unreadCount,
     });

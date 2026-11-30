@@ -20,10 +20,17 @@ const DIA = `(v."createdAt" AT TIME ZONE 'America/Caracas')::date`;
 const HOY = `(now() AT TIME ZONE 'America/Caracas')::date`;
 const IVA_USD = `(CASE WHEN v."moneda" = 'BS' THEN v."montoIva" / NULLIF(v."tasaCambio", 0) ELSE v."montoIva" END)`;
 
+const TTL_RESUMEN_MS = 15_000;
+let cacheResumen = { t: 0, payload: null };
+
 // Pulso del negocio para el panel de inicio: ventas de hoy y de la semana, deudas, pedidos pendientes y stock bajo
 export async function GET() {
     const acceso = await requerirNoVendedor();
     if (acceso.error) return acceso.error;
+
+    if (cacheResumen.payload && Date.now() - cacheResumen.t < TTL_RESUMEN_MS) {
+        return NextResponse.json(cacheResumen.payload);
+    }
 
     try {
         await asegurarColumnasEmpaqueNotas();
@@ -118,12 +125,14 @@ export async function GET() {
         for (const a of empacadosAnalisis.values()) if (a?.bloqueaDespacho) empacadosConNcPendiente++;
 
         const cambio = ventas.ayerTotal > 0 ? ((ventas.hoyTotal - ventas.ayerTotal) / ventas.ayerTotal) * 100 : null;
-        return NextResponse.json({
+        const payload = {
             ventas: { ...ventas, cambioVsAyer: cambio },
             serie,
             porCobrar: cobrar, porPagar: pagar, pedidos: { ...pedidos, empacadosConNcPendiente, listaPorEmpacar: porEmpacarLista }, tienda, ivaMes: iva.mes, alertas,
             stockBajo: { total: stockBajo.length, agotados: stockBajo.filter((p) => p.stock <= 0).length, top: stockBajo.slice(0, 5) },
-        });
+        };
+        cacheResumen = { t: Date.now(), payload };
+        return NextResponse.json(payload);
     } catch (error) {
         console.error('Resumen del panel:', error);
         return NextResponse.json({ error: 'No se pudo cargar el resumen' }, { status: 500 });

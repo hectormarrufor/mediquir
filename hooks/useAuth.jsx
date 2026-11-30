@@ -26,9 +26,8 @@ export function AuthProvider({ children }) {
                 const data = await response.json();
                 setUser(data);
                 return data;
-            } else {
-                // SI LA RESPUESTA NO ES OK (Ej: 401 porque borraste el usuario)
-                // Ejecutamos logout automático si había un usuario cargado previamente
+            } else if (response.status === 401) {
+                // Solo invalidar sesión si el servidor confirma 401; errores 500/503 por cortes breves de BD no expulsan al usuario
                 if (user) {
                     console.warn("Sesión invalidada por el servidor");
                     await logout(false); // false = no notificar, o manejar silencioso
@@ -38,7 +37,6 @@ export function AuthProvider({ children }) {
             }
         } catch (error) {
             console.error("Error fetching session", error);
-            setUser(null);
         } finally {
             setLoading(false);
         }

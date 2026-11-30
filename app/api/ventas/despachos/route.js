@@ -19,25 +19,31 @@ const { sequelize, Venta, SalidaInventario, User, Empleado } = db;
 let tablaDespachosLista = false;
 async function asegurarTablaDespachos(transaction) {
     if (tablaDespachosLista) return;
-    await sequelize.query(
-        `CREATE TABLE IF NOT EXISTS "DespachosAgencia" (
-            "id" SERIAL PRIMARY KEY,
-            "numero" VARCHAR(30) NOT NULL UNIQUE,
-            "agencia" VARCHAR(120) NOT NULL,
-            "choferNombre" VARCHAR(120) NOT NULL,
-            "choferCedula" VARCHAR(30) NOT NULL,
-            "choferEmpresa" VARCHAR(120) NOT NULL,
-            "firmaChoferUrl" TEXT NOT NULL,
-            "facturasConfirmadas" BOOLEAN NOT NULL DEFAULT TRUE,
-            "entregadoPorId" INTEGER,
-            "entregadoPorNombre" VARCHAR(120),
-            "observacion" TEXT,
-            "ventas" JSONB NOT NULL DEFAULT '[]'::jsonb,
-            "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )`,
-        { transaction }
+    const [existe] = await sequelize.query(
+        `SELECT to_regclass('public."DespachosAgencia"') AS t`,
+        { type: sequelize.QueryTypes.SELECT, transaction }
     );
+    if (!existe?.t) {
+        await sequelize.query(
+            `CREATE TABLE IF NOT EXISTS "DespachosAgencia" (
+                "id" SERIAL PRIMARY KEY,
+                "numero" VARCHAR(30) NOT NULL UNIQUE,
+                "agencia" VARCHAR(120) NOT NULL,
+                "choferNombre" VARCHAR(120) NOT NULL,
+                "choferCedula" VARCHAR(30) NOT NULL,
+                "choferEmpresa" VARCHAR(120) NOT NULL,
+                "firmaChoferUrl" TEXT NOT NULL,
+                "facturasConfirmadas" BOOLEAN NOT NULL DEFAULT TRUE,
+                "entregadoPorId" INTEGER,
+                "entregadoPorNombre" VARCHAR(120),
+                "observacion" TEXT,
+                "ventas" JSONB NOT NULL DEFAULT '[]'::jsonb,
+                "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )`,
+            { transaction }
+        );
+    }
     tablaDespachosLista = true;
 }
 

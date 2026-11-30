@@ -65,8 +65,8 @@ export default function DespachosPendientesPage() {
     const { data, isLoading, error } = useQuery({
         queryKey: ['ventas', 'despachos-pendientes'],
         queryFn: () => pedirJson('/api/ventas/despachos'),
-        refetchInterval: 45000,
-        refetchOnWindowFocus: true,
+        refetchInterval: 120_000,
+        refetchOnWindowFocus: false,
     });
 
     const { data: dataChoferes } = useQuery({

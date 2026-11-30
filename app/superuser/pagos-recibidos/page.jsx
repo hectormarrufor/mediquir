@@ -110,7 +110,7 @@ export default function PagosRecibidosPage() {
             if (!res.ok) throw new Error('Error al cargar');
             return res.json();
         },
-        refetchInterval: 15000 // Se actualiza solo cada 15 segundos para ver los pagos caer en vivo
+        refetchInterval: 60_000 // Refresco moderado para no saturar conexiones de BD
     });
 
     const formatoMoneda = (monto) => new Intl.NumberFormat('es-VE', { 
@@ -128,7 +128,7 @@ export default function PagosRecibidosPage() {
             if (!res.ok) throw new Error('Error al cargar');
             return res.json();
         },
-        refetchInterval: 30000
+        refetchInterval: 90_000
     });
     const ETIQUETA_INTENTO = { NO_ENCONTRADO: ['orange', 'Referencia sin SMS'], MONTO: ['red', 'Monto distinto'], BLOQUEADO: ['red', 'Bloqueado'], REGISTRADO_MANUAL: ['blue', 'Por verificar'] };
 

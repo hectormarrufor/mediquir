@@ -24,7 +24,7 @@ export default function B2BPedidoDetalle() {
     const [cancelando, setCancelando] = useState(false);
     const [modalCancelar, { open: abrirCancelar, close: cerrarCancelar }] = useDisclosure(false);
 
-    const { data: p, isLoading, error } = useQuery({ queryKey: ['b2b', 'pedido', id], queryFn: () => pedirJson(`/api/b2b/pedidos/${id}`), refetchInterval: 60000 });
+    const { data: p, isLoading, error } = useQuery({ queryKey: ['b2b', 'pedido', id], queryFn: () => pedirJson(`/api/b2b/pedidos/${id}`), refetchInterval: 120_000 });
 
     const cancelar = async () => {
         setCancelando(true);

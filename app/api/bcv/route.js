@@ -44,6 +44,11 @@ const fetchBinanceData = async (tradeType, amount = null, limit = 5) => {
     }
 };
 
+// Caché en memoria por instancia para evitar golpear la BD en cada carga de página
+const TTL_BCV_MS = 5 * 60_000;
+const HEADERS_BCV = { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' };
+let cacheBcv = { fecha: '', payload: null, t: 0 };
+
 export async function GET(request) {
     try {
         // Capturar parámetros de la URL
@@ -63,18 +68,28 @@ export async function GET(request) {
         const fechaActual = fechaCaracas; 
         const horaActual = horaCaracas;
 
+        if (!forceUpdate && cacheBcv.payload && cacheBcv.fecha === fechaActual && Date.now() - cacheBcv.t < TTL_BCV_MS) {
+            return NextResponse.json(cacheBcv.payload, { headers: HEADERS_BCV });
+        }
+
         // 1. La tasa que rige HOY: la más reciente con fecha valor <= hoy (la de mañana puede estar ya guardada y no se usa todavía)
         const vigenteHoy = () => BcvPrecioHistorico.findOne({ where: { fecha: { [Op.lte]: fechaActual } }, order: [['fecha', 'DESC'], ['id', 'DESC']] });
         const existingPrice = await vigenteHoy();
-        const respuestaBD = (fila, origen) => NextResponse.json({
-            message: 'Precios obtenidos de base de datos',
-            precio: parseFloat(fila.monto),        // USD BCV
-            eur: parseFloat(fila.montoEur || 0),   // EUR BCV
-            usdt: parseFloat(fila.montoUsdt || 0), // USDT Binance
-            fecha: fila.fecha,
-            hora: fila.hora,
-            origen,
-        });
+        const respuestaBD = (fila, origen) => {
+            const payload = {
+                message: 'Precios obtenidos de base de datos',
+                precio: parseFloat(fila.monto),        // USD BCV
+                eur: parseFloat(fila.montoEur || 0),   // EUR BCV
+                usdt: parseFloat(fila.montoUsdt || 0), // USDT Binance
+                fecha: fila.fecha,
+                hora: fila.hora,
+                origen,
+            };
+            if (fila.fecha === fechaActual) {
+                cacheBcv = { fecha: fechaActual, payload, t: Date.now() };
+            }
+            return NextResponse.json(payload, { headers: HEADERS_BCV });
+        };
 
         if (existingPrice && existingPrice.fecha === fechaActual && !forceUpdate) return respuestaBD(existingPrice, 'base_de_datos');
 
@@ -153,7 +168,7 @@ export async function GET(request) {
         const resultRecord = (await vigenteHoy()) || { monto: precioDolarBCV, montoEur: datosAGuardar.montoEur, montoUsdt: datosAGuardar.montoUsdt, fecha: bcv.fechaValor, hora: horaActual };
 
 
-        return NextResponse.json({
+        const payloadFinal = {
             message: 'Tasas procesadas exitosamente',
             precio: parseFloat(resultRecord.monto),       // Mantengo key 'precio' por compatibilidad con tu front
             eur: parseFloat(resultRecord.montoEur),
@@ -161,7 +176,11 @@ export async function GET(request) {
             fecha: resultRecord.fecha,
             hora: resultRecord.hora,
             origen: operacion
-        });
+        };
+        if (resultRecord.fecha === fechaActual) {
+            cacheBcv = { fecha: fechaActual, payload: payloadFinal, t: Date.now() };
+        }
+        return NextResponse.json(payloadFinal, { headers: HEADERS_BCV });
 
     } catch (error) {
         console.error('Error API Tasas:', error.message);

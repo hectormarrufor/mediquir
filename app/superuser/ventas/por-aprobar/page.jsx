@@ -24,7 +24,7 @@ export default function PorAprobarPage() {
     const [aprobando, setAprobando] = useState(null);
 
     const { data, isLoading, error } = useQuery({
-        queryKey: ['por-aprobar'], refetchInterval: 30000,
+        queryKey: ['por-aprobar'], refetchInterval: 90_000,
         queryFn: async () => {
             const res = await fetch('/api/ventas/por-aprobar');
             const cuerpo = await res.json().catch(() => ({}));

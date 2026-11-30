@@ -39,7 +39,7 @@ export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClos
         queryKey: ['tarea-comentarios', tarea?.id],
         enabled: opened && Boolean(tarea?.id),
         queryFn: () => pedir(`/api/tareas/${tarea.id}/comentarios`),
-        refetchInterval: opened ? 20000 : false,
+        refetchInterval: opened ? 60_000 : false,
     });
     useEffect(() => { finConversacion.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [conversacion?.length]);
 

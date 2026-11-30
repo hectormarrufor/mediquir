@@ -18,7 +18,7 @@ export default function PorImprimirPage() {
     const volver = useVolver('/superuser');
     const telefono = useEsTelefono();
     const { data, isLoading, error } = useQuery({
-        queryKey: ['por-imprimir'], refetchInterval: 30000, refetchOnWindowFocus: true,
+        queryKey: ['por-imprimir'], refetchInterval: 90_000,
         queryFn: async () => {
             const res = await fetch('/api/ventas/por-imprimir');
             const cuerpo = await res.json().catch(() => ({}));

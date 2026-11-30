@@ -197,7 +197,7 @@ export default function TareasPanel() {
 
     const { data, isLoading, error } = useQuery({
         queryKey: ['tareas'], enabled: Boolean(user?.id),
-        queryFn: () => pedir('/api/tareas'), refetchInterval: 60000, refetchOnWindowFocus: true,
+        queryFn: () => pedir('/api/tareas'), staleTime: 60_000, refetchInterval: 180_000, refetchOnWindowFocus: false,
     });
     const yo = data?.yo;
     const hoy = data?.hoy;

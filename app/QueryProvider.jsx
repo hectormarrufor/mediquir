@@ -16,7 +16,9 @@ export default function ReactQueryProvider({ children }) {
             staleTime: 1000 * 60 * 5, // 5 minutos
             gcTime: 1000 * 60 * 30,   // 30 minutos
             retry: 1,                 // reintenta 1 vez si falla
+            retryDelay: 1000,
             refetchOnWindowFocus: false, // no refetch al volver a la pestaña (útil en móvil)
+            refetchIntervalInBackground: false, // no saturar Aiven desde pestañas ocultas
           },
         },
       })

@@ -186,7 +186,7 @@ export default function DashboardVendedor() {
     const [tomandoId, setTomandoId] = useState(null);
 
     const porImprimir = useQuery({
-        queryKey: ['por-imprimir-conteo'], refetchInterval: 60000, refetchOnWindowFocus: true, retry: false,
+        queryKey: ['por-imprimir-conteo'], staleTime: 60_000, refetchInterval: 180_000, refetchOnWindowFocus: false, retry: false,
         queryFn: () => pedirJson('/api/ventas/por-imprimir'),
     });
     const nImprimir = porImprimir.data?.total ?? 0;
@@ -194,8 +194,9 @@ export default function DashboardVendedor() {
     const { data, isLoading, error } = useQuery({
         queryKey: ['vendedor', 'resumen'],
         queryFn: () => pedirJson('/api/vendedor/resumen'),
-        refetchInterval: 60000,
-        refetchOnWindowFocus: true,
+        staleTime: 60_000,
+        refetchInterval: 180_000,
+        refetchOnWindowFocus: false,
     });
 
     const firmar = async () => {

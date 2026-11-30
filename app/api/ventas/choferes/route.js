@@ -7,19 +7,25 @@ export const dynamic = 'force-dynamic';
 let tablaLista = false;
 async function asegurarTablaChoferes(transaction) {
     if (tablaLista) return;
-    await sequelize.query(
-        `CREATE TABLE IF NOT EXISTS "Choferes" (
-            "id" SERIAL PRIMARY KEY,
-            "nombre" VARCHAR(120) NOT NULL,
-            "cedula" VARCHAR(30) NOT NULL UNIQUE,
-            "empresa" VARCHAR(120) NOT NULL,
-            "telefono" VARCHAR(40),
-            "entregas" INTEGER NOT NULL DEFAULT 1,
-            "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )`,
-        { transaction }
+    const [existe] = await sequelize.query(
+        `SELECT to_regclass('public."Choferes"') AS t`,
+        { type: sequelize.QueryTypes.SELECT, transaction }
     );
+    if (!existe?.t) {
+        await sequelize.query(
+            `CREATE TABLE IF NOT EXISTS "Choferes" (
+                "id" SERIAL PRIMARY KEY,
+                "nombre" VARCHAR(120) NOT NULL,
+                "cedula" VARCHAR(30) NOT NULL UNIQUE,
+                "empresa" VARCHAR(120) NOT NULL,
+                "telefono" VARCHAR(40),
+                "entregas" INTEGER NOT NULL DEFAULT 1,
+                "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )`,
+            { transaction }
+        );
+    }
     tablaLista = true;
 }
 

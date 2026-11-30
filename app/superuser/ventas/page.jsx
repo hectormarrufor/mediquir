@@ -243,11 +243,11 @@ export default function VentasDashboard() {
     const telefono = useEsTelefono();
     // Cuántos documentos de vendedores esperan aprobación (solo responde para quien los aprueba: jolexi y el usuario 1)
     const porImprimir = useQuery({
-        queryKey: ['por-imprimir-conteo'], retry: false, refetchInterval: 60000,
+        queryKey: ['por-imprimir-conteo'], retry: false, staleTime: 60_000, refetchInterval: 180_000,
         queryFn: async () => { const r = await fetch('/api/ventas/por-imprimir'); return r.ok ? r.json() : null; },
     });
     const porAprobar = useQuery({
-        queryKey: ['por-aprobar-conteo'], enabled: !esVendedor, retry: false, refetchInterval: 60000,
+        queryKey: ['por-aprobar-conteo'], enabled: !esVendedor, retry: false, staleTime: 60_000, refetchInterval: 180_000,
         queryFn: async () => { const r = await fetch('/api/ventas/por-aprobar'); return r.ok ? r.json() : null; },
     });
 

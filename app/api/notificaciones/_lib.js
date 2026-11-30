@@ -16,6 +16,9 @@ export async function getSesion() {
     }
 }
 
+const TTL_VIS_MS = 5 * 60_000;
+const cacheVisibilidad = new Map();
+
 // Devuelve el fragmento SQL (alias "Notificacion") con las notificaciones que ese usuario puede ver:
 // globales, dirigidas a él, o a alguno de sus departamentos / puestos.
 // Todo valor va escapado con sequelize.escape: antes se interpolaban nombres de puestos y
@@ -23,6 +26,9 @@ export async function getSesion() {
 export async function getVisibilidadSql(usuarioId) {
     const uid = Number(usuarioId);
     if (!Number.isInteger(uid)) throw new Error('Usuario inválido');
+
+    const hit = cacheVisibilidad.get(uid);
+    if (hit && Date.now() - hit.t < TTL_VIS_MS) return hit.sql;
 
     const usuario = await User.findByPk(uid, {
         attributes: ['id', 'clienteId'],
@@ -42,7 +48,12 @@ export async function getVisibilidadSql(usuarioId) {
 
     // Un cliente del portal (o cualquier usuario sin ficha de empleado) SOLO ve lo dirigido a él. Las notificaciones globales y las de
     // departamentos o puestos son internas del personal (pedidos, cobros, novedades...): nunca deben llegarle.
-    if (usuario.clienteId || !usuario.empleado) return `("Notificacion"."usuarioId" = ${uid})`;
+    if (usuario.clienteId || !usuario.empleado) {
+        const sql = `("Notificacion"."usuarioId" = ${uid})`;
+        if (cacheVisibilidad.size > 200) cacheVisibilidad.clear();
+        cacheVisibilidad.set(uid, { sql, t: Date.now() });
+        return sql;
+    }
 
     const puestos = [...new Set(usuario.empleado?.puestos?.map((p) => p.nombre) || [])];
     const deptos = [...new Set(usuario.empleado?.puestos?.map((p) => p.departamento?.nombre).filter(Boolean) || [])];
@@ -57,7 +68,10 @@ export async function getVisibilidadSql(usuarioId) {
     if (deptos.length) condiciones.push(`("Notificacion"."departamentosObjetivo"::jsonb ?| ${array(deptos)})`);
     if (puestos.length) condiciones.push(`("Notificacion"."puestosObjetivo"::jsonb ?| ${array(puestos)})`);
 
-    return `(${condiciones.join(' OR ')})`;
+    const sql = `(${condiciones.join(' OR ')})`;
+    if (cacheVisibilidad.size > 200) cacheVisibilidad.clear();
+    cacheVisibilidad.set(uid, { sql, t: Date.now() });
+    return sql;
 }
 
 // Subconsulta: ¿este usuario ya leyó la notificación? (usa el alias "Notificacion")
