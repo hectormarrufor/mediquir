@@ -10,11 +10,11 @@ import { IconBell, IconBellOff, IconBellRinging, IconChecks, IconChevronRight } 
 import { useMarcarLeidas, useUltimasNotificaciones } from '@/hooks/useNotificaciones';
 import { getTipoMeta, tiempoRelativo } from '@/app/components/nav/notificacionesUi';
 
-// Ventanita compacta en /superuser con las últimas 3 notificaciones en tiempo real.
+// Ventanita compacta en /superuser con las últimas 6 notificaciones en tiempo real.
 // Si hay notificaciones sin leer pulsa en rojo; al pasar el mouse o hacer focus sobre una se marca como leída.
 export default function UltimasNotificacionesCard() {
     const router = useRouter();
-    const { data, isLoading } = useUltimasNotificaciones(3);
+    const { data, isLoading } = useUltimasNotificaciones(6);
     const marcar = useMarcarLeidas();
 
     const lista = data?.data || [];
@@ -162,7 +162,7 @@ export default function UltimasNotificacionesCard() {
                 </Group>
             ) : (
                 <Stack gap={6}>
-                    {lista.slice(0, 3).map((notif) => {
+                    {lista.slice(0, 6).map((notif) => {
                         const { color, icon } = getTipoMeta(notif.tipo, 15);
                         const noLeida = !notif.leida;
                         return (
