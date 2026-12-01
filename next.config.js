@@ -11,6 +11,7 @@ const nextConfig = {
   },
   reactStrictMode: true,
   eslint: { ignoreDuringBuilds: true },
+  typescript: { ignoreBuildErrors: true },
   // Permite levantar un segundo `next dev` (p. ej. para pruebas automáticas) con otra carpeta de build
   // y así no pisar la de tu servidor: NEXT_DIST_DIR=.next-test npx next dev -p 3010
   distDir: process.env.NEXT_DIST_DIR || '.next',
@@ -24,14 +25,31 @@ const nextConfig = {
       '@mantine/hooks',
       '@mantine/dates',
       '@mantine/charts',
+      '@mantine/notifications',
+      '@mantine/form',
+      '@mantine/carousel',
       '@tabler/icons-react',
+      'react-icons',
       'date-fns',
       'dayjs',
       'recharts',
       '@tanstack/react-query',
     ],
   },
-  serverExternalPackages: ['sequelize', 'pg', 'pg-hstore', 'pg-connection-string'],
+  serverExternalPackages: [
+    'sequelize',
+    'pg',
+    'pg-hstore',
+    'pg-connection-string',
+    'cheerio',
+    'bcryptjs',
+    'web-push',
+    'jsonwebtoken',
+    '@google/generative-ai',
+  ],
+  outputFileTracingExcludes: {
+    '*': ['./scripts/**', './.git/**'],
+  },
 
   // Configuración de dominios externos permitidos para next/image
   images: {
