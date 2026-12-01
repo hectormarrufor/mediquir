@@ -5,18 +5,24 @@ import {
 } from '@/models';
 import { Op } from 'sequelize';
 
-// 1. CONFIGURACIÓN VAPID
-const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY;
-
-if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
-    console.error('Faltan las claves VAPID en las variables de entorno.');
-} else {
-    webpush.setVapidDetails(
-        'mailto:hectormmarrufor@gmail.com',
-        VAPID_PUBLIC_KEY,
-        VAPID_PRIVATE_KEY
-    );
+// 1. CONFIGURACIÓN VAPID (diferida para no fallar en tiempo de build si el entorno no la provee aún)
+let vapidConfigurado = false;
+function asegurarVapid() {
+    if (vapidConfigurado) return true;
+    const pub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim().replace(/=+$/, '');
+    const priv = process.env.VAPID_PRIVATE_KEY?.trim().replace(/=+$/, '');
+    if (!pub || !priv) {
+        console.error('Faltan las claves VAPID en las variables de entorno.');
+        return false;
+    }
+    try {
+        webpush.setVapidDetails('mailto:hectormmarrufor@gmail.com', pub, priv);
+        vapidConfigurado = true;
+        return true;
+    } catch (err) {
+        console.error('Error configurando claves VAPID:', err.message);
+        return false;
+    }
 }
 
 // 2. FUNCIÓN MAESTRA
@@ -122,6 +128,10 @@ export async function crearYNotificar(data) {
 
         const listaDestinatarios = subscripciones.map(s => usuariosMap.get(s.usuarioId) || `ID Desconocido (${s.usuarioId})`).join(', ');
         console.log(`[NOTIFICADOR] Enviando a: ${listaDestinatarios} (${subscripciones.length} dispositivos)`);
+
+        if (!asegurarVapid()) {
+            return nuevaNotificacion;
+        }
 
         const promesas = subscripciones.map(async (sub) => {
             try {

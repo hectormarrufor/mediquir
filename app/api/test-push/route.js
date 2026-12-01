@@ -4,25 +4,16 @@ import webpush from 'web-push';
 import db from '@/models'; // Asegúrate de que esta ruta a tus modelos sea la correcta
 const { PushSubscription } = db;
 
-// Configuración de VAPID (Usando los datos que vi en tus handlers)
-const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY;
-
-if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
-    webpush.setVapidDetails(
-        'mailto:hectormmarrufor@gmail.com',
-        VAPID_PUBLIC_KEY,
-        VAPID_PRIVATE_KEY
-    );
-}
-
 export async function GET(request) {
     const acceso = await requerirAdmin();
     if (acceso.error) return acceso.error;
     try {
-        if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
+        const pub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim().replace(/=+$/, '');
+        const priv = process.env.VAPID_PRIVATE_KEY?.trim().replace(/=+$/, '');
+        if (!pub || !priv) {
             return NextResponse.json({ error: 'Faltan las variables de entorno VAPID.' }, { status: 400 });
         }
+        webpush.setVapidDetails('mailto:hectormmarrufor@gmail.com', pub, priv);
 
         // Buscamos las suscripciones del usuario administrador (userId: 1)
         const subscripciones = await PushSubscription.findAll({

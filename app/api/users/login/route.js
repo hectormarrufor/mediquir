@@ -1,16 +1,9 @@
 import User from "../../../../models/user";
-import webpush from 'web-push';
 import jwt from 'jsonwebtoken';
 import { serialize } from 'cookie';
 import { NextResponse } from "next/server";
 import { Empleado, Puesto, Departamento, Cliente } from "@/models";
 import { notificarDev } from "@/app/handlers/notificar";
-
-webpush.setVapidDetails(
-    'mailto:admin@tuapp.com',
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY,
-    process.env.VAPID_PRIVATE_KEY
-);
 
 export async function POST(req) {
     try {
