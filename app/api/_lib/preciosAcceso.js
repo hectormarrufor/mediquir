@@ -1,13 +1,20 @@
-import { User, CambioPrecio } from '@/models';
-import { rolDe } from '@/app/constants/roles';
+import { sequelize, CambioPrecio } from '@/models';
+import { rolDe, tienePuestoAdmin } from '@/app/constants/roles';
 
-// Solo estas dos administradoras cambian precios desde el Consultor de precios (usuario de acceso, sin importar mayúsculas).
-export const USUARIOS_QUE_CAMBIAN_PRECIOS = ['jolexi', 'joalex'];
-
+// Personal con puesto de Administración puede cambiar precios desde el Consultor de precios.
 export async function puedeCambiarPrecios(sesion) {
     if (!sesion || rolDe(sesion) !== 'admin') return false;
-    const u = await User.findByPk(Number(sesion.id), { attributes: ['id', 'user'] }).catch(() => null);
-    return USUARIOS_QUE_CAMBIAN_PRECIOS.includes(String(u?.user || '').trim().toLowerCase());
+    if (tienePuestoAdmin(sesion)) return true;
+    const [fila] = await sequelize.query(
+        `SELECT 1 AS ok
+         FROM "Usuarios" u
+         JOIN "EmpleadoPuestos" ep ON ep."empleadoId" = u."empleadoId"
+         JOIN "Puestos" p ON p.id = ep."puestoId"
+         WHERE u.id = :id AND u."clienteId" IS NULL AND lower(trim(p.nombre)) = 'administrador'
+         LIMIT 1`,
+        { replacements: { id: Number(sesion.id) }, type: sequelize.QueryTypes.SELECT },
+    ).catch(() => []);
+    return Boolean(fila?.ok);
 }
 
 // El historial (y con él la reversión) necesita la tabla CambiosPrecio: sin ella no se ofrece cambiar precios (ver scripts/migraciones/cambios-precio.cjs)

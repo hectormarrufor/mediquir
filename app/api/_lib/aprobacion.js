@@ -71,11 +71,21 @@ export async function aprobar(tipo, id, usuarioId, transaction = undefined) {
     return (meta?.rowCount ?? 0) > 0;
 }
 
-/** Avisa a jolexi que hay un documento nuevo por aprobar. Nunca falla (es un aviso). */
+/** Avisa al puesto de administración que hay un documento nuevo por aprobar. Nunca falla (es un aviso). */
 export async function avisarPorAprobar({ tipoDoc, numero, vendedor }) {
     try {
-        const usuarios = await sequelize.query(`SELECT id FROM "Usuarios" WHERE lower("user") = 'jolexi' AND "clienteId" IS NULL`, { type: sequelize.QueryTypes.SELECT });
-        const destino = usuarios[0]?.id ? [usuarios[0].id] : [1]; // si no existe «jolexi», le llega al usuario 1
+        const usuarios = await sequelize.query(
+            `SELECT DISTINCT u.id
+             FROM "Usuarios" u
+             JOIN "Empleados" e ON e.id = u."empleadoId"
+             JOIN "EmpleadoPuestos" ep ON ep."empleadoId" = e.id
+             JOIN "Puestos" p ON p.id = ep."puestoId"
+             WHERE u."clienteId" IS NULL
+               AND e.estado = 'Activo'
+               AND lower(trim(p.nombre)) = 'administrador'`,
+            { type: sequelize.QueryTypes.SELECT },
+        );
+        const destino = usuarios.length ? usuarios.map((u) => u.id) : [1];
         for (const id of destino) {
             await notificarUsuario(id, {
                 title: 'Documento por aprobar 🧾',
@@ -102,7 +112,7 @@ export async function avisarAprobado({ tipo, id, aprobadorId }) {
             : await sequelize.query(`SELECT n."numeroDocumento" AS numero, COALESCE(n."registradoPorId", v."vendedorId") AS vendedor, (CASE WHEN n."tipo" = 'CREDITO' THEN 'la nota de crédito' ELSE 'la nota de débito' END) AS texto FROM "NotasFiscales" n LEFT JOIN "Ventas" v ON v.id = n."ventaId" WHERE n.id = :id`, { replacements: { id }, type: sequelize.QueryTypes.SELECT });
         if (!d) return;
         const quien = await nombreDeUsuario(aprobadorId).catch(() => null);
-        await avisarAlVendedor({ vendedorId: d.vendedor, actorId: aprobadorId, titulo: 'Documento aprobado ✅', texto: `${quien || 'Jolexi'} aprobó ${d.texto} ${d.numero}. Ya puedes imprimirla desde «Documentos por imprimir». Al imprimir, el sistema te dirá el N° de control que va a usar: compáralo con el de la forma que tienes en la impresora. Si no coincide, NO imprimas y cerciórate con Jolexi de que no tenga ningún documento pendiente por imprimir.` });
+        await avisarAlVendedor({ vendedorId: d.vendedor, actorId: aprobadorId, titulo: 'Documento aprobado ✅', texto: `${quien || 'Administración'} aprobó ${d.texto} ${d.numero}. Ya puedes imprimirla desde «Documentos por imprimir». Al imprimir, el sistema te dirá el N° de control que va a usar: compáralo con el de la forma que tienes en la impresora. Si no coincide, NO imprimas y cerciórate con administración de que no haya ningún documento pendiente por imprimir.` });
     } catch (e) { console.error('No se pudo avisar la aprobación:', e.message); }
 }
 

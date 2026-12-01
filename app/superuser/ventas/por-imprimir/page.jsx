@@ -39,7 +39,7 @@ export default function PorImprimirPage() {
             </Group>
             {isLoading && <Group justify="center" p="xl"><Loader /></Group>}
             {error && <Alert color="red" variant="light">{error.message}</Alert>}
-            {!isLoading && !error && docs.length === 0 && <Alert color="teal" variant="light">No hay documentos por imprimir. Cuando haya uno sin número de control (o Jolexi apruebe uno de un vendedor), aparecerá aquí.</Alert>}
+            {!isLoading && !error && docs.length === 0 && <Alert color="teal" variant="light">No hay documentos por imprimir. Cuando haya uno sin número de control (o administración apruebe uno de un vendedor), aparecerá aquí.</Alert>}
             {docs.length > 0 && telefono && (
                 <Stack gap="xs">
                     {docs.map((d) => (

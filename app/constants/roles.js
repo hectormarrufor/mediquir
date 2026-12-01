@@ -14,6 +14,11 @@ export const PUESTO_VENDEDOR = 'vendedor';
 const nombresDePuestos = (puestos) =>
     (Array.isArray(puestos) ? puestos : []).map((p) => String(p?.nombre ?? p ?? '').trim().toLowerCase());
 
+export function tienePuestoAdmin(sesion) {
+    if (!sesion || sesion.clienteId) return false;
+    return nombresDePuestos(sesion.puestos).includes(PUESTO_ADMIN);
+}
+
 export function rolDe(sesion) {
     if (!sesion) return null;
     if (sesion.clienteId) return 'cliente';

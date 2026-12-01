@@ -15,7 +15,7 @@ export function avisarNotaEmitida({ titulo, mensaje, notas, color = 'teal', auto
         message: (
             <>
                 {mensaje}
-                {porAprobar && <Text size="sm" mt={4}>Quedó por aprobar: Jolexi la revisa, la aprueba y la imprime.</Text>}
+                {porAprobar && <Text size="sm" mt={4}>Quedó por aprobar: administración la revisa, la aprueba y la imprime.</Text>}
                 {!porAprobar && <Group gap="xs" mt={6}>
                     {notas.filter((n) => n.id).map((n) => (
                         <Button key={n.id} size="xs" color="blue.8" leftSection={<IconPrinter size={14} />}

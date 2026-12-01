@@ -1,5 +1,5 @@
 // Corregir o eliminar una factura de venta que TODAVÍA NO tiene número de control (el control se asigna al imprimirla por primera vez; también Ventas.impresaAt vacío).
-// Solo el usuario 1 y «jolexi». Una vez impresa, la factura solo se corrige con notas de crédito o débito.
+// Solo el usuario 1 y personal con puesto «Administrador». Una vez impresa, la factura solo se corrige con notas de crédito o débito.
 // Imports relativos con extensión (sin alias "@/") para poder probarlo con un script de Node.
 //
 //  · MODIFICAR: renglones (agregar, quitar, cantidades, precios), condición de pago (contado <-> crédito) y días de crédito. Se rehacen los
@@ -11,6 +11,7 @@ import db from '../../../models/index.js';
 import { calcularFactura, aBolivares, aDolares, REGLAS } from '../../constants/facturacion.js';
 import { CONFIG_FISCAL } from '../../constants/empresa.js';
 import { fechaCaracas } from '../../constants/hora.js';
+import { tienePuestoAdmin } from '../../constants/roles.js';
 import { asegurarComisionFactura } from './comisionesPago.js';
 import { eliminarVenta } from '../ventas/_eliminar.js';
 import { sinEfectosAplicados, anotarPagoPendiente } from '../ventas/_sinEfectos.js';
@@ -25,12 +26,20 @@ export class ErrorCorreccion extends Error {
     constructor(mensaje, status = 400) { super(mensaje); this.status = status; }
 }
 
-/** Usuario 1 o «jolexi». */
+/** Usuario 1 o personal activo con puesto «Administrador» (administración). */
 export async function puedeCorregirFacturas(sesion) {
     if (!sesion || sesion.clienteId) return false;
-    if (Number(sesion.id) === 1) return true;
-    const u = await User.findByPk(Number(sesion.id), { attributes: ['id', 'user'] });
-    return String(u?.user || '').trim().toLowerCase() === 'jolexi';
+    if (Number(sesion.id) === 1 || tienePuestoAdmin(sesion)) return true;
+    const [fila] = await sequelize.query(
+        `SELECT 1 AS ok
+         FROM "Usuarios" u
+         JOIN "EmpleadoPuestos" ep ON ep."empleadoId" = u."empleadoId"
+         JOIN "Puestos" p ON p.id = ep."puestoId"
+         WHERE u.id = :id AND u."clienteId" IS NULL AND lower(trim(p.nombre)) = 'administrador'
+         LIMIT 1`,
+        { replacements: { id: Number(sesion.id) }, type: sequelize.QueryTypes.SELECT },
+    );
+    return Boolean(fila?.ok);
 }
 
 /** ¿Ya se imprimió en la forma libre? Falla con un mensaje claro si la columna aún no existe (migración sin correr). */

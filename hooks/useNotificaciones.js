@@ -1,11 +1,13 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 
 const KEY = ['notificaciones'];
 const KEY_CONTEO = [...KEY, 'conteo'];
 const KEY_LISTA = [...KEY, 'lista'];
+const KEY_ULTIMAS = [...KEY, 'ultimas'];
 
 async function getJson(url, options) {
     const res = await fetch(url, options);
@@ -14,7 +16,7 @@ async function getJson(url, options) {
     return json;
 }
 
-// Contador de no leídas: una consulta barata que se refresca cada minuto (solo con la pestaña visible)
+// Contador de no leídas: una consulta barata que se refresca cada 3 min (solo con la pestaña visible)
 export function useUnreadCount() {
     const { isAuthenticated } = useAuth();
     return useQuery({
@@ -24,6 +26,49 @@ export function useUnreadCount() {
         refetchInterval: 180_000,
         refetchIntervalInBackground: false,
         queryFn: async () => (await getJson('/api/notificaciones?soloConteo=1')).unreadCount,
+    });
+}
+
+// Últimas N notificaciones para el tablero principal: se actualiza en tiempo real al llegar push o volver a la pestaña
+export function useUltimasNotificaciones(limit = 3) {
+    const { isAuthenticated } = useAuth();
+    const queryClient = useQueryClient();
+
+    useEffect(() => {
+        if (!isAuthenticated || typeof window === 'undefined') return undefined;
+        const refrescar = () => queryClient.invalidateQueries({ queryKey: KEY_ULTIMAS });
+
+        const alRecibirPush = (event) => {
+            if (event.data?.type === 'NUEVA_NOTIFICACION') {
+                queryClient.invalidateQueries({ queryKey: KEY });
+            }
+        };
+        const alVolverVisible = () => {
+            if (!document.hidden) refrescar();
+        };
+
+        const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+        sw?.addEventListener('message', alRecibirPush);
+        document.addEventListener('visibilitychange', alVolverVisible);
+        return () => {
+            sw?.removeEventListener('message', alRecibirPush);
+            document.removeEventListener('visibilitychange', alVolverVisible);
+        };
+    }, [isAuthenticated, queryClient]);
+
+    return useQuery({
+        queryKey: [...KEY_ULTIMAS, limit],
+        enabled: Boolean(isAuthenticated),
+        staleTime: 10_000,
+        refetchInterval: 20_000,
+        refetchIntervalInBackground: false,
+        queryFn: async () => {
+            const res = await getJson(`/api/notificaciones?limit=${limit}`);
+            if (typeof res.unreadCount === 'number') {
+                queryClient.setQueryData(KEY_CONTEO, res.unreadCount);
+            }
+            return { data: res.data || [], unreadCount: res.unreadCount ?? 0 };
+        },
     });
 }
 
@@ -62,6 +107,10 @@ export function useMarcarLeidas() {
         onMutate: async ({ ids = [], todas, leida = true }) => {
             await queryClient.cancelQueries({ queryKey: KEY });
             const previas = queryClient.getQueriesData({ queryKey: KEY_LISTA });
+            const previasUltimas = queryClient.getQueriesData({ queryKey: KEY_ULTIMAS });
+            const previoConteo = queryClient.getQueryData(KEY_CONTEO);
+
+            let nuevasLeidasEnUltimas = 0;
 
             queryClient.setQueriesData({ queryKey: KEY_LISTA }, (old) => old && ({
                 ...old,
@@ -71,15 +120,42 @@ export function useMarcarLeidas() {
                 })),
             }));
 
-            if (todas && leida) queryClient.setQueryData(KEY_CONTEO, 0);
-            return { previas };
+            queryClient.setQueriesData({ queryKey: KEY_ULTIMAS }, (old) => {
+                if (!old) return old;
+                const dataActualizada = (old.data || []).map((n) => {
+                    const coincide = todas || ids.includes(n.id);
+                    if (coincide && leida && !n.leida) nuevasLeidasEnUltimas += 1;
+                    return coincide ? { ...n, leida } : n;
+                });
+                const nuevoConteo = todas
+                    ? (leida ? 0 : old.unreadCount)
+                    : Math.max(0, (old.unreadCount ?? 0) + (leida ? -nuevasLeidasEnUltimas : ids.length));
+                return { ...old, data: dataActualizada, unreadCount: nuevoConteo };
+            });
+
+            if (todas && leida) {
+                queryClient.setQueryData(KEY_CONTEO, 0);
+            } else if (leida && typeof previoConteo === 'number' && nuevasLeidasEnUltimas > 0) {
+                queryClient.setQueryData(KEY_CONTEO, Math.max(0, previoConteo - nuevasLeidasEnUltimas));
+            }
+
+            return { previas, previasUltimas, previoConteo };
         },
 
         onError: (_err, _vars, contexto) => {
             contexto?.previas.forEach(([key, data]) => queryClient.setQueryData(key, data));
+            contexto?.previasUltimas.forEach(([key, data]) => queryClient.setQueryData(key, data));
+            if (contexto?.previoConteo !== undefined) {
+                queryClient.setQueryData(KEY_CONTEO, contexto.previoConteo);
+            }
         },
 
-        onSuccess: (respuesta) => queryClient.setQueryData(KEY_CONTEO, respuesta.unreadCount),
+        onSuccess: (respuesta) => {
+            queryClient.setQueryData(KEY_CONTEO, respuesta.unreadCount);
+            queryClient.setQueriesData({ queryKey: KEY_ULTIMAS }, (old) =>
+                old ? { ...old, unreadCount: respuesta.unreadCount } : old
+            );
+        },
         // La lista "todas" ya quedó correcta con la actualización optimista; solo "sin leer" necesita refrescarse
         onSettled: () => queryClient.invalidateQueries({ queryKey: [...KEY_LISTA, 'no-leidas'] }),
     });

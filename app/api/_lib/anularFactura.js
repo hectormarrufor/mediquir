@@ -257,7 +257,7 @@ export async function anularFacturaDirecta({ venta, motivo, tieneOriginalYCopias
 export async function anularFactura({ venta, tipo, renglones = [], afectaCxc = null, motivo, documentos = {}, notas = null, fecha = null, usuarioId = null, confirmarPagada = false, modificarPago = false, diferir = false, permitirControl = false, transaction: t }) {
     const varias = Array.isArray(notas) && notas.length > 1;
     // Un vendedor no devuelve deudas a notas de entrega ni rebaja pagos: eso lo hace administración (lo que él emite no mueve nada hasta aprobarse)
-    if (diferir && modificarPago) throw new ErrorAnulacion('Rebajar un pago ya registrado lo hace administración: pídele a Jolexi que emita la nota');
+    if (diferir && modificarPago) throw new ErrorAnulacion('Rebajar un pago ya registrado lo hace administración: pídele a administración que emita la nota');
     if (!varias && !['TOTAL', 'PARCIAL'].includes(tipo)) throw new ErrorAnulacion('Elige si la anulación es total o parcial');
     const motivoTxt = String(motivo || '').trim();
     if (motivoTxt.length < 5) throw new ErrorAnulacion('Explica el motivo de la anulación (mínimo 5 caracteres)');
@@ -294,7 +294,7 @@ export async function anularFactura({ venta, tipo, renglones = [], afectaCxc = n
         }
         const completa = plan.renglones.every((r) => (usado.get(r.id) || 0) === r.restante);
         const sinCxc = completa && plan.deNotas; // la deuda vuelve a las notas de entrega, sin mover inventario
-        if (diferir && sinCxc) throw new ErrorAnulacion('Esta anulación devuelve la deuda a las notas de entrega: la hace administración (pídele a Jolexi que emita la nota)');
+        if (diferir && sinCxc) throw new ErrorAnulacion('Esta anulación devuelve la deuda a las notas de entrega: la hace administración (pídele a administración que emita la nota)');
         if (modificarPago && (completa || !plan.factura.pagada)) throw new ErrorAnulacion(MENSAJE_SOLO_PAGADA);
         if (!completa && plan.factura.pagada) { // parcial sobre factura pagada: no toca nada, previa confirmación
             if (!confirmarPagada) throw new ErrorAnulacion(MENSAJE_PAGADA, 409, CONFIRMAR_PAGADA);
@@ -355,7 +355,7 @@ export async function anularFactura({ venta, tipo, renglones = [], afectaCxc = n
     }
 
     // ---------- Total de factura(s) que salieron de notas de entrega: la deuda vuelve a las notas
-    if (diferir) throw new ErrorAnulacion('Esta anulación devuelve la deuda a las notas de entrega: la hace administración (pídele a Jolexi que emita la nota)');
+    if (diferir) throw new ErrorAnulacion('Esta anulación devuelve la deuda a las notas de entrega: la hace administración (pídele a administración que emita la nota)');
     if (plan.bloqueosNotas.length) throw new ErrorAnulacion(plan.bloqueosNotas[0], 409);
     const grupo = await grupoDeNotas(venta, t);
     const facturas = grupo.facturas.filter((f) => plan.facturas.some((p) => p.id === f.id));

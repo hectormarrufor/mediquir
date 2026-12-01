@@ -93,7 +93,7 @@ export default function ConfirmarFormaControl({ tipo, documento, control, nuevo,
                                     <Button variant="light" onClick={() => setDecision({ ignorar: true })}>No: seguir con el siguiente ({control}) y dejar el hueco como está</Button>
                                 </>
                             ) : (
-                                <Alert color="red" variant="light">Avisa a Jolexi: administración debe decidir sobre ese número antes de imprimir tus documentos.</Alert>
+                                <Alert color="red" variant="light">Avisa a administración: debe decidir sobre ese número antes de imprimir tus documentos.</Alert>
                             )}
                         </Stack>
                     ) : esperaPor ? (
@@ -119,7 +119,7 @@ export default function ConfirmarFormaControl({ tipo, documento, control, nuevo,
                             />
                             {hayEscrito && !coincide && (
                                 <Alert color="red" variant="filled" icon={<IconAlertTriangle size={20} />} title="NO imprimas todavía">
-                                    La forma que tienes lleva el <b>{escrito.trim()}</b> y el sistema va a imprimir el <b>{controlFinal}</b>. Antes de continuar, <b>cerciórate con Jolexi de que no tenga ningún documento pendiente por imprimir</b>: otro documento pudo haber tomado el número de la forma que tienes. No cambies ni fuerces el número.
+                                    La forma que tienes lleva el <b>{escrito.trim()}</b> y el sistema va a imprimir el <b>{controlFinal}</b>. Antes de continuar, <b>cerciórate con administración de que no haya ningún documento pendiente por imprimir</b>: otro documento pudo haber tomado el número de la forma que tienes. No cambies ni fuerces el número.
                                 </Alert>
                             )}
                             {coincide && otros > 0 && (

@@ -12,6 +12,7 @@ import { notifications } from '@mantine/notifications';
 import { useAuth } from '@/hooks/useAuth';
 import ErroresEmpaqueCard from './ErroresEmpaqueCard';
 import DeliveryDiferenciasCard from './DeliveryDiferenciasCard';
+import UltimasNotificacionesCard from './UltimasNotificacionesCard';
 import {
     IconAlertTriangle, IconArrowDownRight, IconArrowRight, IconArrowUpRight, IconBuildingStore, IconCash, IconCheck, IconChevronDown, IconClipboardList, IconClockExclamation, IconPackage,
     IconPrinter, IconTags, IconReceipt, IconReceiptTax, IconSettings, IconShoppingCart, IconTruckDelivery, IconWallet,
@@ -140,6 +141,9 @@ export default function PanelInicio({ nombre, tasa, onPos, onCompra, onAjustes, 
                         </Group>
                     </Group>
                 </Paper>
+
+                {/* Ventanita en vivo de las últimas 3 notificaciones */}
+                <UltimasNotificacionesCard />
 
                 {/* Indicador principal de ventas por empacar */}
                 {!isLoading && (

@@ -39,7 +39,15 @@ self.addEventListener('push', event => {
     requireInteraction: payload.requireInteraction || false,
     tag: payload.tag,
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  const avisarClientes = self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((windowClients) => {
+      windowClients.forEach((client) => {
+        client.postMessage({ type: 'NUEVA_NOTIFICACION', payload });
+      });
+    });
+
+  event.waitUntil(Promise.all([self.registration.showNotification(title, options), avisarClientes]));
 });
 
 self.addEventListener('notificationclick', (event) => {

@@ -14,6 +14,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import TareasPanel from '@/app/components/tareas/TareasPanel';
 import { useTasaBcv } from '@/hooks/useTasaBcv';
+import UltimasNotificacionesCard from './UltimasNotificacionesCard';
 
 const ConsultorPrecios = dynamic(() => import('./ConsultorPrecios'), { ssr: false });
 const CardexModal = dynamic(() => import('./CardexModal'), { ssr: false });
@@ -302,6 +303,8 @@ export default function DashboardVendedor() {
                     <Acceso icono={IconArchive} color="brand.6" titulo="Inventario" descripcion="Existencia y precios" onClick={() => router.push('/superuser/inventario/consulta')} />
                     <Acceso icono={IconTruckDelivery} color="grape.6" titulo="Mis ventas y pedidos" descripcion="Historial y seguimiento" onClick={() => router.push('/superuser/ventas')} />
                 </SimpleGrid>
+
+                <UltimasNotificacionesCard />
 
                 {!isLoading && (
                     (nDisponibles + nEmpacar) > 0 ? (

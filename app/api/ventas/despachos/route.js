@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
 import db from '@/models/index';
 import { requerirStaff } from '../../inventario/_lib';
-import { USUARIOS_QUE_CAMBIAN_PRECIOS } from '../../_lib/preciosAcceso';
+import { puedeCorregirFacturas } from '../../_lib/corregirFactura';
 import { guardarChoferFrecuente } from '../choferes/route';
 import { notificarCabezas } from '@/app/handlers/notificar';
 import { avisarCliente } from '../../_lib/avisosCliente';
@@ -47,12 +47,7 @@ async function asegurarTablaDespachos(transaction) {
     tablaDespachosLista = true;
 }
 
-async function puedeCambiarAgencia(sesion) {
-    if (!sesion?.id) return false;
-    if (Number(sesion.id) === 1) return true;
-    const u = await User.findByPk(Number(sesion.id), { attributes: ['id', 'user'] }).catch(() => null);
-    return USUARIOS_QUE_CAMBIAN_PRECIOS.includes(String(u?.user || '').trim().toLowerCase());
-}
+const puedeCambiarAgencia = (sesion) => puedeCorregirFacturas(sesion);
 
 // ==========================================================
 // GET: Envíos pendientes de despacho (por agencia y retiro en tienda) + historial de Actas de Despacho
@@ -153,7 +148,7 @@ export async function PUT(request) {
         const tieneAgencia = Boolean(String(venta.quienRetira || '').trim());
         const cambiaTipoEntrega = Boolean(tipoEntrega && tipoEntrega !== venta.tipoEntrega);
         if (!puedeEditar && (tieneAgencia || cambiaTipoEntrega || venta.tipoEntrega === 'pickup')) {
-            return NextResponse.json({ error: 'Solo Jolexi o Joalex pueden cambiar una agencia ya asignada o el tipo de retiro' }, { status: 403 });
+            return NextResponse.json({ error: 'Solo administración puede cambiar una agencia ya asignada o el tipo de retiro' }, { status: 403 });
         }
 
         if (tipoEntrega) venta.tipoEntrega = tipoEntrega;

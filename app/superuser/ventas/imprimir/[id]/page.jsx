@@ -66,7 +66,7 @@ export default function ImprimirRecibo() {
     if (cargando) return <div style={{ padding: '2rem', textAlign: 'center' }}>Cargando documento para imprimir...</div>;
     if (!venta || venta.error) return <div style={{ padding: '2rem', textAlign: 'center' }}>Venta no encontrada.</div>;
 
-    if (pendiente) return <div style={{ padding: '2rem', textAlign: 'center' }}>Esta factura está por aprobar: se podrá imprimir cuando la apruebe Jolexi.</div>;
+    if (pendiente) return <div style={{ padding: '2rem', textAlign: 'center' }}>Esta factura está por aprobar: se podrá imprimir cuando la apruebe administración.</div>;
     const esFactura = venta.tipoDocumento === 'FACTURA';
     if (esFactura) {
         if (hayQueConfirmar) return <ConfirmarFormaControl tipo="Factura" documento={venta.numeroDocumento} origen="VENTA" idDocumento={venta.id} control={controlAVerificar} nuevo={!venta.numeroControl} onConfirmar={(c, d) => { setDecisionHueco(d || null); setConfirmado(c); }} onCancelar={() => { if (window.history.length > 1) window.history.back(); else window.close(); }} />;
