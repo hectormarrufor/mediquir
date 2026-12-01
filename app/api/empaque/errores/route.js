@@ -7,6 +7,8 @@ const { sequelize } = db;
 export const dynamic = 'force-dynamic';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const TTL_ERRORES_MS = 120_000;
+let cacheErrores = { t: 0, payload: null };
 
 // Errores de empaque por empleado en un período (solo administradores):
 //   ?desde=YYYY-MM-DD&hasta=YYYY-MM-DD   (por defecto, los últimos 30 días; fechas en hora de Caracas)
@@ -17,6 +19,10 @@ export async function GET(request) {
     if (error) return error;
     try {
         const p = new URL(request.url).searchParams;
+        const sinFiltroFecha = !p.get('desde') && !p.get('hasta');
+        if (sinFiltroFecha && cacheErrores.payload && Date.now() - cacheErrores.t < TTL_ERRORES_MS) {
+            return NextResponse.json(cacheErrores.payload);
+        }
         const hoy = new Date();
         const hace30 = new Date(Date.now() - 30 * 86400000);
         const iso = (d) => new Date(d.getTime() - 4 * 3600000).toISOString().slice(0, 10); // Caracas = UTC-4
@@ -59,10 +65,12 @@ export async function GET(request) {
             return { ...f, errores: total, por100: f.verificados > 0 ? Math.round((total / f.verificados) * 1000) / 10 : null };
         }).sort((a, b) => b.errores - a.errores || (b.por100 ?? 0) - (a.por100 ?? 0));
 
-        return NextResponse.json({
+        const payload = {
             desde, hasta, empleados,
             recientes: recientes.map((r) => ({ ...r, empacador: nombres.get(r.empacadorId) || `Usuario ${r.empacadorId}` })),
-        });
+        };
+        if (sinFiltroFecha) cacheErrores = { t: Date.now(), payload };
+        return NextResponse.json(payload);
     } catch (err) {
         console.error('Reporte de errores de empaque:', err);
         return NextResponse.json({ error: 'No se pudo cargar el reporte' }, { status: 500 });

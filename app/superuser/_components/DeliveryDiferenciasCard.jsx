@@ -7,16 +7,20 @@ import { useQuery } from '@tanstack/react-query';
 import { IconMotorbike } from '@tabler/icons-react';
 
 // Torta acumulada de las diferencias de delivery: ¿le cobramos a los clientes más (sobrevalorado) o menos (subvalorado) de lo que cobra la empresa de delivery?
-export default function DeliveryDiferenciasCard() {
-    const { data, isLoading } = useQuery({
+export default function DeliveryDiferenciasCard({ datos, cargando } = {}) {
+    const usaProps = datos !== undefined || cargando !== undefined;
+    const query = useQuery({
         queryKey: ['delivery-diferencias'],
+        enabled: !usaProps,
+        staleTime: 10 * 60_000,
         queryFn: async () => {
             const res = await fetch('/api/finanzas/delivery');
             if (!res.ok) throw new Error('No se pudo cargar');
             return res.json();
         },
-        refetchInterval: 300000,
     });
+    const data = usaProps ? datos : query.data;
+    const isLoading = usaProps ? Boolean(cargando) : query.isLoading;
 
     const hayDatos = data && data.pedidos > 0;
     const trozos = hayDatos ? [

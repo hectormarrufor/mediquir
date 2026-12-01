@@ -5,7 +5,7 @@ import { Alert, Badge, Box, Button, Group, NumberInput, Pagination, Paper, Segme
 import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { IconCheck, IconSearch, IconUndo } from '@tabler/icons-react';
+import { IconArrowBackUp, IconCheck, IconSearch } from '@tabler/icons-react';
 
 const fmtFecha = (v) => (v ? new Date(v).toLocaleDateString('es-VE', { timeZone: 'America/Caracas' }) : '');
 
@@ -106,7 +106,7 @@ export default function AuditarStockPage() {
                                                 <Group gap={6} wrap="nowrap">
                                                     <Button size="xs" color="teal" leftSection={<IconCheck size={14} />} loading={guardando === p.id} disabled={conteo[p.id] === '' || conteo[p.id] == null}
                                                         onClick={() => enviar({ productoId: p.id, stockReal: conteo[p.id], esperado: avisoCambio[p.id] ?? p.stock }, p.id, `${p.nombre}: stock corregido a ${conteo[p.id]} y marcado como auditado`)}>Confirmar</Button>
-                                                    {p.auditado && <Button size="xs" variant="subtle" color="gray" leftSection={<IconUndo size={14} />} loading={guardando === p.id} onClick={() => enviar({ productoId: p.id, quitar: true }, p.id, `${p.nombre}: vuelve a sin auditar`)}>Quitar</Button>}
+                                                    {p.auditado && <Button size="xs" variant="subtle" color="gray" leftSection={<IconArrowBackUp size={14} />} loading={guardando === p.id} onClick={() => enviar({ productoId: p.id, quitar: true }, p.id, `${p.nombre}: vuelve a sin auditar`)}>Quitar</Button>}
                                                 </Group>
                                             </Table.Td>
                                         </Table.Tr>

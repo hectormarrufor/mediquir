@@ -94,15 +94,12 @@ export default function PanelInicio({ nombre, tasa, onPos, onCompra, onAjustes, 
             setTomandoId(null);
         }
     };
-    // Facturas y notas de vendedores por aprobar (solo responde para quien las aprueba: jolexi y el usuario 1)
-    const porAprobar = useQuery({ queryKey: ['por-aprobar-conteo'], retry: false, staleTime: 60_000, refetchInterval: 180_000, queryFn: async () => { const r = await fetch('/api/ventas/por-aprobar'); return r.ok ? r.json() : null; } });
-
-    // Documentos (facturas, notas de crédito y de débito) que aún no recibieron su número de control: el control se asigna al imprimirlos por primera vez
-    const porImprimir = useQuery({ queryKey: ['por-imprimir-conteo'], retry: false, staleTime: 60_000, refetchInterval: 180_000, queryFn: async () => { const r = await fetch('/api/ventas/por-imprimir'); return r.ok ? r.json() : null; } });
+    const totalPorAprobar = d?.conteos?.porAprobar ?? 0;
+    const totalPorImprimir = d?.conteos?.porImprimir ?? 0;
 
     const atencion = [];
-    if (porImprimir.data?.total > 0) atencion.push({ color: 'orange', icono: IconPrinter, texto: `${porImprimir.data.total} documento(s) por imprimir`, detalle: 'Aún sin número de control: se asigna al imprimirlos', href: '/superuser/ventas/por-imprimir' });
-    if (porAprobar.data?.total > 0) atencion.push({ color: 'orange', icono: IconReceipt, texto: `${porAprobar.data.total} factura(s) o nota(s) de vendedores por aprobar`, detalle: 'Revísalas, corrígelas y apruébalas para imprimir', href: '/superuser/ventas/por-aprobar' });
+    if (totalPorImprimir > 0) atencion.push({ color: 'orange', icono: IconPrinter, texto: `${totalPorImprimir} documento(s) por imprimir`, detalle: 'Aún sin número de control: se asigna al imprimirlos', href: '/superuser/ventas/por-imprimir' });
+    if (totalPorAprobar > 0) atencion.push({ color: 'orange', icono: IconReceipt, texto: `${totalPorAprobar} factura(s) o nota(s) de vendedores por aprobar`, detalle: 'Revísalas, corrígelas y apruébalas para imprimir', href: '/superuser/ventas/por-aprobar' });
     if (d?.porCobrar.vencidas > 0) atencion.push({ color: 'red', icono: IconClockExclamation, texto: `${d.porCobrar.vencidas} cuenta(s) por cobrar vencida(s)`, detalle: fmtUsd(d.porCobrar.montoVencido), href: '/superuser/cxc' });
     if (d?.porPagar.vencidas > 0) atencion.push({ color: 'red', icono: IconClockExclamation, texto: `${d.porPagar.vencidas} cuenta(s) por pagar vencida(s)`, detalle: 'Revisa tus proveedores', href: '/superuser/cxp' });
     if (d?.porPagar.porVencer > 0) atencion.push({ color: 'orange', icono: IconWallet, texto: `${d.porPagar.porVencer} pago(s) a proveedor vencen esta semana`, detalle: 'Próximos 7 días', href: '/superuser/cxp' });
@@ -397,7 +394,7 @@ export default function PanelInicio({ nombre, tasa, onPos, onCompra, onAjustes, 
                 {isAdmin && <ErroresEmpaqueCard />}
 
                 {/* Diferencias acumuladas entre el delivery cobrado y el real (solo administradores) */}
-                {isAdmin && <DeliveryDiferenciasCard />}
+                {isAdmin && <DeliveryDiferenciasCard datos={d?.delivery} cargando={isLoading} />}
 
                 {/* Módulos */}
                 <Box>

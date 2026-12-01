@@ -2,12 +2,19 @@ import { NextResponse } from 'next/server';
 import { Marca } from '@/models'; // Ajusta la ruta de importación si es necesario
 import { requerirStaff } from '@/app/api/inventario/_lib';
 
+const TTL_MARCAS_MS = 5 * 60_000;
+let cacheMarcas = { t: 0, datos: null };
+
 // GET: Listar todas las marcas para el Select
 export async function GET() {
     try {
+        if (cacheMarcas.datos && Date.now() - cacheMarcas.t < TTL_MARCAS_MS) {
+            return NextResponse.json(cacheMarcas.datos, { status: 200 });
+        }
         const marcas = await Marca.findAll({
             order: [['nombre', 'ASC']]
         });
+        cacheMarcas = { t: Date.now(), datos: marcas };
         return NextResponse.json(marcas, { status: 200 });
     } catch (error) {
         console.error("Error al obtener marcas:", error);
@@ -33,6 +40,7 @@ export async function POST(req) {
             where: { nombre: nombre.trim().toUpperCase() },
             defaults: { imagen: imagen || null } // Guardamos la imagen si es nueva
         });
+        cacheMarcas = { t: 0, datos: null };
 
         return NextResponse.json(marca, { status: created ? 201 : 200 });
     } catch (error) {

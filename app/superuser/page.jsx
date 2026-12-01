@@ -19,9 +19,10 @@ import {
     IconShieldCheck, IconTargetArrow, IconBuildingWarehouse, IconFileCertificate } from '@tabler/icons-react';
 import './superuser.css';
 import { useAuth } from '@/hooks/useAuth';
+import { useTasaBcv } from '@/hooks/useTasaBcv';
 import TareasPanel from '../components/tareas/TareasPanel';
 import { notifications } from '@mantine/notifications';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 
 const PanelInicio = dynamic(() => import('./_components/PanelInicio'), { ssr: false });
@@ -104,72 +105,59 @@ export default function SuperUserHome() {
 
 function PanelAdministrativo() {
     const queryClient = useQueryClient();
-    const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
 
     const { isAdmin, departamentos, departamento, rol, userId, nombre } = useAuth();
+    const { tasa } = useTasaBcv();
+    const precioBCV = tasa || 0;
 
-    const [precioBCV, setPrecioBCV] = useState(0);
     const [modalAbierto, setModalAbierto] = useState(false);
     const [permisosDinamicos, setPermisosDinamicos] = useState({});
-
-    const [departamentosList, setDepartamentosList] = useState([]);
-    const [puestosList, setPuestosList] = useState([]);
-    const [usuariosList, setUsuariosList] = useState([]);
-
-    const [procesandoFirma, setProcesandoFirma] = useState(false);
-    const [modalRechazo, setModalRechazo] = useState(false);
-    const [selectedItemFirma, setSelectedItemFirma] = useState(null);
-    const [motivoRechazo, setMotivoRechazo] = useState('');
 
     const [modalPosAbierto, setModalPosAbierto] = useState(false);
     const [modalCompraAbierto, setModalCompraAbierto] = useState(false); // 🔥 ESTADO PARA EL MODAL DE COMPRAS 🔥
 
+    const pedirJson = async (url) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Error al cargar');
+        return res.json();
+    };
+
+    const permisosQuery = useQuery({
+        queryKey: ['superuser-permissions'],
+        queryFn: () => pedirJson('/api/superuser/permissions'),
+        enabled: !isAdmin || modalAbierto,
+        staleTime: 10 * 60_000,
+    });
+
     useEffect(() => {
-        const fetchData = async () => {
-            try {
-                const [resBCV, resPermisos, resDepartamentos, resPuestos, resUsuarios] = await Promise.all([
-                    fetch('/api/bcv'),
-                    fetch('/api/superuser/permissions'),
-                    fetch('/api/rrhh/departamentos'),
-                    fetch('/api/rrhh/puestos'),
-                    fetch('/api/users')
-                ]);
+        if (permisosQuery.data) setPermisosDinamicos(permisosQuery.data);
+    }, [permisosQuery.data]);
 
-                if (resBCV.ok) {
-                    const dataBCV = await resBCV.json();
-                    setPrecioBCV(dataBCV.precio);
-                }
+    const departamentosQuery = useQuery({
+        queryKey: ['rrhh-departamentos-opciones'],
+        queryFn: () => pedirJson('/api/rrhh/departamentos'),
+        enabled: modalAbierto,
+        staleTime: 10 * 60_000,
+    });
 
-                if (resPermisos.ok) {
-                    const dataPermisos = await resPermisos.json();
-                    setPermisosDinamicos(dataPermisos);
-                }
+    const puestosQuery = useQuery({
+        queryKey: ['rrhh-puestos-opciones'],
+        queryFn: () => pedirJson('/api/rrhh/puestos'),
+        enabled: modalAbierto,
+        staleTime: 10 * 60_000,
+    });
 
-                if (resDepartamentos.ok) {
-                    const dataDepartamentos = await resDepartamentos.json();
-                    setDepartamentosList(dataDepartamentos.filter(d => d && d.nombre).map(d => String(d.nombre)));
-                }
+    const usuariosQuery = useQuery({
+        queryKey: ['users-opciones'],
+        queryFn: () => pedirJson('/api/users'),
+        enabled: modalAbierto,
+        staleTime: 10 * 60_000,
+    });
 
-                if (resPuestos.ok) {
-                    const dataPuestos = await resPuestos.json();
-                    setPuestosList(dataPuestos.filter(p => p && p.nombre).map(p => String(p.nombre)));
-                }
-
-                if (resUsuarios.ok) {
-                    const dataUsuarios = await resUsuarios.json();
-                    setUsuariosList(dataUsuarios.filter(u => u && u.id && u.empleado).map(u => ({ value: String(u.id), label: `${u.empleado.nombre} ${u.empleado.apellido}` })));
-                }
-
-            } catch (error) {
-                console.error("Error al cargar datos iniciales:", error);
-            } finally {
-                setIsLoading(false);
-            }
-        };
-
-        fetchData();
-    }, []);
+    const departamentosList = (departamentosQuery.data || []).filter((d) => d && d.nombre).map((d) => String(d.nombre));
+    const puestosList = (puestosQuery.data || []).filter((p) => p && p.nombre).map((p) => String(p.nombre));
+    const usuariosList = (usuariosQuery.data || []).filter((u) => u && u.id && u.empleado).map((u) => ({ value: String(u.id), label: `${u.empleado.nombre} ${u.empleado.apellido}` }));
 
     const guardarPermisos = async () => {
         setIsSaving(true);
@@ -181,6 +169,7 @@ function PanelAdministrativo() {
             });
 
             if (res.ok) {
+                await queryClient.invalidateQueries({ queryKey: ['superuser-permissions'] });
                 notifications.show({ title: 'Éxito', message: 'Permisos guardados.', color: 'teal' });
                 setModalAbierto(false);
             } else {
@@ -232,7 +221,7 @@ function PanelAdministrativo() {
 
     const opcionesVisibles = menuOptions.filter(option => puedeVerModulo(option.href));
 
-    if (isLoading) {
+    if (!isAdmin && permisosQuery.isLoading) {
         return (
             <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
                 <Loader size="sm" type="dots" color="blue" />

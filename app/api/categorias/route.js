@@ -3,10 +3,17 @@ import { Categoria } from '@/models';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import { nombreRepetido } from '@/app/api/_lib/nombreRepetido';
 
+const TTL_CATEGORIAS_MS = 5 * 60_000;
+let cacheCategorias = { t: 0, datos: null };
+
 // GET: Obtener todas las categorías
 export async function GET() {
     try {
+        if (cacheCategorias.datos && Date.now() - cacheCategorias.t < TTL_CATEGORIAS_MS) {
+            return NextResponse.json(cacheCategorias.datos, { status: 200 });
+        }
         const categorias = await Categoria.findAll({ order: [['nombre', 'ASC']] });
+        cacheCategorias = { t: Date.now(), datos: categorias };
         return NextResponse.json(categorias, { status: 200 });
     } catch (error) {
         return NextResponse.json({ error: 'Error al obtener categorías' }, { status: 500 });
@@ -33,7 +40,8 @@ export async function POST(req) {
             nombre: body.nombre.trim().replace(/\s+/g, ' '),
             descripcion: body.descripcion || null
         });
-        
+        cacheCategorias = { t: 0, datos: null };
+
         return NextResponse.json(nuevaCategoria, { status: 201 });
     } catch (error) {
         console.error("Error al crear categoría:", error);

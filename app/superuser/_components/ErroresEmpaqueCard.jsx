@@ -10,12 +10,12 @@ import { IconArrowRight, IconTargetArrow } from '@tabler/icons-react';
 export default function ErroresEmpaqueCard() {
     const { data, isLoading } = useQuery({
         queryKey: ['empaque-errores', 'dashboard'],
+        staleTime: 10 * 60_000,
         queryFn: async () => {
             const res = await fetch('/api/empaque/errores');
             if (!res.ok) throw new Error('No se pudo cargar');
             return res.json();
         },
-        refetchInterval: 300000,
     });
 
     const filas = (data?.empleados || []).filter((e) => e.verificados > 0 || e.errores > 0).slice(0, 6);

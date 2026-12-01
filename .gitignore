@@ -2,8 +2,6 @@ node_modules
 .next
 .env
 generarVAPIDKeys.js
-# next-pwa generated
-public/sw.js
 public/workbox-*.js
 ai-commit.js
 # build alternativo para pruebas automáticas (NEXT_DIST_DIR=.next-test)

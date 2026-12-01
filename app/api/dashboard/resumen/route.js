@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../_lib/acceso';
+import { puedeAprobar } from '../../_lib/aprobacion';
+import { DESDE_CONTROL } from '../../_lib/numeracion';
 import {
     asegurarColumnasEmpaqueNotas,
     analizarEmpaquesBatch,
@@ -28,13 +30,21 @@ export async function GET() {
     const acceso = await requerirNoVendedor();
     if (acceso.error) return acceso.error;
 
+    const puedeAprobarDocs = await puedeAprobar(acceso.sesion);
+
     if (cacheResumen.payload && Date.now() - cacheResumen.t < TTL_RESUMEN_MS) {
-        return NextResponse.json(cacheResumen.payload);
+        return NextResponse.json({
+            ...cacheResumen.payload,
+            conteos: {
+                porAprobar: puedeAprobarDocs ? cacheResumen.payload.conteos.porAprobar : 0,
+                porImprimir: cacheResumen.payload.conteos.porImprimir,
+            },
+        });
     }
 
     try {
         await asegurarColumnasEmpaqueNotas();
-        const q = (sql) => sequelize.query(sql, { type: sequelize.QueryTypes.SELECT });
+        const q = (sql, replacements) => sequelize.query(sql, { replacements, type: sequelize.QueryTypes.SELECT });
         const activas = `v."statusDespacho" <> 'Cancelado'`;
         const excluirPorEmpacar = sqlExcluirPorEmpacar('v');
         const excluirDesarmado = sqlExcluirDesarmado('v');
@@ -47,7 +57,7 @@ export async function GET() {
             WHERE d2."ventaId" = v."id" AND ${sqlNcActiva('n2')} AND ${sqlNcAfectaCxc('n2')}
         )`;
 
-        const [[ventas], serie, [cobrar], [pagar], [pedidos], porEmpacarLista, stockBajo, [tienda], [iva], [alertas]] = await Promise.all([
+        const [[ventas], serie, [cobrar], [pagar], [pedidos], porEmpacarLista, stockBajo, [tienda], [iva], [alertas], [deliveryRow], [porImprimirRow]] = await Promise.all([
             q(`SELECT
                 COALESCE(SUM(${USD}) FILTER (WHERE ${DIA} = ${HOY}), 0)::float AS "hoyTotal",
                 COUNT(*) FILTER (WHERE ${DIA} = ${HOY})::int AS "hoyVentas",
@@ -110,7 +120,33 @@ export async function GET() {
                 (SELECT COUNT(*) FROM "IntentosPago" i WHERE i."resultado" IN ('NO_ENCONTRADO', 'MONTO', 'BLOQUEADO') AND i."createdAt" >= now() - interval '24 hours')::int AS "intentosFallidos",
                 (SELECT COUNT(*) FROM "RetencionesIva" r WHERE r."tipo" = 'VENTA' AND r."estado" = 'PENDIENTE')::int AS "retencionesPendientes",
                 (SELECT COUNT(*) FROM "RetencionesIva" r WHERE r."tipo" = 'VENTA' AND r."estado" = 'POR_REVISAR')::int AS "retencionesPorRevisar"`),
+            // Diferencias de delivery (consolida la llamada de DeliveryDiferenciasCard en el resumen)
+            q(`SELECT COUNT(*)::int AS pedidos,
+                COALESCE(SUM(CASE WHEN v."moneda" = 'BS' THEN v."costoFlete" / NULLIF(v."tasaCambio", 0) ELSE v."costoFlete" END), 0)::float AS cobrado,
+                COALESCE(SUM(CASE WHEN v."moneda" = 'BS' THEN v."costoFleteReal" / NULLIF(v."tasaCambio", 0) ELSE v."costoFleteReal" END), 0)::float AS real,
+                COALESCE(SUM(GREATEST((CASE WHEN v."moneda" = 'BS' THEN v."costoFlete" / NULLIF(v."tasaCambio", 0) ELSE v."costoFlete" END) - (CASE WHEN v."moneda" = 'BS' THEN v."costoFleteReal" / NULLIF(v."tasaCambio", 0) ELSE v."costoFleteReal" END), 0)), 0)::float AS sobrante,
+                COALESCE(SUM(GREATEST((CASE WHEN v."moneda" = 'BS' THEN v."costoFleteReal" / NULLIF(v."tasaCambio", 0) ELSE v."costoFleteReal" END) - (CASE WHEN v."moneda" = 'BS' THEN v."costoFlete" / NULLIF(v."tasaCambio", 0) ELSE v."costoFlete" END), 0)), 0)::float AS faltante,
+                COUNT(*) FILTER (WHERE ROUND(((CASE WHEN v."moneda" = 'BS' THEN v."costoFlete" / NULLIF(v."tasaCambio", 0) ELSE v."costoFlete" END) - (CASE WHEN v."moneda" = 'BS' THEN v."costoFleteReal" / NULLIF(v."tasaCambio", 0) ELSE v."costoFleteReal" END))::numeric, 2) > 0)::int AS "pedidosDeMas",
+                COUNT(*) FILTER (WHERE ROUND(((CASE WHEN v."moneda" = 'BS' THEN v."costoFlete" / NULLIF(v."tasaCambio", 0) ELSE v."costoFlete" END) - (CASE WHEN v."moneda" = 'BS' THEN v."costoFleteReal" / NULLIF(v."tasaCambio", 0) ELSE v."costoFleteReal" END))::numeric, 2) < 0)::int AS "pedidosDeMenos"
+               FROM "Ventas" v
+               WHERE v."tipoVenta" = 'ONLINE' AND v."costoFleteReal" IS NOT NULL AND v."statusDespacho" <> 'Cancelado'`),
+            // Documentos sin número de control pendientes de imprimir
+            q(`SELECT (
+                (SELECT COUNT(*) FROM "Ventas" v WHERE v."tipoDocumento" = 'FACTURA' AND v."facturaTalonario" = false AND v."numeroControl" IS NULL AND v."statusDespacho" <> 'Cancelado' AND v."createdAt" >= :desde)
+                + (SELECT COUNT(*) FROM "NotasFiscales" n WHERE n."origen" = 'VENTA' AND n."estado" = 'EMITIDA' AND n."numeroControl" IS NULL AND n."createdAt" >= :desde)
+               )::int AS total`, { desde: DESDE_CONTROL }),
         ]);
+
+        let totalPorAprobar = 0;
+        try {
+            const [aprobRow] = await q(`SELECT (
+                (SELECT COUNT(*) FROM "Ventas" v WHERE v."aprobacionEstado" = 'PENDIENTE' AND v."tipoDocumento" = 'FACTURA')
+                + (SELECT COUNT(*) FROM "NotasFiscales" n WHERE n."aprobacionEstado" = 'PENDIENTE' AND n."origen" = 'VENTA')
+            )::int AS total`);
+            totalPorAprobar = aprobRow?.total || 0;
+        } catch {
+            totalPorAprobar = 0;
+        }
 
         const empacadosIds = await q(
             `SELECT v."id" FROM "Ventas" v
@@ -124,15 +160,36 @@ export async function GET() {
         let empacadosConNcPendiente = 0;
         for (const a of empacadosAnalisis.values()) if (a?.bloqueaDespacho) empacadosConNcPendiente++;
 
+        const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+        const delivery = deliveryRow ? {
+            pedidos: deliveryRow.pedidos || 0,
+            cobrado: r2(deliveryRow.cobrado),
+            real: r2(deliveryRow.real),
+            sobrante: r2(deliveryRow.sobrante),
+            faltante: r2(deliveryRow.faltante),
+            neto: r2((deliveryRow.sobrante || 0) - (deliveryRow.faltante || 0)),
+            pedidosDeMas: deliveryRow.pedidosDeMas || 0,
+            pedidosDeMenos: deliveryRow.pedidosDeMenos || 0,
+            pedidosExactos: (deliveryRow.pedidos || 0) - (deliveryRow.pedidosDeMas || 0) - (deliveryRow.pedidosDeMenos || 0),
+        } : { pedidos: 0, cobrado: 0, real: 0, sobrante: 0, faltante: 0, neto: 0, pedidosDeMas: 0, pedidosDeMenos: 0, pedidosExactos: 0 };
+
         const cambio = ventas.ayerTotal > 0 ? ((ventas.hoyTotal - ventas.ayerTotal) / ventas.ayerTotal) * 100 : null;
         const payload = {
             ventas: { ...ventas, cambioVsAyer: cambio },
             serie,
             porCobrar: cobrar, porPagar: pagar, pedidos: { ...pedidos, empacadosConNcPendiente, listaPorEmpacar: porEmpacarLista }, tienda, ivaMes: iva.mes, alertas,
             stockBajo: { total: stockBajo.length, agotados: stockBajo.filter((p) => p.stock <= 0).length, top: stockBajo.slice(0, 5) },
+            conteos: { porAprobar: totalPorAprobar, porImprimir: porImprimirRow?.total || 0 },
+            delivery,
         };
         cacheResumen = { t: Date.now(), payload };
-        return NextResponse.json(payload);
+        return NextResponse.json({
+            ...payload,
+            conteos: {
+                porAprobar: puedeAprobarDocs ? totalPorAprobar : 0,
+                porImprimir: porImprimirRow?.total || 0,
+            },
+        });
     } catch (error) {
         console.error('Resumen del panel:', error);
         return NextResponse.json({ error: 'No se pudo cargar el resumen' }, { status: 500 });
