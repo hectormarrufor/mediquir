@@ -21,7 +21,7 @@ const nombres = (lista, campo = 'nombre') =>
 // Admin, o coincidencia por usuario / departamento / puesto (misma regla que el panel de accesos).
 export async function puedeEditarInventario(sesion) {
     if (rolDe(sesion) === 'vendedor') return false; // un vendedor nunca cambia precios ni costos, aunque un permiso lo indique
-    if (sesion.isAdmin) return true;
+    if (rolDe(sesion) === 'admin') return true;
 
     const permiso = await MenuPermission.findOne({ where: { href: CLAVE_EDITAR }, attributes: ['allowedDepartments', 'allowedPositions', 'allowedUsers'] });
     if (!permiso) return false;

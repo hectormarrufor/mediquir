@@ -129,7 +129,7 @@ export function AuthProvider({ children }) {
         isAuthenticated: user?.isAuthenticated ?? false,
         departamentos: user?.departamentos || [],
         puestos: user?.puestos ? user.puestos : [],
-        isAdmin: user?.isAdmin || null,
+        isAdmin: rolDe(user) === 'admin',
         rolUsuario: rolDe(user),                 // admin | vendedor | personal | cliente
         esVendedor: rolDe(user) === 'vendedor',
         isCliente: user?.isCliente, 

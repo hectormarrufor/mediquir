@@ -6,7 +6,7 @@ import { rolDe } from '@/app/constants/roles';
 export async function requerirAdmin() {
     const sesion = await getSesion();
     if (!sesion) return { error: NextResponse.json({ error: 'No autorizado' }, { status: 401 }) };
-    if (sesion.clienteId || !sesion.isAdmin) return { error: NextResponse.json({ error: 'Solo administradores' }, { status: 403 }) };
+    if (rolDe(sesion) !== 'admin') return { error: NextResponse.json({ error: 'Solo administradores' }, { status: 403 }) };
     return { sesion };
 }
 

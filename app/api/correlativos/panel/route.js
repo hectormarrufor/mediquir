@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sequelize, Correlativo, Recibo } from '@/models';
 import { getSesion } from '@/app/api/notificaciones/_lib';
+import { rolDe } from '@/app/constants/roles';
 import { ErrorNumeracion, estadoNumeracion, configurarNumeracion } from '@/app/api/_lib/numeracion';
 import { primerReciboLibre } from '../../recibos/_lib';
 
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
 async function requerirAdminOUno() {
     const sesion = await getSesion();
     if (!sesion) return { error: NextResponse.json({ error: 'No autorizado' }, { status: 401 }) };
-    if (sesion.clienteId || !(sesion.isAdmin || Number(sesion.id) === 1)) return { error: NextResponse.json({ error: 'Solo administradores' }, { status: 403 }) };
+    if (sesion.clienteId || !(rolDe(sesion) === 'admin' || Number(sesion.id) === 1)) return { error: NextResponse.json({ error: 'Solo administradores' }, { status: 403 }) };
     return { sesion };
 }
 
