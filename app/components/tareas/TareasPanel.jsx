@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
     ActionIcon, Alert, Avatar, Badge, Box, Button, Checkbox, Collapse, Group, Loader, Modal, MultiSelect, Paper, Progress, ScrollArea, SegmentedControl, Select, SimpleGrid,
     Stack, Text, TextInput, Textarea, ThemeIcon, Title, Tooltip, UnstyledButton,
@@ -15,7 +16,8 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { ABIERTA, COLOR_PRIORIDAD, PRIORIDADES, compararUrgencia, corto, diasHasta, etiquetaVencimiento, interpretarRapida, progresoSubtareas } from '@/app/constants/tareas';
 import { formatearFecha } from '@/app/constants/hora';
-import TareaDrawer from './TareaDrawer';
+
+const TareaDrawer = dynamic(() => import('./TareaDrawer'), { ssr: false });
 
 async function pedir(url, opciones) {
     const res = await fetch(url, opciones);
@@ -423,7 +425,7 @@ export default function TareasPanel() {
 
             <NuevaTareaModal opened={modalNueva} onClose={() => setModalNueva(false)} yo={yo || {}} asignables={asignables} onCreada={refrescar} />
             <ConfigAsignacion opened={modalConfig} onClose={() => setModalConfig(false)} />
-            {yo && (
+            {yo && Boolean(abiertaId && tareaDrawer) && (
                 <TareaDrawer tarea={tareaDrawer} yo={yo} hoy={hoy} asignables={asignables} opened={Boolean(abiertaId && tareaDrawer)}
                     onClose={() => { setAbiertaId(null); if (typeof window !== 'undefined' && window.location.search.includes('tarea=')) window.history.replaceState(null, '', window.location.pathname); }} onCambio={refrescar} />
             )}

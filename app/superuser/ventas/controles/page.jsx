@@ -12,10 +12,10 @@ import { IconAlertTriangle, IconArrowLeft, IconDotsVertical, IconFileOff, IconRe
 import { useAuth } from '@/hooks/useAuth';
 import { useTasaBcv } from '@/hooks/useTasaBcv';
 import { PANTALLA_COMPLETA_MOVIL, useEsTelefono } from '@/app/components/ui/modalMovil';
-import AnularFacturaModal from '../_components/AnularFacturaModal';
 import { useVolver } from '@/app/helpers/useVolver';
 
 const PosModal = dynamic(() => import('../../../components/admin/PosModal'), { ssr: false });
+const AnularFacturaModal = dynamic(() => import('../_components/AnularFacturaModal'), { ssr: false });
 
 const nf = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 const fecha = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : '');

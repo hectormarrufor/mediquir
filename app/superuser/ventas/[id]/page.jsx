@@ -7,6 +7,7 @@ import {
     Text, TextInput, ThemeIcon, Title,
 } from '@mantine/core';
 import { useParams, useRouter } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { useVolver } from '@/app/helpers/useVolver';
 import { useQuery } from '@tanstack/react-query';
 import { useForm } from '@mantine/form';
@@ -32,11 +33,12 @@ import EntregaChoferCard from '../_components/EntregaChoferCard';
 import PagoPorVerificarCard from '../_components/PagoPorVerificarCard';
 import { aInputFechaHora, formatearFecha, formatearFechaHora } from '@/app/constants/hora';
 import NotasFacturaCard from '../_components/NotasFacturaCard';
-import FacturarNotasModal from '../_components/FacturarNotasModal';
-import CorregirFacturaModal from '../_components/CorregirFacturaModal';
-import GestionNcEmpaqueModal from '../_components/GestionNcEmpaqueModal';
 import DatosDeCopia from '@/app/components/admin/DatosDeCopia';
 import { useAuth } from '@/hooks/useAuth';
+
+const FacturarNotasModal = dynamic(() => import('../_components/FacturarNotasModal'), { ssr: false });
+const CorregirFacturaModal = dynamic(() => import('../_components/CorregirFacturaModal'), { ssr: false });
+const GestionNcEmpaqueModal = dynamic(() => import('../_components/GestionNcEmpaqueModal'), { ssr: false });
 
 const fmtBsNum = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 

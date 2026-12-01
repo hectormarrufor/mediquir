@@ -8,6 +8,7 @@ import {
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import {
     IconAlertTriangle, IconArrowLeft, IconBuildingStore, IconCheck, IconCircleCheck, IconDeviceFloppy,
     IconEdit, IconFileInvoice, IconHistory, IconPackage, IconPrinter, IconTruckDelivery, IconUserCheck,
@@ -16,7 +17,8 @@ import { AGENCIAS_ENVIO, AGENCIAS_ENVIO_CON_OTRA } from '@/app/constants/agencia
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
 import { useVolver } from '@/app/helpers/useVolver';
 import FirmaPad from '@/app/components/ui/FirmaPad';
-import GestionNcEmpaqueModal from '../_components/GestionNcEmpaqueModal';
+
+const GestionNcEmpaqueModal = dynamic(() => import('../_components/GestionNcEmpaqueModal'), { ssr: false });
 
 const SIN_AGENCIA = '__SIN_AGENCIA__';
 const fmtFechaHora = (v) => (v ? new Date(v).toLocaleString('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' }) : '—');

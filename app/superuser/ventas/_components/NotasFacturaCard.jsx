@@ -1,15 +1,17 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { ActionIcon, Badge, Button, Group, Paper, Stack, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { IconFileDiff, IconPrinter } from '@tabler/icons-react';
-import EmitirNotaModal from './EmitirNotaModal';
 import NotaAcciones from './NotaAcciones';
-import DiferencialCambiarioModal from './DiferencialCambiarioModal';
-import CompensarNotaModal from './CompensarNotaModal';
-import AnularFacturaModal from './AnularFacturaModal';
 import { useAuth } from '@/hooks/useAuth';
+
+const EmitirNotaModal = dynamic(() => import('./EmitirNotaModal'), { ssr: false });
+const DiferencialCambiarioModal = dynamic(() => import('./DiferencialCambiarioModal'), { ssr: false });
+const CompensarNotaModal = dynamic(() => import('./CompensarNotaModal'), { ssr: false });
+const AnularFacturaModal = dynamic(() => import('./AnularFacturaModal'), { ssr: false });
 
 const nf = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 const fmtFecha = (v) => (v ? `${String(v).slice(8, 10)}/${String(v).slice(5, 7)}/${String(v).slice(0, 4)}` : '');
