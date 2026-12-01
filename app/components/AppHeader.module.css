@@ -1,8 +1,6 @@
 .header {
-    /* Mismo efecto translúcido de los menús */
-    background-color: rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    /* Fondo sólido casi opaco para evitar recomposición GPU en scroll */
+    background-color: rgba(255, 255, 255, 0.98);
 
     /* Borde inferior sutil para separarlo del contenido */
     border-bottom: rem(1px) solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));

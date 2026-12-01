@@ -12,6 +12,7 @@ import { useForm } from '@mantine/form';
 import { useQuery, useQueryClient } from '@tanstack/react-query'; // 🔥 AÑADIDO useQueryClient
 import { useMediaQuery, useViewportSize } from '@mantine/hooks';
 import { useRouter } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import {
     IconTrash, IconPlus, IconMinus, IconExchange,
     IconPackage, IconReceiptTax, IconCheck, IconTag,
@@ -33,7 +34,8 @@ import { fechaCaracas, formatearFecha } from '@/app/constants/hora';
 import { CONTENIDO_SIN_RELLENO } from '@/app/components/ui/modalMovil';
 import CantidadProductoModal from '@/app/components/ui/CantidadProductoModal';
 import { esSinRif, formatearIdentificacion } from '@/app/constants/identificacion';
-import ImportarPresupuestoIA from './ImportarPresupuestoIA';
+
+const ImportarPresupuestoIA = dynamic(() => import('./ImportarPresupuestoIA'), { ssr: false });
 
 function NombreFicticioEditable({ valor, onCommit, compact = false }) {
     const [editando, setEditando] = useState(false);
@@ -2390,7 +2392,7 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
                 `}} />
             </Modal>
 
-            {esPresupuesto && (
+            {esPresupuesto && modalImportarIA && (
                 <ImportarPresupuestoIA
                     opened={modalImportarIA}
                     onClose={() => setModalImportarIA(false)}
