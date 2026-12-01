@@ -412,15 +412,16 @@ export async function POST(request) {
         const clienteDB = clienteId ? await Cliente.findByPk(clienteId).catch(() => null) : null;
         const nombreCliente = clienteDB ? (clienteDB.nombre || clienteDB.identificacion) : 'Cliente al detal';
 
-        // --- 7. NOTIFICACIÓN A LAS CABEZAS CUANDO UN VENDEDOR ASIENTA UNA VENTA ---
-        if (esVend) {
+        // --- 7. NOTIFICACIÓN DE VENTA (una sola: si es MAYOR ya incluye todo el detalle para evitar duplicado con notificarCabezas) ---
+        const tipoTxt = tipoDocumento === 'FACTURA' ? 'la factura' : tipoDocumento === 'NOTA_ENTREGA' ? 'la nota de entrega' : 'la venta rápida';
+        const montoTxt = moneda === 'BS'
+            ? `Bs ${Number(factura.totalFinal).toFixed(2)} (≈ $${aDolares(factura.totalFinal, tasaCambio).toFixed(2)})`
+            : `$${Number(factura.totalFinal).toFixed(2)}`;
+        const pagoTxt = condicionPago === 'Credito' ? 'Crédito' : `Contado${metodoPago ? ` · ${metodoPago}` : ''}`;
+
+        if (esVend && tipoVenta !== 'MAYOR') {
             try {
                 const nombreVend = (await nombreDeUsuario(acceso.sesion.id).catch(() => null)) || 'Un vendedor';
-                const tipoTxt = tipoDocumento === 'FACTURA' ? 'la factura' : tipoDocumento === 'NOTA_ENTREGA' ? 'la nota de entrega' : 'la venta rápida';
-                const montoTxt = moneda === 'BS'
-                    ? `Bs ${Number(factura.totalFinal).toFixed(2)} (≈ $${aDolares(factura.totalFinal, tasaCambio).toFixed(2)})`
-                    : `$${Number(factura.totalFinal).toFixed(2)}`;
-                const pagoTxt = condicionPago === 'Credito' ? 'Crédito' : `Contado${metodoPago ? ` · ${metodoPago}` : ''}`;
                 await notificarCabezas({
                     title: 'Venta asentada por vendedor 🧾',
                     body: `${nombreVend} asentó ${tipoTxt} ${numeroDocumento} para ${nombreCliente} por ${montoTxt} (${pagoTxt}).`,
@@ -432,7 +433,6 @@ export async function POST(request) {
             }
         }
 
-        // --- 8. NOTIFICACIÓN PUSH AL MAYOR ---
         if (tipoVenta === 'MAYOR') {
             try {
                 let nombreVendedor = 'Administración';
@@ -448,7 +448,9 @@ export async function POST(request) {
 
                 await notificarTodos({
                     title: 'Nuevo Pedido Mayorista 📦',
-                    body: `Se ha creado un nuevo pedido de ${nombreCliente} por ${nombreVendedor}.`,
+                    body: esVend
+                        ? `${nombreVendedor} asentó ${tipoTxt} ${numeroDocumento} para ${nombreCliente} por ${montoTxt} (${pagoTxt}).`
+                        : `Se ha creado ${tipoTxt} ${numeroDocumento} de ${nombreCliente} por ${nombreVendedor} (${montoTxt}, ${pagoTxt}).`,
                     url: `/superuser/ventas/${nuevaVenta.id}`,
                     tipo: 'Info'
                 });
