@@ -46,6 +46,7 @@ const nextConfig = {
     'web-push',
     'jsonwebtoken',
     '@google/generative-ai',
+    'pusher',
   ],
   outputFileTracingExcludes: {
     '*': ['./scripts/**', './.git/**'],

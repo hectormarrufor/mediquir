@@ -4,6 +4,7 @@ import {
     Puesto, Departamento
 } from '@/models';
 import { Op } from 'sequelize';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // 1. CONFIGURACIÓN VAPID (diferida para no fallar en tiempo de build si el entorno no la provee aún)
 let vapidConfigurado = false;
@@ -53,6 +54,8 @@ export async function crearYNotificar(data) {
             tipo: data.tipo || 'Info',
             fechaHoraCaracas: fechaCaracas
         });
+
+        await emitirRealtime('notificacion:nueva', { id: nuevaNotificacion.id });
 
         const usuariosMap = new Map(); 
         const formatearNombre = (u) => u.empleado ? `${u.empleado.nombre} ${u.empleado.apellido}` : `Usuario: ${u.user}`;
@@ -188,6 +191,8 @@ export async function crearSinNotificar(data) {
             tipo: data.tipo || 'Info',
             fechaHoraCaracas: fechaCaracas
         });
+
+        await emitirRealtime('notificacion:nueva', { id: nuevaNotificacion.id });
         return nuevaNotificacion;
     } catch (error) {
         console.error("Error creando notificación sin enviar:", error);

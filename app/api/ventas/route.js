@@ -13,6 +13,7 @@ import { rolDe } from '@/app/constants/roles';
 import { CONFIG_FISCAL } from '@/app/constants/empresa';
 import { fechaCaracas } from '@/app/constants/hora';
 import { presentacionDe } from '@/app/constants/presentaciones';
+import { emitirRealtime } from '../_lib/realtime';
 
 // Presentación que se pidió ("2 cajas") validada contra la ficha del producto y contra la cantidad en unidades;
 // si algo no cuadra el renglón queda sin presentación (se entrega según el desglose por defecto)
@@ -457,6 +458,10 @@ export async function POST(request) {
             } catch (notifError) {
                 console.error('Error enviando notificación Push:', notifError);
             }
+        }
+
+        if (tipoVenta === 'MAYOR' || nuevaVenta.statusDespacho === 'Pendiente') {
+            await emitirRealtime('empaque:cambio', { motivo: 'creada', ventaId: nuevaVenta.id });
         }
 
         return NextResponse.json({ success: true, message: 'Venta registrada', numeroDocumento, ventaId: nuevaVenta.id, porAprobar, avisoNumero }, { status: 201 });

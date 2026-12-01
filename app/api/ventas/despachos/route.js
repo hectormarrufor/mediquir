@@ -6,6 +6,7 @@ import { puedeCorregirFacturas } from '../../_lib/corregirFactura';
 import { guardarChoferFrecuente } from '../choferes/route';
 import { notificarCabezas } from '@/app/handlers/notificar';
 import { avisarCliente } from '../../_lib/avisosCliente';
+import { emitirRealtime } from '../../_lib/realtime';
 import {
     asegurarColumnasEmpaqueNotas,
     analizarEmpaquesBatch,
@@ -338,6 +339,7 @@ export async function POST(request) {
         );
 
         await t.commit();
+        await emitirRealtime('empaque:cambio', { motivo: 'despachado' });
 
         try {
             await notificarCabezas({

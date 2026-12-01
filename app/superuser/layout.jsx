@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { Center, Loader } from '@mantine/core';
+import RealtimeSync from './_components/RealtimeSync';
 
 export default function SuperuserLayout({ children }) {
     const { user, loading, isAuthenticated } = useAuth();
@@ -33,5 +34,10 @@ export default function SuperuserLayout({ children }) {
         );
     }
 
-    return <>{children}</>;
+    return (
+        <>
+            <RealtimeSync />
+            {children}
+        </>
+    );
 }

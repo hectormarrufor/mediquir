@@ -10,6 +10,7 @@ import {
     detalleEfectivo,
 } from '@/app/api/_lib/empaqueNotas';
 import { notificarCabezas, notificarUsuario } from '@/app/handlers/notificar';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -298,6 +299,7 @@ export async function POST(request, { params }) {
         }
 
         await t.commit();
+        await emitirRealtime('empaque:cambio', { motivo: 'nc_empaque', ventaId: venta.id });
 
         if (aviso) {
             notificarCabezas({

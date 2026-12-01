@@ -28,6 +28,7 @@ import { fechaCaracas, desdeInputFechaHora } from '@/app/constants/hora';
 import { numerosAnteriores } from '@/app/constants/documentosAnteriores';
 import { guardarChoferFrecuente } from '../choferes/route';
 import { asegurarColumnasEmpaqueNotas, analizarEmpaqueConNotas, registrarSnapshotEmpaque } from '../../_lib/empaqueNotas';
+import { emitirRealtime } from '../../_lib/realtime';
 
 // Error de reglas de logística (permisos, estados) con su código HTTP
 class ErrorLogistica extends Error {
@@ -313,6 +314,7 @@ export async function PUT(request, { params }) {
             const usuario = await User.findByPk(yo, { include: [{ model: Empleado, as: 'empleado', attributes: ['nombre'] }], transaction: t });
             const nombreEmpleado = usuario?.empleado?.nombre || usuario?.nombre || 'Un vendedor';
             await t.commit();
+            await emitirRealtime('empaque:cambio', { motivo: 'tomado', ventaId: vLock.id });
 
             if (recienTomado) {
                 try {
@@ -350,6 +352,7 @@ export async function PUT(request, { params }) {
             venta.asignadoAt = new Date();
             await venta.save({ transaction: t });
             await t.commit();
+            await emitirRealtime('empaque:cambio', { motivo: 'asignado', ventaId: venta.id });
 
             try {
                 const url = `/superuser/ventas/${venta.id}`;
@@ -392,6 +395,7 @@ export async function PUT(request, { params }) {
             const empacador = await User.findByPk(yo, { include: [{ model: Empleado, as: 'empleado', attributes: ['nombre'] }], transaction: t });
             const nombreEmpacador = empacador?.empleado?.nombre || empacador?.nombre || 'Un vendedor';
             await t.commit();
+            await emitirRealtime('empaque:cambio', { motivo: 'empacado', ventaId: venta.id });
 
             // Solo quedan las dos fotos definitivas: las repetidas se borran del Blob (si falla, el cron lo reintenta al vencer el plazo)
             try {
@@ -425,6 +429,7 @@ export async function PUT(request, { params }) {
             venta.etiquetadoAt = new Date();
             await venta.save({ transaction: t });
             await t.commit();
+            await emitirRealtime('empaque:cambio', { motivo: 'etiquetado', ventaId: venta.id });
 
             try {
                 await notificarCabezas({ title: 'Pedido listo para despachar ✅', body: `El pedido ${venta.numeroDocumento} ya está empacado y etiquetado.`, url: `/superuser/ventas/${venta.id}` });
@@ -455,6 +460,7 @@ export async function PUT(request, { params }) {
             await registrarSnapshotEmpaque(venta, t);
 
             await t.commit();
+            await emitirRealtime('empaque:cambio', { motivo: 'empacado', ventaId: venta.id });
             await avisosDeEmpaque(venta);
             return NextResponse.json({ success: true, message: 'Caja armada, personal asignado y stock descontado' });
         }
@@ -643,6 +649,7 @@ export async function PUT(request, { params }) {
             }
 
             await t.commit();
+            await emitirRealtime('empaque:cambio', { motivo: 'despachado', ventaId: venta.id });
             if (venta.tipoVenta === 'MAYOR') await avisarCliente(venta, 'DESPACHADO');
             return NextResponse.json({ success: true, message: esTienda ? 'Despacho registrado' : 'Despacho registrado y gasto de flete asentado' });
         }

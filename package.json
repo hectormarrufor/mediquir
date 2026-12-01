@@ -56,6 +56,8 @@
     "next": "15.5.29",
     "pg": "^8.13.3",
     "pg-hstore": "^2.3.4",
+    "pusher": "^5.3.4",
+    "pusher-js": "^8.6.0",
     "react": "^19.0.0",
     "react-cropper": "^2.3.3",
     "react-dom": "^19.0.0",

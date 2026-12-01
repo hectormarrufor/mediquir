@@ -10,6 +10,7 @@ import {
     buscarVentaParaEmpaque, codigosDelRenglon, faltanPresentaciones, entregaDeDetalle, evaluarCodigo, imagenDe, nombreDe, modoVerificacion, opcionesDeMarca, registrarError,
 } from '../../_empaque';
 import { asegurarColumnasEmpaqueNotas, analizarEmpaqueConNotas, detalleEfectivo } from '@/app/api/_lib/empaqueNotas';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const { sequelize, Venta, VentaEmpaqueItem, Producto } = db;
 
@@ -318,6 +319,7 @@ export async function POST(request, { params }) {
         await reg.save({ transaction: t });
         await venta.save({ transaction: t });
         await t.commit();
+        await emitirRealtime('empaque:cambio', { motivo: novedad ? 'novedad_empaque' : 'avance_empaque', ventaId: venta.id });
 
         if (novedad) {
             try {
