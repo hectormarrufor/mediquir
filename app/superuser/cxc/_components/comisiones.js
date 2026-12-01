@@ -76,8 +76,10 @@ export function agruparFacturas(filas) {
 //   · una factura pagada completa y sin abonos aparte: queda por pagar la comisión completa de esa factura
 // Si la factura tiene abonos, su comisión vive en ellos: el renglón de la factura no se pinta ni se suma como deuda.
 const cobradaCompleta = (l) => (l.ventaId ? l.pagoVenta === 'Pagado' : /PAGAD|COMPLETO/i.test(l.estatusCliente || ''));
-// una nota de crédito no es un cobro del cliente: no vuelve amarillo su renglón
-export const porPagar = (l) => l.estatusComision !== 'PAGADA' && (esPago(l) ? l.concepto !== 'NOTA' : !l.tienePagos && cobradaCompleta(l));
+// una nota de crédito no es un cobro del cliente: no vuelve amarillo su renglón.
+// Si una factura solo tiene notas de crédito parciales y se salda en un único pago (sin líneas ABONO), la factura sí pasa a «Por pagar»;
+// si las notas cubren el 100 % de la factura sin abonos en dinero (`anuladaPorNota`), no genera comisión por pagar.
+export const porPagar = (l) => l.estatusComision !== 'PAGADA' && (esPago(l) ? l.concepto !== 'NOTA' : !l.tieneAbonos && !l.anuladaPorNota && cobradaCompleta(l));
 
 // Estado de una línea en palabras (para el color, el ícono y la etiqueta; nunca solo el color)
 export function estadoLinea(l) {
@@ -209,12 +211,25 @@ export function prepararLineas(todasSinClave, porcentajeVendedor) {
     const todas = marcarClientes(todasSinClave);
     const grupos = agruparFacturas(todas);
     const conPagos = new Set();
-    const conAbonos = new Set(); // para la etiqueta «En sus abonos» (no cambia qué se pinta de amarillo)
+    const conAbonos = new Set(); // abonos en dinero reales (excluye notas de crédito)
+    const anuladasPorNota = new Set(); // facturas cubiertas al 100 % por notas de crédito sin pagos en dinero
     const calculada = new Map();
     for (const d of grupos) {
         const pa = d.padre;
         if (pa && d.pagos.length) conPagos.add(pa.id);
-        if (pa && d.pagos.some((x) => x.concepto !== 'NOTA')) conAbonos.add(pa.id);
+        const tieneAbonoReal = Boolean(pa && d.pagos.some((x) => x.concepto !== 'NOTA'));
+        if (tieneAbonoReal) conAbonos.add(pa.id);
+        if (pa && !tieneAbonoReal) {
+            const totalNotasMonto = d.pagos
+                .filter((x) => x.concepto === 'NOTA')
+                .reduce((t, x) => t + Math.abs(Number(x.montoUsd) || 0), 0);
+            const totalNotasCom = d.pagos
+                .filter((x) => x.concepto === 'NOTA')
+                .reduce((t, x) => t + Math.abs(Number(x.comisionUsd) || 0), 0);
+            const cubreMonto = Number(pa.montoUsd) > 0 && totalNotasMonto >= Number(pa.montoUsd) - 0.01;
+            const cubreComision = !(Number(pa.montoUsd) > 0) && Number(pa.comisionUsd) > 0 && totalNotasCom >= Number(pa.comisionUsd) - 0.01;
+            if (cubreMonto || cubreComision) anuladasPorNota.add(pa.id);
+        }
         // razón = sin IVA ÷ lo que el cliente paga en dinero (el monto menos el IVA que retuvo)
         const aCobrar = pa ? Number(pa.montoUsd) - (Number(pa.retenidoUsd) || 0) : 0;
         const razon = pa && aCobrar > 0.01 && pa.baseUsd !== null ? Math.min(1, Number(pa.baseUsd) / aCobrar) : 1;
@@ -228,7 +243,13 @@ export function prepararLineas(todasSinClave, porcentajeVendedor) {
             calculada.set(x.id, { baseUsd: base, comisionUsd: r2((base * pct) / 100), calculada: true });
         }
     }
-    return todas.map((l) => ({ ...l, ...(calculada.get(l.id) || {}), ...(conPagos.has(l.id) ? { tienePagos: true } : {}), ...(conAbonos.has(l.id) ? { tieneAbonos: true } : {}) }));
+    return todas.map((l) => ({
+        ...l,
+        ...(calculada.get(l.id) || {}),
+        ...(conPagos.has(l.id) ? { tienePagos: true } : {}),
+        ...(conAbonos.has(l.id) ? { tieneAbonos: true } : {}),
+        ...(anuladasPorNota.has(l.id) ? { anuladaPorNota: true } : {}),
+    }));
 }
 
 const sinAcentos = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

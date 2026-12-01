@@ -8,10 +8,11 @@ import {
     Tabs, Table, Stack, Center, Loader, ActionIcon, Card, Button
 } from '@mantine/core';
 import { useRouter } from 'next/navigation';
-import { IconArrowLeft, IconEdit, IconReceipt2, IconAlertCircle, IconMapPin, IconPhone, IconMail, IconCash, IconBrandWhatsapp } from '@tabler/icons-react';
+import { IconArrowLeft, IconArrowsExchange, IconEdit, IconReceipt2, IconAlertCircle, IconMapPin, IconPhone, IconMail, IconCash, IconBrandWhatsapp } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { formatearFecha } from '@/app/constants/hora';
 import { telefonoWhatsapp } from '../_components/AccesoModal';
+import TransferenciasCliente from '../../cxc/_components/TransferenciasCliente';
 
 const fmtUsd = (v) => `$${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0)}`;
 const COLOR_COBRO = { vencido: 'red', pendiente: 'orange', pagado: 'teal', anulado: 'gray' };
@@ -165,11 +166,16 @@ export default function ClienteDashboard({ params }) {
                 <Tabs.List bg="white" style={{ borderRadius: 8 }}>
                     <Tabs.Tab value="resumen" leftSection={<IconReceipt2 size={16} />}>Resumen</Tabs.Tab>
                     <Tabs.Tab value="cuenta" leftSection={<IconCash size={16} />}>Estado de cuenta</Tabs.Tab>
+                    <Tabs.Tab value="transferencias" leftSection={<IconArrowsExchange size={16} />}>Transferencias</Tabs.Tab>
                     <Tabs.Tab value="historial" leftSection={<IconAlertCircle size={16} />}>Últimos pedidos</Tabs.Tab>
                 </Tabs.List>
 
                 <Tabs.Panel value="cuenta" pt="xl">
                     <EstadoCuenta cliente={cliente} router={router} />
+                </Tabs.Panel>
+
+                <Tabs.Panel value="transferencias" pt="xl">
+                    <TransferenciasCliente clienteId={Number(id)} compacto />
                 </Tabs.Panel>
 
                 {/* TAB 1: RESUMEN */}
