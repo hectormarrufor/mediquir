@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import { fechaCaracas } from '@/app/constants/hora';
+import { fetchJson } from '@/app/helpers/fetchSeguro';
 
 const nf = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // 1,234.56 (vacío si no hay valor): así lo lleva la administradora en el Excel
@@ -31,11 +32,15 @@ export function vencimientoEnPalabras(vence, saldo, dias = vence ? diasEntre(hoy
 // Para buscar sin importar mayúsculas ni acentos
 export const sinAcentos = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-export async function pedir(url, opciones) {
-    const res = await fetch(url, opciones);
-    const cuerpo = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(cuerpo.error || 'No se pudo completar');
-    return cuerpo;
+export async function pedir(url, opciones = {}) {
+    try {
+        return await fetchJson(url, { timeoutMs: 18000, ...opciones });
+    } catch (err) {
+        if (err?.message === 'No se pudo completar la operación') {
+            err.message = 'No se pudo completar';
+        }
+        throw err;
+    }
 }
 export const enviar = (url, metodo, body) => pedir(url, { method: metodo, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
 

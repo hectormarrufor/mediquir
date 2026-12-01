@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
     ActionIcon, Alert, Badge, Box, Button, CloseButton, Collapse, Divider, Group,
     Paper, Select, SimpleGrid, Stack, Table, Text, TextInput, ThemeIcon, Tooltip, UnstyledButton,
@@ -85,7 +85,17 @@ function TarjetaTransferencia({ t, expandirInicial, mostrarCliente, compacto, on
             : 'gray';
 
     return (
-        <Paper withBorder radius="md" bg="white" style={{ overflow: 'hidden', borderColor: t.comisionPorPagarUsd > 0 ? '#ecd77a' : '#d5dbe5' }}>
+        <Paper
+            withBorder
+            radius="md"
+            bg="white"
+            style={{
+                overflow: 'hidden',
+                borderColor: t.comisionPorPagarUsd > 0 ? '#ecd77a' : '#d5dbe5',
+                contentVisibility: 'auto',
+                containIntrinsicSize: '1px 92px',
+            }}
+        >
             <UnstyledButton
                 onClick={() => setAbierta((v) => !v)}
                 w="100%"
@@ -372,13 +382,18 @@ export default function TransferenciasCliente({ clienteId = null, compacto = fal
     const router = useRouter();
     const [clienteFiltro, setClienteFiltro] = useState(clienteId ? String(clienteId) : null);
     const [busqueda, setBusqueda] = useState('');
+    const busquedaDiferida = useDeferredValue(busqueda);
     const [metodoFiltro, setMetodoFiltro] = useState(null);
 
     const clienteActivoId = clienteId ? Number(clienteId) : (clienteFiltro ? Number(clienteFiltro) : null);
 
     const { data, isLoading, isFetching, error, refetch } = useQuery({
         queryKey: ['cxc-transferencias', clienteActivoId || 'todos'],
-        queryFn: () => pedir(`/api/finanzas/cxc/transferencias${clienteActivoId ? `?clienteId=${clienteActivoId}` : '?limit=150'}`),
+        queryFn: ({ signal }) => pedir(
+            `/api/finanzas/cxc/transferencias${clienteActivoId ? `?clienteId=${clienteActivoId}` : '?limit=150'}`,
+            { signal },
+        ),
+        placeholderData: (prev) => prev,
     });
 
     const opcionesClientes = useMemo(() => (
@@ -395,7 +410,7 @@ export default function TransferenciasCliente({ clienteId = null, compacto = fal
 
     const transferenciasFiltradas = useMemo(() => {
         const lista = data?.transferencias || [];
-        const q = sinAcentos(busqueda.trim());
+        const q = sinAcentos(busquedaDiferida.trim());
         return lista.filter((t) => {
             if (metodoFiltro && t.metodoPago !== metodoFiltro) return false;
             if (!q) return true;
@@ -411,7 +426,7 @@ export default function TransferenciasCliente({ clienteId = null, compacto = fal
             ];
             return textos.some((txt) => sinAcentos(txt).includes(q));
         });
-    }, [data?.transferencias, busqueda, metodoFiltro]);
+    }, [data?.transferencias, busquedaDiferida, metodoFiltro]);
 
     const resumen = useMemo(() => {
         return transferenciasFiltradas.reduce(
