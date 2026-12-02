@@ -8,7 +8,9 @@ import {
     limpiarFotosEmpaque,
     recordarTareas,
     avisarClientesCobro,
-    avisarOperacion
+    avisarOperacion,
+    podarNotificacionesViejas,
+    podarEvidenciasBlob
 } from './services';
 import { notificarCabezas } from '@/app/handlers/notificar'; 
 
@@ -24,8 +26,8 @@ export async function GET(request) {
     try {
         console.log('--- CRON 6AM START ---');
 
-        // Ejecución en paralelo mapeada exactamente 6 a 6
-        const [ finanzas, rrhh, cxp, cxc, limpiezaInventario, limpiezaFotos, tareasRecordadas, clientesCobro, operacion ] = await Promise.allSettled([
+        // Ejecución en paralelo mapeada
+        const [ finanzas, rrhh, cxp, cxc, limpiezaInventario, limpiezaFotos, tareasRecordadas, clientesCobro, operacion, podaNotif, podaBlob ] = await Promise.allSettled([
             syncExchangeRates(),
             checkHREvents(),
             checkCxP(),
@@ -34,7 +36,9 @@ export async function GET(request) {
             limpiarFotosEmpaque(),
             recordarTareas(),
             avisarClientesCobro(),
-            avisarOperacion()
+            avisarOperacion(),
+            podarNotificacionesViejas(),
+            podarEvidenciasBlob()
         ]);
 
         const report = [];
@@ -155,6 +159,14 @@ export async function GET(request) {
         else report.push(`❌ Error avisando cobros a clientes: ${clientesCobro.reason}`);
         if (operacion.status === 'fulfilled') report.push(`✅ Operación: ${operacion.value.stockBajo} producto(s) bajo mínimo, ${operacion.value.sinAsignar} pedido(s) sin asignar.`);
         else report.push(`❌ Error en resumen de operación: ${operacion.reason}`);
+        if (podaNotif.status === 'fulfilled') report.push(`✅ Podado notificaciones >90d: ${podaNotif.value.borradasNotif} notificaciones y ${podaNotif.value.borradasLeidas} lecturas.`);
+        else report.push(`❌ Error podando notificaciones: ${podaNotif.reason}`);
+        if (podaBlob.status === 'fulfilled') {
+            const { firmasBorradas, adjuntosChatBorrados, huerfanosBorrados, errores } = podaBlob.value;
+            report.push(`✅ Podado evidencias Blob >90d: ${firmasBorradas} firma(s), ${adjuntosChatBorrados} adjunto(s) chat, ${huerfanosBorrados} huérfano(s)${errores ? ` (${errores} error(es))` : ''}.`);
+        } else {
+            report.push(`❌ Error podando evidencias Blob: ${podaBlob.reason}`);
+        }
 
         console.log('--- CRON 6AM END ---');
         return NextResponse.json({ success: true, report });

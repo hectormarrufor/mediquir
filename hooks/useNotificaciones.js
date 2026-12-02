@@ -59,8 +59,8 @@ export function useUltimasNotificaciones(limit = 50, { filtro = 'todas', prioriz
     return useQuery({
         queryKey: [...KEY_ULTIMAS, limit, filtro, priorizarNoLeidas],
         enabled: Boolean(isAuthenticated),
-        staleTime: 10_000,
-        refetchInterval: 20_000,
+        staleTime: 30_000,
+        refetchInterval: 120_000,
         refetchIntervalInBackground: false,
         queryFn: async () => {
             const params = new URLSearchParams({ limit: String(limit) });

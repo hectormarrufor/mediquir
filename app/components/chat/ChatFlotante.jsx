@@ -38,12 +38,12 @@ export default function ChatFlotante() {
     const [miembrosEnSala, setMiembrosEnSala] = useState([]);
     const [typingPorSala, setTypingPorSala] = useState({}); // { [salaId]: { [uid]: { usuarioId, nombre, expira } } }
     const [pusherInst, setPusherInst] = useState(null);
-    const [modoSonido, setModoSonido] = useState('zumbido');
+    const [modoSonido, setModoSonido] = useState('latido');
     const [zumbandoSalaId, setZumbandoSalaId] = useState(null);
 
     const estadoRef = useRef({ abierto: false, salaActivaId: null, userId: null });
     estadoRef.current = { abierto, salaActivaId, userId: user?.id };
-    const modoSonidoRef = useRef('zumbido');
+    const modoSonidoRef = useRef('latido');
     modoSonidoRef.current = modoSonido;
     const zumbidoTimerRef = useRef(null);
 
@@ -62,10 +62,10 @@ export default function ChatFlotante() {
     const dispararAlertaSonora = useCallback((salaId, mensajeId, { forzar = false, modoOverride } = {}) => {
         const modoEfectivo = modoOverride ?? modoSonidoRef.current;
         reproducirSonidoChat({ modo: modoEfectivo, mensajeId, forzar });
-        if (modoEfectivo === 'zumbido') {
+        if (modoEfectivo !== 'silencio') {
             setZumbandoSalaId(salaId || 'panel');
             if (zumbidoTimerRef.current) clearTimeout(zumbidoTimerRef.current);
-            zumbidoTimerRef.current = setTimeout(() => setZumbandoSalaId(null), 560);
+            zumbidoTimerRef.current = setTimeout(() => setZumbandoSalaId(null), 580);
         }
     }, []);
 

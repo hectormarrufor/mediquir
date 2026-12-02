@@ -22,7 +22,7 @@ const DIA = `(v."createdAt" AT TIME ZONE 'America/Caracas')::date`;
 const HOY = `(now() AT TIME ZONE 'America/Caracas')::date`;
 const IVA_USD = `(CASE WHEN v."moneda" = 'BS' THEN v."montoIva" / NULLIF(v."tasaCambio", 0) ELSE v."montoIva" END)`;
 
-const TTL_RESUMEN_MS = 15_000;
+const TTL_RESUMEN_MS = 30_000;
 let cacheResumen = { t: 0, payload: null };
 
 // Pulso del negocio para el panel de inicio: ventas de hoy y de la semana, deudas, pedidos pendientes y stock bajo

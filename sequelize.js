@@ -22,14 +22,14 @@ if (!globalForDb.sequelize) {
       min: 0,
       // Una conexión ociosa vive como máximo idle + evict (~2 s), siempre por debajo del
       // idle_session_timeout del servidor (5 s) para evitar reutilizar sockets cerrados por Aiven.
-      idle: 1500,
-      evict: 500,
+      idle: 1000,
+      evict: 400,
       acquire: 15000,   // falla antes del maxDuration en vez de colgarse
     },
     retry: {
-      max: 3,
-      backoffBase: 250,
-      backoffExponent: 1.5,
+      max: 5,
+      backoffBase: 350,
+      backoffExponent: 1.55,
       match: [
         /Connection terminated unexpectedly/i,
         /Connection terminated due to connection timeout/i,

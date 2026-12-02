@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import { list, del } from '@vercel/blob';
 import axios from 'axios';
 import https from 'https';
 import * as cheerio from 'cheerio';
@@ -425,4 +426,183 @@ export async function avisarOperacion() {
         });
     }
     return { stockBajo: bajos.total, sinAsignar: pedidos.sinAsignar };
+}
+
+// ==========================================
+// 10. PODADO DE NOTIFICACIONES (> 90 DÍAS)
+// ==========================================
+export const DIAS_RETENCION_NOTIFICACIONES = 90;
+export const DIAS_RETENCION_EVIDENCIAS = 90;
+
+export async function podarNotificacionesViejas(dias = DIAS_RETENCION_NOTIFICACIONES) {
+    const corte = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+    const t = await sequelize.transaction();
+    try {
+        const leidasRes = await sequelize.query(
+            `DELETE FROM "NotificacionesLeidas" nl
+             USING "Notificaciones" n
+             WHERE nl."notificacionId" = n."id"
+               AND n."createdAt" < :corte
+             RETURNING nl."id"`,
+            { replacements: { corte }, type: sequelize.QueryTypes.SELECT, transaction: t }
+        );
+        const notifRes = await sequelize.query(
+            `DELETE FROM "Notificaciones"
+             WHERE "createdAt" < :corte
+             RETURNING "id"`,
+            { replacements: { corte }, type: sequelize.QueryTypes.SELECT, transaction: t }
+        );
+        await t.commit();
+        return {
+            status: 'OK',
+            borradasNotif: notifRes.length,
+            borradasLeidas: leidasRes.length,
+        };
+    } catch (error) {
+        if (!t.finished) await t.rollback();
+        throw error;
+    }
+}
+
+// ==========================================
+// 11. PODADO DE EVIDENCIAS EN VERCEL BLOB (> 90 DÍAS)
+// ==========================================
+// Limpia firmas de entrega (DespachosAgencia / Ventas), adjuntos de chat y blobs huérfanos
+// únicamente bajo los prefijos temporales (empaques/, entregas/, chat/). Nunca toca productos ni retenciones.
+export async function podarEvidenciasBlob(dias = DIAS_RETENCION_EVIDENCIAS) {
+    const LOTE = 30;
+    const corte = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+    let firmasBorradas = 0;
+    let adjuntosChatBorrados = 0;
+    let huerfanosBorrados = 0;
+    let errores = 0;
+
+    // A.1) Firmas de entrega en actas de DespachosAgencia (> 90 días)
+    try {
+        const [tblDesp] = await sequelize.query(`SELECT to_regclass('public."DespachosAgencia"') AS t`, { type: sequelize.QueryTypes.SELECT });
+        if (tblDesp?.t) {
+            const actasViejas = await sequelize.query(
+                `SELECT "id", "firmaChoferUrl" FROM "DespachosAgencia"
+                 WHERE "createdAt" < :corte AND COALESCE("firmaChoferUrl", '') <> ''
+                 ORDER BY "id" ASC LIMIT :lote`,
+                { replacements: { corte, lote: LOTE }, type: sequelize.QueryTypes.SELECT }
+            );
+            if (actasViejas.length) {
+                const urls = [...new Set(actasViejas.map((a) => a.firmaChoferUrl).filter(Boolean))];
+                const ids = actasViejas.map((a) => a.id);
+                if (urls.length) await del(urls);
+                await sequelize.query(`UPDATE "DespachosAgencia" SET "firmaChoferUrl" = '' WHERE "id" IN (:ids)`, { replacements: { ids } });
+                if (urls.length) {
+                    await sequelize.query(`UPDATE "Ventas" SET "firmaChoferUrl" = NULL WHERE "firmaChoferUrl" IN (:urls)`, { replacements: { urls } });
+                }
+                firmasBorradas += urls.length;
+            }
+        }
+    } catch (e) {
+        errores++;
+        console.error('Error podando firmas de DespachosAgencia:', e.message);
+    }
+
+    // A.2) Firmas de entrega directas en Ventas cerradas (> 90 días)
+    try {
+        const ventasViejas = await sequelize.query(
+            `SELECT "id", "firmaChoferUrl" FROM "Ventas"
+             WHERE "statusDespacho" IN ('Completado', 'Cancelado')
+               AND "firmaChoferUrl" IS NOT NULL
+               AND COALESCE("fechaHoraRetiro", "updatedAt") < :corte
+             LIMIT :lote`,
+            { replacements: { corte, lote: LOTE }, type: sequelize.QueryTypes.SELECT }
+        );
+        if (ventasViejas.length) {
+            const urls = [...new Set(ventasViejas.map((v) => v.firmaChoferUrl).filter(Boolean))];
+            const ids = ventasViejas.map((v) => v.id);
+            if (urls.length) await del(urls);
+            await sequelize.query(`UPDATE "Ventas" SET "firmaChoferUrl" = NULL WHERE "id" IN (:ids)`, { replacements: { ids } });
+            firmasBorradas += urls.length;
+        }
+    } catch (e) {
+        errores++;
+        console.error('Error podando firmas en Ventas:', e.message);
+    }
+
+    // B) Adjuntos viejos del chat (> 90 días)
+    try {
+        const [tblChat] = await sequelize.query(`SELECT to_regclass('public."ChatMensajes"') AS t`, { type: sequelize.QueryTypes.SELECT });
+        if (tblChat?.t) {
+            const msgsViejos = await sequelize.query(
+                `SELECT "id", "adjuntoUrl" FROM "ChatMensajes"
+                 WHERE "adjuntoUrl" IS NOT NULL AND "createdAt" < :corte
+                 ORDER BY "id" ASC LIMIT :lote`,
+                { replacements: { corte, lote: LOTE }, type: sequelize.QueryTypes.SELECT }
+            );
+            if (msgsViejos.length) {
+                const urls = [...new Set(msgsViejos.map((m) => m.adjuntoUrl).filter(Boolean))];
+                const ids = msgsViejos.map((m) => m.id);
+                if (urls.length) await del(urls);
+                await sequelize.query(
+                    `UPDATE "ChatMensajes"
+                     SET "adjuntoUrl" = NULL,
+                         "adjuntoNombre" = CASE
+                             WHEN COALESCE("adjuntoNombre", '') <> '' AND "adjuntoNombre" NOT LIKE '%(archivo vencido)'
+                             THEN LEFT("adjuntoNombre", 230) || ' (archivo vencido)'
+                             ELSE "adjuntoNombre"
+                         END
+                     WHERE "id" IN (:ids)`,
+                    { replacements: { ids } }
+                );
+                adjuntosChatBorrados += urls.length;
+            }
+        }
+    } catch (e) {
+        errores++;
+        console.error('Error podando adjuntos de chat:', e.message);
+    }
+
+    // C) Blobs huérfanos antiguos SOLO bajo prefijos temporales: empaques/, entregas/, chat/
+    try {
+        const refs = new Set();
+        const ventasRefs = await sequelize.query(
+            `SELECT "fotoCajaAbiertaUrl" AS u FROM "Ventas" WHERE "fotoCajaAbiertaUrl" IS NOT NULL
+             UNION ALL
+             SELECT "fotoCajaSelladaUrl" AS u FROM "Ventas" WHERE "fotoCajaSelladaUrl" IS NOT NULL
+             UNION ALL
+             SELECT "firmaChoferUrl" AS u FROM "Ventas" WHERE "firmaChoferUrl" IS NOT NULL`,
+            { type: sequelize.QueryTypes.SELECT }
+        );
+        ventasRefs.forEach((r) => { if (r.u) refs.add(r.u); });
+
+        const [tblDesp] = await sequelize.query(`SELECT to_regclass('public."DespachosAgencia"') AS t`, { type: sequelize.QueryTypes.SELECT });
+        if (tblDesp?.t) {
+            const despRefs = await sequelize.query(
+                `SELECT "firmaChoferUrl" AS u FROM "DespachosAgencia" WHERE COALESCE("firmaChoferUrl", '') <> ''`,
+                { type: sequelize.QueryTypes.SELECT }
+            );
+            despRefs.forEach((r) => { if (r.u) refs.add(r.u); });
+        }
+
+        const [tblChat] = await sequelize.query(`SELECT to_regclass('public."ChatMensajes"') AS t`, { type: sequelize.QueryTypes.SELECT });
+        if (tblChat?.t) {
+            const chatRefs = await sequelize.query(
+                `SELECT "adjuntoUrl" AS u FROM "ChatMensajes" WHERE "adjuntoUrl" IS NOT NULL`,
+                { type: sequelize.QueryTypes.SELECT }
+            );
+            chatRefs.forEach((r) => { if (r.u) refs.add(r.u); });
+        }
+
+        for (const prefix of ['empaques/', 'entregas/', 'chat/']) {
+            const pagina = await list({ prefix, limit: 100 });
+            const vencidos = (pagina.blobs || [])
+                .filter((b) => b.uploadedAt && new Date(b.uploadedAt) < corte && !refs.has(b.url))
+                .map((b) => b.url);
+            if (vencidos.length) {
+                await del(vencidos);
+                huerfanosBorrados += vencidos.length;
+            }
+        }
+    } catch (e) {
+        errores++;
+        console.error('Error podando blobs huérfanos:', e.message);
+    }
+
+    return { status: 'OK', firmasBorradas, adjuntosChatBorrados, huerfanosBorrados, errores };
 }

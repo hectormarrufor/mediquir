@@ -137,7 +137,7 @@ export default function ChatConversacion({
     contactosInternos = [],
     silenciado = false,
     onToggleSilencio,
-    modoSonido = 'zumbido',
+    modoSonido = 'latido',
     onCambiarSonido,
     onProbarSonido,
     onMarcarLeida,
@@ -628,7 +628,7 @@ export default function ChatConversacion({
                                     );
                                 })}
                                 <Text size="10px" c="dimmed" lh={1.25} pt={2}>
-                                    El zumbido suena con la app abierta. Con el teléfono bloqueado suena el tono del sistema.
+                                    El tono suena con la app abierta. Con el teléfono bloqueado suena el tono del sistema.
                                 </Text>
                             </Stack>
                         </Popover.Dropdown>
