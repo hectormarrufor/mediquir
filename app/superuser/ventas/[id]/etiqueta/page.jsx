@@ -77,13 +77,15 @@ export default function EtiquetaEnvioPage() {
     const clienteRif = venta.cliente?.identificacion || '';
     const direccion = venta.direccionEntrega || venta.cliente?.direccion || '—';
     const telefono = venta.cliente?.telefono || '—';
-    const bultos = venta.bultosEmpaque || '—';
+    const bultosNum = Number(venta.bultosEmpaque);
+    const totalBultos = Number.isInteger(bultosNum) && bultosNum >= 1 ? bultosNum : 1;
+    const etiquetas = Array.from({ length: totalBultos }, (_, idx) => idx + 1);
     const fechaTxt = new Date(venta.empacadoAt || venta.fechaEmision || venta.createdAt).toLocaleDateString('es-VE', { timeZone: 'America/Caracas' });
 
     return (
         <div className="et-envoltura">
             <div className="et-barra">
-                <span>Etiqueta de envío · {venta.numeroDocumento} · Media carta en hoja carta vertical</span>
+                <span>Etiqueta de envío · {venta.numeroDocumento} · {totalBultos} {totalBultos === 1 ? 'bulto' : 'bultos'} (media carta en hoja carta vertical)</span>
                 <span className="et-barra-controles">
                     <label className="et-bultos-label">
                         Bultos:
@@ -100,7 +102,7 @@ export default function EtiquetaEnvioPage() {
                         {guardandoBultos ? 'Guardando...' : 'Actualizar bultos'}
                     </button>
                     <button type="button" className="et-btn-primario" onClick={() => window.print()}>
-                        Imprimir etiqueta
+                        Imprimir {totalBultos > 1 ? `${totalBultos} etiquetas` : 'etiqueta'}
                     </button>
                     <button type="button" onClick={() => router.push(`/superuser/ventas/${id}`)}>
                         Volver al pedido
@@ -108,73 +110,86 @@ export default function EtiquetaEnvioPage() {
                 </span>
             </div>
 
-            <div className="et-hoja-wrap" style={zoom < 1 ? { width: `${8 * zoom}in`, height: `${5.5 * zoom}in`, margin: '0 auto', overflow: 'hidden' } : undefined}>
-                <div
-                    id="print-section"
-                    className="et-hoja"
-                    style={zoom < 1 ? { transform: `scale(${zoom})`, transformOrigin: 'top left', margin: 0 } : undefined}
-                >
-                    <div className="et-marco">
-                        {/* Membrete Mediquir */}
-                        <div className="et-membrete">
-                            <div className="et-membrete-izq">
-                                <img src={MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="et-logo" />
-                                <div>
-                                    <div className="et-empresa">MEDIQUIR, C.A.</div>
-                                    <div className="et-razon">{MEMBRETE_MEDIQUIR.nombre} · RIF: {MEMBRETE_MEDIQUIR.rif}</div>
-                                    <div className="et-emp-dir">{MEMBRETE_MEDIQUIR.direccion}</div>
-                                    <div className="et-emp-dir">Tlf: {MEMBRETE_MEDIQUIR.telefonos}</div>
-                                </div>
-                            </div>
-                            <div className="et-doc-box">
-                                <div className="et-doc-tit">ETIQUETA DE ENVÍO</div>
-                                <div className="et-doc-num">{venta.numeroDocumento}</div>
-                                <div className="et-doc-fecha">Fecha: {fechaTxt}</div>
-                            </div>
-                        </div>
-
-                        {/* Remitente */}
-                        <div className="et-envia">
-                            <span className="et-etiqueta">ENVÍA:</span>
-                            <span className="et-envia-val">Mediquir C.A. &nbsp;·&nbsp; RIF: J-30487649-1</span>
-                        </div>
-
-                        {/* Destinatario y Cantidad de bultos */}
-                        <div className="et-cuerpo">
-                            <div className="et-recibe">
-                                <div className="et-campo">
-                                    <div className="et-etiqueta">RECIBE:</div>
-                                    <div className="et-recibe-nombre">{clienteNombre}</div>
-                                    {clienteRif && <div className="et-rif">RIF / C.I.: {clienteRif}</div>}
-                                </div>
-
-                                <div className="et-campo">
-                                    <div className="et-etiqueta">DIRECCIÓN:</div>
-                                    <div className="et-direccion">{direccion}</div>
-                                </div>
-
-                                <div className="et-fila-doble">
-                                    <div className="et-campo">
-                                        <div className="et-etiqueta">TLF:</div>
-                                        <div className="et-tlf">{telefono}</div>
-                                    </div>
-                                    {venta.quienRetira && (
-                                        <div className="et-campo">
-                                            <div className="et-etiqueta">TRANSPORTE / RETIRA:</div>
-                                            <div className="et-transporte">{venta.quienRetira}</div>
+            <div id="print-section" className="et-lista">
+                {etiquetas.map((nroBulto) => (
+                    <div
+                        key={nroBulto}
+                        className="et-hoja-wrap"
+                        style={zoom < 1 ? { width: `${8 * zoom}in`, height: `${5.5 * zoom}in`, margin: '0 auto 14px', overflow: 'hidden' } : undefined}
+                    >
+                        <div
+                            className="et-hoja"
+                            style={zoom < 1 ? { transform: `scale(${zoom})`, transformOrigin: 'top left', margin: 0 } : undefined}
+                        >
+                            <div className="et-marco">
+                                {/* Membrete Mediquir */}
+                                <div className="et-membrete">
+                                    <div className="et-membrete-izq">
+                                        <img src={MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="et-logo" />
+                                        <div>
+                                            <div className="et-empresa">MEDIQUIR, C.A.</div>
+                                            <div className="et-razon">{MEMBRETE_MEDIQUIR.nombre} · RIF: {MEMBRETE_MEDIQUIR.rif}</div>
+                                            <div className="et-emp-dir">{MEMBRETE_MEDIQUIR.direccion}</div>
+                                            <div className="et-emp-dir">Tlf: {MEMBRETE_MEDIQUIR.telefonos}</div>
                                         </div>
-                                    )}
+                                    </div>
+                                    <div className="et-doc-box">
+                                        <div className="et-doc-tit">ETIQUETA DE ENVÍO</div>
+                                        <div className="et-doc-num">{venta.numeroDocumento}</div>
+                                        <div className="et-doc-fecha">Fecha: {fechaTxt}</div>
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div className="et-bultos-box">
-                                <div className="et-bultos-tit">CANTIDAD DE BULTOS</div>
-                                <div className="et-bultos-num">{bultos}</div>
-                                <div className="et-bultos-sub">{Number(bultos) === 1 ? 'BULTO' : 'BULTOS'}</div>
+                                {/* Remitente */}
+                                <div className="et-envia">
+                                    <span className="et-etiqueta">ENVÍA:</span>
+                                    <span className="et-envia-val">Mediquir C.A. &nbsp;·&nbsp; RIF: J-30487649-1</span>
+                                </div>
+
+                                {/* Destinatario y Cantidad de bultos */}
+                                <div className="et-cuerpo">
+                                    <div className="et-recibe">
+                                        <div className="et-campo">
+                                            <div className="et-etiqueta">RECIBE:</div>
+                                            <div className="et-recibe-nombre">{clienteNombre}</div>
+                                            {clienteRif && <div className="et-rif">RIF / C.I.: {clienteRif}</div>}
+                                        </div>
+
+                                        <div className="et-campo">
+                                            <div className="et-etiqueta">DIRECCIÓN:</div>
+                                            <div className="et-direccion">{direccion}</div>
+                                        </div>
+
+                                        <div className="et-fila-doble">
+                                            <div className="et-campo">
+                                                <div className="et-etiqueta">TLF:</div>
+                                                <div className="et-tlf">{telefono}</div>
+                                            </div>
+                                            {venta.quienRetira && (
+                                                <div className="et-campo">
+                                                    <div className="et-etiqueta">TRANSPORTE / RETIRA:</div>
+                                                    <div className="et-transporte">{venta.quienRetira}</div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="et-bultos-box">
+                                        <div className="et-bultos-tit">CANTIDAD DE BULTOS</div>
+                                        <div className="et-bultos-num">
+                                            {venta.bultosEmpaque ? `${nroBulto} / ${totalBultos}` : '—'}
+                                        </div>
+                                        <div className="et-bultos-sub">
+                                            {venta.bultosEmpaque
+                                                ? `BULTO ${nroBulto} DE ${totalBultos}`
+                                                : 'SIN BULTOS'}
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
+                ))}
             </div>
 
             <style jsx global>{`
@@ -185,6 +200,8 @@ export default function EtiquetaEnvioPage() {
                 .et-btn-primario { background: #0f766e !important; color: #fff !important; border-color: #0f766e !important; }
                 .et-bultos-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
                 .et-bultos-input { width: 64px; padding: 4px 6px; border-radius: 6px; border: 1px solid #cbd5e1; font-weight: 700; text-align: center; }
+
+                .et-lista { display: flex; flex-direction: column; gap: 14px; }
 
                 .et-hoja {
                     width: 8in;
@@ -314,17 +331,22 @@ export default function EtiquetaEnvioPage() {
                 }
 
                 .et-bultos-tit { font-size: 11px; font-weight: 800; color: #0b1b3d; letter-spacing: 0.5px; }
-                .et-bultos-num { font-size: 56px; font-weight: 900; color: #0b1b3d; line-height: 1; margin: 6px 0 4px; }
-                .et-bultos-sub { font-size: 12px; font-weight: 800; color: #475569; letter-spacing: 1px; }
+                .et-bultos-num { font-size: 40px; font-weight: 900; color: #0b1b3d; line-height: 1.05; margin: 8px 0 6px; white-space: nowrap; }
+                .et-bultos-sub { font-size: 11px; font-weight: 800; color: #475569; letter-spacing: 0.8px; }
 
                 @media print {
                     @page { size: letter portrait; margin: 0 !important; }
                     html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
                     body * { visibility: hidden !important; }
+                    header, nav, .et-barra { display: none !important; }
+                    main { padding: 0 !important; margin: 0 !important; }
                     #print-section, #print-section * { visibility: visible !important; }
-                    .et-envoltura { padding: 0 !important; background: transparent !important; min-height: 0; }
-                    .et-hoja-wrap { width: auto !important; height: auto !important; overflow: visible !important; }
-                    #print-section { position: absolute !important; left: 0.25in !important; top: 0 !important; margin: 0 !important; box-shadow: none !important; transform: none !important; }
+                    .et-envoltura { padding: 0 !important; background: transparent !important; min-height: 0 !important; }
+                    .et-lista { display: block !important; gap: 0 !important; }
+                    .et-hoja-wrap { width: auto !important; height: auto !important; overflow: visible !important; margin: 0 !important; page-break-after: always; break-after: page; }
+                    .et-hoja-wrap:last-child { page-break-after: auto; break-after: auto; }
+                    #print-section { position: relative !important; margin: 0 !important; padding: 0 !important; }
+                    .et-hoja { margin: 0 0 0 0.25in !important; box-shadow: none !important; transform: none !important; }
                     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
                 }
             `}</style>

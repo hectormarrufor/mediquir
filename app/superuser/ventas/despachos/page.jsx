@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
     IconAlertTriangle, IconArrowLeft, IconBuildingStore, IconCheck, IconCircleCheck, IconDeviceFloppy,
-    IconEdit, IconFileInvoice, IconHistory, IconPackage, IconPrinter, IconTruckDelivery, IconUserCheck,
+    IconEdit, IconFileInvoice, IconHistory, IconPackage, IconPrinter, IconTag, IconTruckDelivery, IconUserCheck,
 } from '@tabler/icons-react';
 import { AGENCIAS_ENVIO, AGENCIAS_ENVIO_CON_OTRA } from '@/app/constants/agencias';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
@@ -574,6 +574,15 @@ export default function DespachosPendientesPage() {
                                                                 )}
                                                                 <Button size="xs" variant="default" onClick={() => router.push(`/superuser/ventas/${p.id}`)}>
                                                                     Ver pedido
+                                                                </Button>
+                                                                <Button
+                                                                    size="xs"
+                                                                    variant="light"
+                                                                    color="teal"
+                                                                    leftSection={<IconTag size={14} />}
+                                                                    onClick={() => window.open(`/superuser/ventas/${p.id}/etiqueta`, '_blank')}
+                                                                >
+                                                                    Etiqueta{p.bultosEmpaque ? ` (${p.bultosEmpaque})` : ''}
                                                                 </Button>
                                                                 {(puedeCambiarAgencia || !p.agencia) && (
                                                                     <Button size="xs" variant="light" color="orange" leftSection={<IconEdit size={14} />} onClick={() => abrirCambioAgencia(p)}>

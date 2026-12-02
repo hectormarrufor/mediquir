@@ -65,7 +65,7 @@ export async function GET() {
             sequelize.query(
                 `SELECT v."id", v."numeroDocumento" AS numero, v."tipoDocumento"::text AS "tipoDocumento",
                         v."tipoEntrega"::text AS "tipoEntrega", v."statusDespacho"::text AS "statusDespacho",
-                        v."createdAt" AS fecha, v."empacadoAt", v."etiquetadoAt",
+                        v."createdAt" AS fecha, v."empacadoAt", v."etiquetadoAt", v."bultosEmpaque",
                         COALESCE(btrim(v."quienRetira"), '') AS agencia,
                         COALESCE(c."nombre", 'Cliente al detal') AS cliente,
                         COALESCE(c."identificacion", '') AS identificacion,
