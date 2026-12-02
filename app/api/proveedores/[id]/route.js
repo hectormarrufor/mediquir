@@ -3,6 +3,7 @@ import { Proveedor } from '@/models';
 import { rolDe } from '@/app/constants/roles';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import { datosProveedor, rifRepetido } from '../_datos';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // PUT /api/proveedores/:id  -> cambiar sus datos, su retención de IVA o desactivarlo (activo: false: deja de salir al registrar compras;
 // no se borra porque sus compras, cuentas por pagar y retenciones lo siguen usando). Un vendedor no cambia proveedores.
@@ -24,6 +25,7 @@ export async function PUT(request, { params }) {
         }
 
         await proveedor.update(datos);
+        await emitirRealtime('proveedores:cambio', { motivo: 'editado' });
         return NextResponse.json(proveedor);
     } catch (err) {
         console.error('Error al actualizar proveedor:', err);

@@ -4,6 +4,7 @@ import { Marca, Producto, sequelize } from '@/models';
 import { requerirEditorInventario } from '@/app/api/inventario/_lib';
 import { nombreRepetido } from '@/app/api/_lib/nombreRepetido';
 import { borrarBlob } from '@/app/lib/blob';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const BLOB = process.env.NEXT_PUBLIC_BLOB_BASE_URL;
 
@@ -30,6 +31,7 @@ export async function PUT(req, { params }) {
         if (imagen && imagenAnterior && imagenAnterior !== imagen) {
             try { await del(`${BLOB}/${imagenAnterior}`); } catch { /* ya no estaba */ }
         }
+        await emitirRealtime('inventario:cambio', { motivo: 'marca_editada' });
 
         return NextResponse.json({ message: 'Marca actualizada', marca }, { status: 200 });
     } catch (error) {
@@ -68,6 +70,7 @@ export async function DELETE(req, { params }) {
         const imagenMarca = marca.imagen;
         await marca.destroy({ transaction: t });
         await t.commit();
+        await emitirRealtime('inventario:cambio', { motivo: 'marca_eliminada' });
         await borrarBlob(imagenMarca);
         return NextResponse.json({
             message: destino ? `Marca "${marca.nombre}" borrada: ${nProductos} producto(s) pasaron a "${destino.nombre}"` : `Marca "${marca.nombre}" borrada`,

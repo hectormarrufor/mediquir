@@ -6,6 +6,7 @@ import { requerirStaff } from '@/app/api/inventario/_lib';
 import { rolDe } from '@/app/constants/roles';
 import { notificarAdmins } from '@/app/handlers/notificar';
 import { nombreDeUsuario } from '@/app/api/_lib/aprobacion';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { FormaAnulada, Correlativo, Venta } = db;
@@ -105,6 +106,8 @@ export async function POST(request) {
             const quien = await nombreDeUsuario(acceso.sesion.id).catch(() => null);
             await notificarAdmins({ title: 'Forma dañada 🧾', body: `${quien || 'Un vendedor'} marcó la forma ${String(b.numero || n)} como anulada: ${motivo}`, url: '/superuser/ventas/controles', tipo: 'Info' }).catch(() => {});
         }
+        await emitirRealtime('correlativos:cambio', { motivo: 'control_anulado' });
+        await emitirRealtime('ventas:cambio', { motivo: 'control_anulado' });
         return NextResponse.json({ ok: true, numero: fila.numero }, { status: 201 });
     } catch (error) {
         console.error('Anular forma libre:', error);
@@ -121,6 +124,8 @@ export async function DELETE(request) {
         if (!n) return NextResponse.json({ error: 'Número de control no válido' }, { status: 400 });
         const borradas = await FormaAnulada.destroy({ where: { numero: n } });
         if (!borradas) return NextResponse.json({ error: 'Ese número no estaba marcado como forma anulada' }, { status: 404 });
+        await emitirRealtime('correlativos:cambio', { motivo: 'control_restaurado' });
+        await emitirRealtime('ventas:cambio', { motivo: 'control_restaurado' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         console.error('Deshacer forma anulada:', error);

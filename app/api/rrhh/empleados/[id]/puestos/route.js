@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import db from '../../../../../../models';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export async function GET(request, { params }) {
   const { empleadoId } = await params;
@@ -46,6 +47,7 @@ export async function POST(request, { params }) {
       return NextResponse.json({ message: 'El empleado ya tiene este puesto asignado activamente.' }, { status: 409 });
     }
 
+    await emitirRealtime('rrhh:cambio', { motivo: 'empleado_puesto' });
     return NextResponse.json(empleadoPuesto, { status: 201 });
   } catch (error) {
     console.error('Error assigning position to employee:', error);

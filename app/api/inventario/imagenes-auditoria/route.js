@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { del } from '@vercel/blob';
 import { sequelize } from '@/models';
 import { puedeEditarInventario, requerirStaff } from '../_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,6 +114,7 @@ export async function POST(request) {
             await consulta(`UPDATE "${tabla}" SET imagen = NULL, "updatedAt" = NOW() WHERE id = :id`, { id: refId });
             await marcar('RECHAZADA');
         } else return NextResponse.json({ error: 'Acción no válida' }, { status: 400 });
+        await emitirRealtime('inventario:cambio', { motivo: 'imagenes_auditoria' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         console.error('Auditoría de imágenes (acción):', error);

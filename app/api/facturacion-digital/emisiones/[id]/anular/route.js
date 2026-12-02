@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import db from '@/models';
 import { requerirAdmin } from '@/app/api/_lib/acceso';
 import { anularDocumentoTfhka } from '@/app/api/_lib/tfhka';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { EmisionDigital } = db;
@@ -41,6 +42,7 @@ export async function POST(request, { params }) {
                 anuladoAt: new Date(),
                 respuestaCruda: data,
             });
+            await emitirRealtime('facturacion:cambio', { motivo: 'anulada' });
             return NextResponse.json({ ok: true, emision, respuestaTfhka: data }, { status: 200 });
         }
 

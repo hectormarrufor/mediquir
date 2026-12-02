@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { IconEdit, IconList, IconPlus, IconReceiptTax, IconTruckDelivery } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { armarBorradorVenta, BORRADOR_VENTA } from '@/app/constants/presupuestoAVenta';
@@ -11,20 +12,18 @@ import PresupuestoImprimible from '../_components/PresupuestoImprimible';
 export default function VerPresupuesto() {
     const params = useParams();
     const router = useRouter();
-    const [presupuesto, setPresupuesto] = useState(null);
-    const [error, setError] = useState('');
     const { tasa } = useTasaBcv();
-
-    useEffect(() => {
-        (async () => {
-            try {
-                const res = await fetch(`/api/presupuestos/${params.id}`);
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'No se pudo cargar');
-                setPresupuesto(data);
-            } catch (e) { setError(e.message); }
-        })();
-    }, [params.id]);
+    const { data: presupuesto, error: queryError } = useQuery({
+        queryKey: ['presupuesto', String(params.id)],
+        queryFn: async ({ signal }) => {
+            const res = await fetch(`/api/presupuestos/${params.id}`, { signal });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'No se pudo cargar');
+            return data;
+        },
+        enabled: Boolean(params.id),
+    });
+    const error = queryError?.message || '';
 
     // Copia cliente y renglones al formulario de venta (POS) para hacer una factura o una nota de entrega; el presupuesto no se toca
     const pasarA = (tipo) => {

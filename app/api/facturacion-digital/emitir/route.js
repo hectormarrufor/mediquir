@@ -4,6 +4,7 @@ import { requerirAdmin } from '@/app/api/_lib/acceso';
 import { configTfhka, construirDocumentoTfhka, emitirDocumentoTfhka, ultimoDocumentoTfhka } from '@/app/api/_lib/tfhka';
 import { tasaDelDia, tasaVigente } from '@/app/api/_lib/tasaBcv';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { EmisionDigital, sequelize } = db;
@@ -144,6 +145,7 @@ export async function POST(request) {
         });
 
         const ok = estado === 'EMITIDO' || estado === 'DUPLICADO';
+        await emitirRealtime('facturacion:cambio', { motivo: 'emitida' });
         return NextResponse.json(
             { ok, emision, respuestaTfhka: data },
             { status: ok ? 200 : 422 },

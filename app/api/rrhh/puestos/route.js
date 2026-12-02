@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import db from '../../../../models';
 import { requerirAdmin } from '../_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export async function GET(request) {
   try {
@@ -24,6 +25,7 @@ export async function POST(request) {
   try {
     const body = await request.json();
     const nuevoPuesto = await db.Puesto.create(body);
+    await emitirRealtime('rrhh:cambio', { motivo: 'puesto_creado' });
     return NextResponse.json(nuevoPuesto, { status: 201 });
   } catch (error) {
     console.error('Error creating puesto:', error);

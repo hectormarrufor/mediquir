@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Categoria, GrupoEquivalencia, Producto, sequelize } from '@/models';
 import { requerirEditorInventario } from '@/app/api/inventario/_lib';
 import { nombreRepetido } from '@/app/api/_lib/nombreRepetido';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // PUT /api/categorias/:id   { nombre, descripcion }
 export async function PUT(req, { params }) {
@@ -21,6 +22,7 @@ export async function PUT(req, { params }) {
         if (otra) return NextResponse.json({ error: `Ya existe la categoría "${otra.nombre}"` }, { status: 409 });
 
         await categoria.update({ nombre: limpio, descripcion: String(descripcion || '').trim() || null });
+        await emitirRealtime('inventario:cambio', { motivo: 'categoria_editada' });
         return NextResponse.json({ message: 'Categoría actualizada', categoria });
     } catch (error) {
         console.error('Error al actualizar categoría:', error);
@@ -60,6 +62,7 @@ export async function DELETE(req, { params }) {
 
         await categoria.destroy({ transaction: t });
         await t.commit();
+        await emitirRealtime('inventario:cambio', { motivo: 'categoria_eliminada' });
         return NextResponse.json({
             message: destino
                 ? `Categoría "${categoria.nombre}" borrada: ${nProductos} producto(s) y ${nGrupos} grupo(s) pasaron a "${destino.nombre}"`

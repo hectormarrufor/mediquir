@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { Cliente, User } from '@/models';
 import { requerirNoVendedor } from '../../../_lib/acceso';
 import { claveTemporal } from '../../../_lib/claveTemporal';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,12 +53,14 @@ export async function POST(request, { params }) {
             if (await User.findOne({ where: { user: nombreUsuario } })) return NextResponse.json({ error: 'Ese nombre de usuario ya está en uso' }, { status: 409 });
 
             await User.create({ user: nombreUsuario, password: hash, clienteId: cliente.id, isAdmin: false });
+            await emitirRealtime('clientes:cambio', { motivo: 'acceso_creado', clienteId: cliente.id });
             return NextResponse.json({ user: nombreUsuario, password: clave, creado: true }, { status: 201 });
         }
 
         if (accion === 'RESTABLECER') {
             if (!existente) return NextResponse.json({ error: 'Este cliente aún no tiene usuario' }, { status: 404 });
             await existente.update({ password: hash });
+            await emitirRealtime('clientes:cambio', { motivo: 'acceso_restablecido', clienteId: cliente.id });
             return NextResponse.json({ user: existente.user, password: clave, creado: false });
         }
 

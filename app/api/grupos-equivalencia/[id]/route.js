@@ -3,6 +3,7 @@ import { Categoria, GrupoEquivalencia, Producto, sequelize } from '@/models';
 import { requerirEditorInventario } from '@/app/api/inventario/_lib';
 import { nombreRepetido } from '@/app/api/_lib/nombreRepetido';
 import { borrarBlob, borrarSiReemplazado } from '@/app/lib/blob';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // PUT /api/grupos-equivalencia/:id   { nombre, stockMinimoGlobal, categoriaId, imagen? }
 export async function PUT(req, { params }) {
@@ -30,6 +31,7 @@ export async function PUT(req, { params }) {
 
         // El nombre del archivo es único: si se reemplazó, la foto anterior queda huérfana en el Blob si no se borra.
         await borrarSiReemplazado(imagenAnterior, imagen);
+        await emitirRealtime('inventario:cambio', { motivo: 'grupo_editado' });
 
         return NextResponse.json({ message: 'Grupo actualizado', grupo }, { status: 200 });
     } catch (error) {
@@ -71,6 +73,7 @@ export async function DELETE(req, { params }) {
         const imagenGrupo = grupo.imagen;
         await grupo.destroy({ transaction: t });
         await t.commit();
+        await emitirRealtime('inventario:cambio', { motivo: 'grupo_eliminado' });
         await borrarBlob(imagenGrupo);
         return NextResponse.json({
             message: !nProductos ? `Grupo "${grupo.nombre}" borrado`

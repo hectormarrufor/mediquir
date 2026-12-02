@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { GrupoEquivalencia, Categoria } from '@/models'; 
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import { nombreRepetido } from '@/app/api/_lib/nombreRepetido';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // GET: Listar todos los grupos con su categoría
 export async function GET() {
@@ -42,6 +43,8 @@ export async function POST(req) {
             categoriaId: parseInt(categoriaId),
             imagen: imagen || null // Guardamos la url de la imagen si existe
         });
+
+        await emitirRealtime('inventario:cambio', { motivo: 'grupo_creado' });
 
         return NextResponse.json(nuevoGrupo, { status: 201 });
     } catch (error) {

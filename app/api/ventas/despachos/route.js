@@ -163,6 +163,7 @@ export async function PUT(request) {
             }
         }
         await venta.save();
+        await emitirRealtime('empaque:cambio', { motivo: 'agencia_envio', ventaId: venta.id });
 
         return NextResponse.json({
             success: true,

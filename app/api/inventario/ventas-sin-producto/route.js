@@ -3,6 +3,7 @@ import sequelize from '@/sequelize';
 import db from '@/models';
 import { requerirAdmin } from '@/app/api/_lib/acceso';
 import { ventasSinProducto, crearVariante, enlazarNombre, desenlazarNombre, ErrorVentasProducto } from '@/app/api/inventario/_ventasProducto';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { Marca } = db;
@@ -44,6 +45,7 @@ export async function POST(request) {
         if (!productoId) throw new ErrorVentasProducto('Elige el producto');
         const r = await enlazarNombre({ nombre, productoId, transaction: t });
         await t.commit();
+        await emitirRealtime('inventario:cambio', { motivo: 'venta_sin_producto' });
         return NextResponse.json({ ok: true, ...r, creado: creado ? { id: creado.id, codigo: creado.codigo } : null });
     } catch (error) {
         if (!t.finished) await t.rollback();
@@ -62,6 +64,7 @@ export async function DELETE(request) {
         const p = new URL(request.url).searchParams;
         const r = await desenlazarNombre({ nombre: String(p.get('nombre') || '').trim(), productoId: p.get('productoId'), transaction: t });
         await t.commit();
+        await emitirRealtime('inventario:cambio', { motivo: 'venta_sin_producto' });
         return NextResponse.json({ ok: true, ...r });
     } catch (error) {
         if (!t.finished) await t.rollback();

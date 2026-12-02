@@ -8,6 +8,7 @@ import { rolDe } from '@/app/constants/roles';
 import { ErrorNota, anularNota, registrarReintegro, compensarSaldoAFavor } from '@/app/api/_lib/notasFiscales';
 import { puedeCorregirFacturas } from '@/app/api/_lib/corregirFactura';
 import { asegurarColumnasEmpaqueNotas } from '@/app/api/_lib/empaqueNotas';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -108,6 +109,7 @@ export async function PUT(request, { params }) {
             throw new ErrorNota('Acción no válida');
         }
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'nota_actualizada', ventaId: nota?.ventaId || undefined, afectaCxc: true });
         if (avisoEliminada) await avisarAlVendedor({ vendedorId: avisoEliminada.vendedorId, actorId: avisoEliminada.actorId, titulo: 'Nota eliminada 🗑️', texto: `Se eliminó tu nota ${avisoEliminada.numero}. Si la necesitas, vuelve a emitirla.`, url: '/superuser/ventas' });
         return NextResponse.json({ success: true, nota, compensacion, eliminada });
     } catch (error) {

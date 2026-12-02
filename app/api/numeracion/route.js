@@ -4,6 +4,7 @@ import { requerirAdmin, requerirNoVendedor } from '@/app/api/_lib/acceso';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import { rolDe } from '@/app/constants/roles';
 import { ErrorNumeracion, configurarNumeracion, estadoNumeracion } from '@/app/api/_lib/numeracion';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +30,7 @@ export async function PUT(request) {
         const { clave, siguiente } = await request.json();
         const r = await configurarNumeracion({ clave, siguiente, transaction: t });
         await t.commit();
+        await emitirRealtime('correlativos:cambio', { motivo: 'numeracion' });
         return NextResponse.json({ success: true, ...r });
     } catch (error) {
         if (!t.finished) await t.rollback();

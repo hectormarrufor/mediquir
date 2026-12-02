@@ -4,6 +4,7 @@ import { requerirStaff } from '@/app/api/inventario/_lib';
 import db from '@/models/index';
 import { buscarVentaParaEmpaque } from '../../../_empaque';
 import { analizarEmpaqueConNotas, asegurarColumnasEmpaqueNotas } from '@/app/api/_lib/empaqueNotas';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const { VentaEmpaqueItem } = db;
 
@@ -54,6 +55,7 @@ export async function POST(request, { params }) {
         });
         venta[TIPOS[tipo]] = blob.url;
         await venta.save({ fields: [TIPOS[tipo]] });
+        await emitirRealtime('empaque:cambio', { motivo: 'foto_empaque', ventaId: venta.id });
 
         return NextResponse.json({ success: true, url: blob.url });
     } catch (error) {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import db from '@/models';
 import { requerirAdministracion, UUID } from '../../_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,7 @@ export async function POST(request, { params }) {
         pago.anuladoAt = new Date();
         pago.anuladoMotivo = texto;
         await pago.save();
+        await emitirRealtime('rrhh:cambio', { motivo: 'pago_anulado' });
         return NextResponse.json({ pago });
     } catch (error) {
         console.error('Anular recibo de pago:', error);

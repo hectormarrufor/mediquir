@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import db from '../../../../models';
 import { sanitizarDatosPago } from '@/app/constants/datosPagoEmpleado';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 import { Op } from 'sequelize'; // Útil si quieres búsquedas avanzadas en el futuro
 
@@ -139,6 +140,7 @@ export async function POST(request) {
       ]
     });
 
+    await emitirRealtime('rrhh:cambio', { motivo: 'empleado_creado' });
     return NextResponse.json(result, { status: 201 });
 
   } catch (error) {

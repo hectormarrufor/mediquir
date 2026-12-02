@@ -2,6 +2,7 @@
 import { Empleado, User } from '@/models';
 import bcrypt from 'bcryptjs';
 import { requerirStaff } from '../inventario/_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // El hash de la contraseña no sale nunca de la API
 const sinPassword = (usuario) => {
@@ -51,6 +52,7 @@ export async function POST(request) {
 
     const hashedPassword = await bcrypt.hash(password, parseInt(process.env.SALT_ROUNDS));
     const nuevoUsuario = await User.create({ ...usuario, isAdmin: Boolean(isAdmin), password: hashedPassword });
+    await emitirRealtime('rrhh:cambio', { motivo: 'usuario_creado' });
 
     return Response.json(sinPassword(nuevoUsuario), { status: 201 });
   } catch (error) {

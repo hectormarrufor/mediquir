@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Categoria } from '@/models';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import { nombreRepetido } from '@/app/api/_lib/nombreRepetido';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const TTL_CATEGORIAS_MS = 5 * 60_000;
 let cacheCategorias = { t: 0, datos: null };
@@ -41,6 +42,7 @@ export async function POST(req) {
             descripcion: body.descripcion || null
         });
         cacheCategorias = { t: 0, datos: null };
+        await emitirRealtime('inventario:cambio', { motivo: 'categoria_creada' });
 
         return NextResponse.json(nuevaCategoria, { status: 201 });
     } catch (error) {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Marca } from '@/models'; // Ajusta la ruta de importación si es necesario
 import { requerirStaff } from '@/app/api/inventario/_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const TTL_MARCAS_MS = 5 * 60_000;
 let cacheMarcas = { t: 0, datos: null };
@@ -41,6 +42,7 @@ export async function POST(req) {
             defaults: { imagen: imagen || null } // Guardamos la imagen si es nueva
         });
         cacheMarcas = { t: 0, datos: null };
+        if (created) await emitirRealtime('inventario:cambio', { motivo: 'marca_creada' });
 
         return NextResponse.json(marca, { status: created ? 201 : 200 });
     } catch (error) {

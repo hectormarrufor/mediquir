@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { Op } from 'sequelize';
 import db from '../../../../models';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 
 // GET: Obtener todas las asignaciones o filtrar por empleado/puesto
@@ -71,6 +72,7 @@ export async function POST(request) {
       fechaFin,
     });
 
+    await emitirRealtime('rrhh:cambio', { motivo: 'asignacion_creada' });
     return NextResponse.json(nuevaAsignacion, { status: 201 });
   } catch (error) {
     console.error('Error al crear asignación de puesto:', error);
@@ -93,6 +95,7 @@ export async function PUT(request) {
     }
 
     await asignacion.update({ fechaAsignacion, fechaFin });
+    await emitirRealtime('rrhh:cambio', { motivo: 'asignacion_editada' });
 
     return NextResponse.json(asignacion);
   } catch (error) {
@@ -119,6 +122,7 @@ export async function DELETE(request) {
       return NextResponse.json({ message: 'Asignación no encontrada' }, { status: 404 });
     }
 
+    await emitirRealtime('rrhh:cambio', { motivo: 'asignacion_eliminada' });
     return NextResponse.json({ message: 'Asignación eliminada exitosamente' }, { status: 200 });
   } catch (error) {
     console.error('Error al eliminar asignación de puesto:', error);

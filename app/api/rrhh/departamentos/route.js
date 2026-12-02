@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import db from '../../../../models';
 import { requerirAdmin, limpiar } from '../_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export async function GET(request) {
   try {
@@ -33,6 +34,7 @@ export async function POST(request) {
     const nombre = limpiar(body.nombre);
     if (!nombre) return NextResponse.json({ message: 'El nombre es obligatorio' }, { status: 400 });
     const nuevoDepartamento = await db.Departamento.create({ nombre, descripcion: limpiar(body.descripcion) });
+    await emitirRealtime('rrhh:cambio', { motivo: 'depto_creado' });
     return NextResponse.json(nuevoDepartamento, { status: 201 });
   } catch (error) {
     console.error('Error creating departamento:', error);

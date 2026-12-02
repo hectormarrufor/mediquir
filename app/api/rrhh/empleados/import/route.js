@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import db from '../../../../../models';
 import sequelize from '@/sequelize';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export async function POST(request) {
   const body = await request.json(); // JSON exportado previamente
@@ -70,6 +71,7 @@ export async function POST(request) {
     }
 
     await t.commit();
+    await emitirRealtime('rrhh:cambio', { motivo: 'empleados_importados' });
     return NextResponse.json({ message: 'Empleados importados con todas sus relaciones y departamentos' }, { status: 201 });
   } catch (error) {
     if (!t.finished) await t.rollback();

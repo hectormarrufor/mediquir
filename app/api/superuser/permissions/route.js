@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import db from '@/models';
 import { requerirAdmin } from '../../_lib/acceso';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export async function GET() {
     try {
@@ -47,6 +48,7 @@ export async function POST(req) {
         });
 
         await Promise.all(promises);
+        await emitirRealtime('config:cambio', { motivo: 'permisos' });
 
         return NextResponse.json({ message: 'Permisos de menú actualizados' });
 

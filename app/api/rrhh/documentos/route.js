@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { DocumentoEmpleado } from "@/models";
 import { borrarBlob, borrarSiReemplazado } from '@/app/lib/blob';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export async function POST(req) {
     try {
@@ -54,6 +55,7 @@ export async function POST(req) {
             resultado = await DocumentoEmpleado.create(body);
         }
 
+        await emitirRealtime('rrhh:cambio', { motivo: 'documento_subido' });
         return NextResponse.json(resultado);
 
     } catch (error) {
@@ -70,6 +72,7 @@ export async function DELETE(req) {
         const doc = await DocumentoEmpleado.findByPk(id, { attributes: ['imagen'] });
         await DocumentoEmpleado.destroy({ where: { id } });
         await borrarBlob(doc?.imagen);
+        await emitirRealtime('rrhh:cambio', { motivo: 'documento_eliminado' });
         return NextResponse.json({ success: true });
     } catch (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });

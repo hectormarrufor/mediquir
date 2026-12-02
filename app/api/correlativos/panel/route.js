@@ -4,6 +4,7 @@ import { getSesion } from '@/app/api/notificaciones/_lib';
 import { rolDe } from '@/app/constants/roles';
 import { ErrorNumeracion, estadoNumeracion, configurarNumeracion } from '@/app/api/_lib/numeracion';
 import { primerReciboLibre } from '../../recibos/_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,6 +91,7 @@ export async function PUT(request) {
             throw new ErrorNumeracion('Numeración no válida');
         }
         await t.commit();
+        await emitirRealtime('correlativos:cambio', { motivo: 'panel_actualizado' });
         return NextResponse.json({ success: true, ...resultado });
     } catch (error) {
         if (!t.finished) await t.rollback();

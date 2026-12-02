@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import db from '@/models';
 import { requerirAdmin } from '@/app/api/_lib/acceso';
 import { enviarCorreoTfhka } from '@/app/api/_lib/tfhka';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { EmisionDigital } = db;
@@ -40,6 +41,7 @@ export async function POST(request, { params }) {
         });
 
         const ok = String(data?.codigo) === '200';
+        if (ok) await emitirRealtime('facturacion:cambio', { motivo: 'correo' });
         return NextResponse.json({ ok, respuestaTfhka: data }, { status: ok ? 200 : 422 });
     } catch (error) {
         console.error('Error enviando correo TFHKA:', error);

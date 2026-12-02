@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { sequelize } from '@/models';
 import { puedeEditarInventario, requerirStaff } from '../_lib';
 import { aplicarLote } from '../productos/_lote';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -195,6 +196,7 @@ export async function POST(request) {
             await consulta(`INSERT INTO "ImagenAuditoria" (tipo, "refId", estado, "revisadoPor", "revisadoEn") VALUES (:tipo, :id, :estado, :uid, NOW())
                 ON CONFLICT (tipo, "refId") DO UPDATE SET estado = :estado, "revisadoPor" = :uid, "revisadoEn" = NOW()`, { tipo: foto.tipo, id: Number(foto.id), estado: foto.estado, uid });
         }
+        await emitirRealtime('inventario:cambio', { motivo: 'auditoria' });
         return NextResponse.json({ ok: true, pendiente });
     } catch (error) {
         console.error('Auditoría (acción):', error);

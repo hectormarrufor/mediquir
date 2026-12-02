@@ -3,6 +3,7 @@ import { Op } from 'sequelize';
 import { CategoriaFinanciera } from '@/models';
 import { requerirNoVendedor } from '../../_lib/acceso';
 import { requerirStaff } from '../../inventario/_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // GET: Listar todas las categorías (útil para los Selects del frontend). Un vendedor también las lee: al registrar un gasto
 // en Compras tiene que elegir la categoría (antes la lista le llegaba vacía y no podía registrar el gasto).
@@ -40,6 +41,7 @@ export async function POST(req) {
         }
 
         const nuevaCategoria = await CategoriaFinanciera.create({ nombre, tipo });
+        await emitirRealtime('cxc:cambio', { motivo: 'categoria_financiera' });
         return NextResponse.json(nuevaCategoria, { status: 201 });
     } catch (error) {
         console.error("Error al crear categoría financiera:", error);

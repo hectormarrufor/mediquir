@@ -4,6 +4,7 @@ import { Empleado } from '@/models';
 import User from '../../../../models/user';
 import { requerirStaff } from '../../inventario/_lib';
 import { requerirAdmin } from '../../_lib/acceso';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const sinPassword = (usuario) => {
   const { password, ...resto } = usuario.toJSON ? usuario.toJSON() : usuario;
@@ -48,6 +49,7 @@ export async function PUT(request, { params }) {
     else delete cambios.password;
 
     await user.update(cambios);
+    await emitirRealtime('rrhh:cambio', { motivo: 'usuario_editado' });
     return Response.json(sinPassword(await User.findByPk(id)));
   } catch (error) {
     console.error('Error al actualizar usuario:', error);
@@ -64,6 +66,7 @@ export async function DELETE(request, { params }) {
     if (!user) return Response.json({ error: 'usuario no encontrado' }, { status: 404 });
     if (Number(id) === Number(acceso.sesion.id)) return Response.json({ error: 'No puedes eliminar tu propio usuario' }, { status: 400 });
     await user.destroy();
+    await emitirRealtime('rrhh:cambio', { motivo: 'usuario_eliminado' });
     return Response.json({ message: 'usuario eliminado' });
   } catch (error) {
     console.error('Error al eliminar usuario:', error);

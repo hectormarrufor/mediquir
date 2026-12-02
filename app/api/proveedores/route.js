@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Proveedor } from '@/models';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import { datosProveedor, rifRepetido } from './_datos';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // GET: proveedores ACTIVOS, para los selectores (registro de compras). La pantalla de proveedores usa /api/proveedores/resumen.
 export async function GET() {
@@ -32,6 +33,7 @@ export async function POST(request) {
         if (otro) return NextResponse.json({ error: `Ya existe un proveedor con ese RIF: ${otro.nombre} (${otro.identificacion})` }, { status: 409 });
 
         const nuevoProveedor = await Proveedor.create(datos);
+        await emitirRealtime('proveedores:cambio', { motivo: 'creado' });
         return NextResponse.json(nuevoProveedor, { status: 201 });
     } catch (err) {
         console.error('Error al crear proveedor:', err);

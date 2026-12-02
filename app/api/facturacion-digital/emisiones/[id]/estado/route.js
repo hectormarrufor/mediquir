@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import db from '@/models';
 import { requerirAdmin } from '@/app/api/_lib/acceso';
 import { estadoDocumentoTfhka } from '@/app/api/_lib/tfhka';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { EmisionDigital } = db;
@@ -40,6 +41,7 @@ export async function POST(_request, { params }) {
             await emision.update(updates);
         }
 
+        if (ok) await emitirRealtime('facturacion:cambio', { motivo: 'estado' });
         return NextResponse.json({ ok, emision, respuestaTfhka: data }, { status: ok ? 200 : 422 });
     } catch (error) {
         console.error('Error consultando estado de documento TFHKA:', error);

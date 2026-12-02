@@ -48,7 +48,7 @@ export async function PUT(request, { params }) {
         const { error, datos } = await armarPresupuesto(await request.json());
         if (error) return NextResponse.json({ error }, { status: 400 });
         await presupuesto.update(datos);
-        await emitirRealtime('presupuestos:cambio', { motivo: 'editado' });
+        await emitirRealtime('presupuestos:cambio', { motivo: 'editado', presupuestoId: presupuesto.id });
         return NextResponse.json({ ...presupuesto.toJSON(), numero: numeroDe(presupuesto.id) });
     } catch (error) {
         console.error('Presupuesto (modificar):', error);

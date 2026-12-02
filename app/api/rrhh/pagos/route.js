@@ -5,6 +5,7 @@ import { fechaCaracas } from '@/app/constants/hora';
 import { TIPOS_PAGO, FORMAS_PAGO_ACTIVAS, totalesPago } from '@/app/constants/pagosEmpleados';
 import { sanitizarCuentaDestino } from '@/app/constants/datosPagoEmpleado';
 import { requerirAdministracion, nombreDe, FECHA } from './_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,6 +87,7 @@ export async function POST(request) {
             ...totalesPago(conceptos), formaPago, referencia, cuentaDestino, conceptoTexto, creadoPorId: acceso.usuarioId, creadoPorNombre: nombreDe(acceso.sesion),
         });
 
+        await emitirRealtime('rrhh:cambio', { motivo: 'pago_creado' });
         return NextResponse.json({ pago }, { status: 201 });
     } catch (error) {
         console.error('Pagos a empleados (crear):', error);

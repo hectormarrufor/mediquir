@@ -11,6 +11,7 @@ function construirKeysPorEvento(evento, payload = {}) {
     const clienteId = payload?.clienteId ? String(payload.clienteId) : null;
     const compraId = payload?.compraId ? String(payload.compraId) : null;
     const productoId = payload?.productoId ? String(payload.productoId) : null;
+    const presupuestoId = payload?.presupuestoId ? String(payload.presupuestoId) : null;
     const tareaId = payload?.tareaId ?? null;
 
     switch (evento) {
@@ -27,6 +28,18 @@ function construirKeysPorEvento(evento, payload = {}) {
                 ['notas'],
                 ['numeracion'],
                 ['numeros-control'],
+                ['correlativos-panel'],
+                ['correlativos-pos'],
+                ['control-previsto'],
+                ['control-orden'],
+                ['pago-vincular'],
+                ['libros'],
+                ['ventas-por-producto'],
+                ['ventas-sin-producto'],
+                ['anular-factura'],
+                ['corregir-factura'],
+                ['facturar-notas'],
+                ['diferencial'],
             ];
             if (ventaId) {
                 keys.push(['pedido-detalle', ventaId], ['notas-venta', ventaId], ['empaque', ventaId]);
@@ -44,6 +57,7 @@ function construirKeysPorEvento(evento, payload = {}) {
                 ['ventas', 'lista'],
                 ['empaque-errores'],
                 ['delivery-diferencias'],
+                ['choferes-frecuentes'],
             ];
             if (ventaId) {
                 keys.push(
@@ -60,10 +74,18 @@ function construirKeysPorEvento(evento, payload = {}) {
                 ['cxc-grupos'],
                 ['cxc-seguimiento'],
                 ['cxc-transferencias'],
+                ['cxc-buscar-retenciones'],
+                ['cxc-recibo-factura'],
                 ['cuentas'],
                 ['comisiones'],
                 ['clientes-de-vendedores'],
+                ['clientes-auditoria'],
+                ['vendedores-comision'],
+                ['categoriasFinancieras'],
                 ['recibos'],
+                ['correlativos-panel'],
+                ['libros'],
+                ['pago-vincular'],
                 ['dashboard'],
                 ['movimientos'],
                 ['balance'],
@@ -92,6 +114,7 @@ function construirKeysPorEvento(evento, payload = {}) {
             return [
                 ['pagos-recibidos'],
                 ['pagos-intentos'],
+                ['pago-vincular'],
                 ['dashboard'],
                 ['ventas'],
                 ['cxc-libro'],
@@ -103,6 +126,10 @@ function construirKeysPorEvento(evento, payload = {}) {
                 ['retenciones-compras'],
                 ['cuentas'],
                 ['compras'],
+                ['correlativos-panel'],
+                ['proximo-comprobante'],
+                ['comprobante-retencion'],
+                ['libros'],
                 ['dashboard'],
                 ['movimientos'],
                 ['balance'],
@@ -115,22 +142,62 @@ function construirKeysPorEvento(evento, payload = {}) {
             if (clienteId) keys.push(['cliente', clienteId]);
             return keys;
         }
-        case 'presupuestos:cambio':
-            return [['presupuestos']];
+        case 'presupuestos:cambio': {
+            const keys = [['presupuestos'], ['presupuesto']];
+            if (presupuestoId) keys.push(['presupuesto', presupuestoId]);
+            return keys;
+        }
         case 'inventario:cambio': {
             const keys = [
                 ['productos'],
                 ['productos-pos'],
                 ['productos-compra'],
+                ['productos-corregir-factura'],
+                ['productos-facturar-notas'],
                 ['inventario'],
                 ['consultor-precios'],
                 ['auditoria-stock'],
                 ['codigos-barras'],
                 ['salidas-inventario'],
+                ['clasificacion'],
+                ['ventas-sin-producto'],
+                ['productos-sin-producto'],
+                ['categorias'],
+                ['marcas'],
+                ['grupos'],
+                ['tags'],
             ];
             if (productoId) {
                 keys.push(['producto', productoId], ['cardex-movimientos', productoId]);
             }
+            return keys;
+        }
+        case 'correlativos:cambio':
+            return [
+                ['correlativos-panel'],
+                ['correlativos-pos'],
+                ['numeracion'],
+                ['numeros-control'],
+                ['control-previsto'],
+                ['control-orden'],
+            ];
+        case 'proveedores:cambio':
+            return [['proveedores'], ['proveedores-compra']];
+        case 'rrhh:cambio':
+            return [
+                ['rrhh'],
+                ['pagos-empleados'],
+                ['pagos-empleados-lista'],
+                ['personal-asignable'],
+                ['rrhh-departamentos-opciones'],
+                ['rrhh-puestos-opciones'],
+                ['users-opciones'],
+            ];
+        case 'config:cambio':
+            return [['superuser-permissions'], ['bcv']];
+        case 'facturacion:cambio': {
+            const keys = [['ventas'], ['dashboard'], ['correlativos-panel'], ['facturacion-digital']];
+            if (ventaId) keys.push(['pedido-detalle', ventaId]);
             return keys;
         }
         case 'notificacion:nueva':
@@ -150,6 +217,11 @@ const EVENTOS = [
     'clientes:cambio',
     'presupuestos:cambio',
     'inventario:cambio',
+    'correlativos:cambio',
+    'proveedores:cambio',
+    'rrhh:cambio',
+    'config:cambio',
+    'facturacion:cambio',
     'notificacion:nueva',
 ];
 
@@ -207,6 +279,7 @@ export default function RealtimeSync() {
                 ocultoDesdeRef.current = 0;
                 despacharEvento('notificacion:nueva');
                 despacharEvento('ventas:cambio', { afectaCxc: true });
+                despacharEvento('correlativos:cambio');
                 despacharEvento('tareas:cambio');
             }
         };

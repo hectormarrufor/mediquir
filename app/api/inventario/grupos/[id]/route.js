@@ -4,6 +4,7 @@ import { CAMPOS_GRUPO, validarCampo } from '@/app/constants/inventarioCampos';
 import { requerirStaff, puedeEditarInventario } from '../../_lib';
 import { cargarGrupos } from '../../_grupos';
 import { borrarBlob, borrarSiReemplazado } from '@/app/lib/blob';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // PATCH /api/inventario/grupos/:id   { cambios: { nombre?, stockMinimoGlobal?, imagen? } }
 // Edita la fila "padre" de un grupo de equivalencia: su nombre, su foto y el stock mínimo del grupo.
@@ -38,6 +39,7 @@ export async function PATCH(request, { params }) {
         }
 
         const [actualizado] = (await cargarGrupos([grupo.id])).values();
+        await emitirRealtime('inventario:cambio', { motivo: 'grupo_editado' });
         return NextResponse.json({ grupo: actualizado });
     } catch (err) {
         console.error('Error actualizando grupo:', err);

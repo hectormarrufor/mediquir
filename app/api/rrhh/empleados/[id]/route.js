@@ -4,6 +4,7 @@ import sequelize from '@/sequelize';
 import { requerirAdmin, limpiar } from '../../_lib';
 import { borrarBlob, borrarSiReemplazado } from '@/app/lib/blob';
 import { sanitizarDatosPago } from '@/app/constants/datosPagoEmpleado';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 
 export async function GET(request, { params }) {
@@ -74,6 +75,7 @@ export async function PUT(request, { params }) {
 
     // 4. Confirmar transacción
     await t.commit();
+    await emitirRealtime('rrhh:cambio', { motivo: 'empleado_actualizado' });
     await borrarSiReemplazado(imagenAnterior, body.imagen);
 
     return NextResponse.json({ message: 'Empleado actualizado con puestos' });
@@ -129,6 +131,7 @@ export async function PATCH(request, { params }) {
       return NextResponse.json({ message: 'Ya existe otro empleado con esa cédula' }, { status: 409 });
     }
     await empleado.update(cambios);
+    await emitirRealtime('rrhh:cambio', { motivo: 'empleado_actualizado' });
     return NextResponse.json({ ok: true, ...cambios });
   } catch (error) {
     console.error('Error en PATCH empleado:', error);
@@ -161,6 +164,7 @@ export async function DELETE(request, { params }) {
     const imagenEmpleado = empleado.imagen;
     await empleado.destroy({ transaction: t });
     await t.commit();
+    await emitirRealtime('rrhh:cambio', { motivo: 'empleado_actualizado' });
     await borrarBlob(imagenEmpleado);
     return NextResponse.json({ message: 'Empleado eliminado correctamente' });
   } catch (error) {

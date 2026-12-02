@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import db from '../../../../../models';
 import { requerirAdmin, limpiar } from '../../_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export async function GET(request, { params }) {
   const { id } = await params;
@@ -44,6 +45,7 @@ export async function PUT(request, { params }) {
       cambios.departamentoId = d;
     }
     await puesto.update(cambios);
+    await emitirRealtime('rrhh:cambio', { motivo: 'puesto_editado' });
     return NextResponse.json(puesto);
   } catch (error) {
     console.error('Error updating puesto:', error);
@@ -66,6 +68,7 @@ export async function DELETE(request, { params }) {
       return NextResponse.json({ message: `Tiene ${ocupantes} empleado(s) asignado(s). Reasígnalos antes de eliminarlo.` }, { status: 409 });
     }
     await puesto.destroy();
+    await emitirRealtime('rrhh:cambio', { motivo: 'puesto_eliminado' });
     return NextResponse.json({ message: 'Puesto eliminado exitosamente' }, { status: 200 });
   } catch (error) {
     console.error('Error deleting puesto:', error);

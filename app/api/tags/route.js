@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { Tag } from '@/models'; 
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export async function GET() {
     try {
@@ -24,6 +25,8 @@ export async function POST(req) {
         const [tag, created] = await Tag.findOrCreate({
             where: { nombre: nombre.trim().toLowerCase() } // Normalizamos a minúsculas para los tags (ej. "portátil")
         });
+
+        if (created) await emitirRealtime('inventario:cambio', { motivo: 'tag_creado' });
 
         return NextResponse.json(tag, { status: created ? 201 : 200 });
     } catch (error) {
