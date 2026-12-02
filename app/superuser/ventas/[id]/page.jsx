@@ -17,7 +17,7 @@ import { useTasaBcv } from '@/hooks/useTasaBcv';
 import {
     IconAlertTriangle, IconArrowLeft, IconCash, IconCheck, IconClock, IconCurrencyDollar,
     IconEdit, IconFileCheck, IconMapPin, IconPackage, IconPrinter, IconReceiptTax,
-    IconReportMoney, IconTruck, IconUser, IconUsers,
+    IconReportMoney, IconTag, IconTruck, IconUser, IconUsers,
 } from '@tabler/icons-react';
 import { PANTALLA_COMPLETA_MOVIL, useEsTelefono } from '@/app/components/ui/modalMovil';
 import { notifications } from '@mantine/notifications';
@@ -311,6 +311,11 @@ export default function DetallePedidoMayorPage() {
         !pedido.aprobacionPendiente && (
             <Button key="imprimir" size="xs" color="navy.9" leftSection={<IconPrinter size={15} />} onClick={() => window.open(`/superuser/ventas/imprimir/${pedido.id}`, '_blank')}>
                 Imprimir
+            </Button>
+        ),
+        pedido.empacadoAt && (
+            <Button key="etiqueta" size="xs" variant="light" color="teal" leftSection={<IconTag size={15} />} onClick={() => window.open(`/superuser/ventas/${pedido.id}/etiqueta`, '_blank')}>
+                Etiqueta{pedido.bultosEmpaque ? ` (${pedido.bultosEmpaque})` : ''}
             </Button>
         ),
         pedido.aprobacionPendiente && pedido.puedeAprobar && (
@@ -787,10 +792,20 @@ export default function DetallePedidoMayorPage() {
                                     <Badge size="md" variant={pedido.etiquetadoAt ? 'filled' : 'light'} color={pedido.etiquetadoAt ? 'teal' : 'gray'}>
                                         {pedido.etiquetadoAt ? `Etiquetado firmado · ${formatearFechaHora(pedido.etiquetadoAt)}` : 'Etiquetado pendiente de firma'}
                                     </Badge>
+                                    {pedido.bultosEmpaque && (
+                                        <Badge size="md" variant="light" color="blue">
+                                            {pedido.bultosEmpaque} {Number(pedido.bultosEmpaque) === 1 ? 'bulto' : 'bultos'}
+                                        </Badge>
+                                    )}
                                 </Group>
                             )}
 
                             <Group mt={isMobile ? 'md' : 'xl'} justify="center" gap="sm" wrap="wrap">
+                                {pedido.empacadoAt && (
+                                    <Button size="md" fullWidth={isMobile} variant="light" color="teal" leftSection={<IconTag size={18} />} onClick={() => window.open(`/superuser/ventas/${params.id}/etiqueta`, '_blank')}>
+                                        Imprimir etiqueta{pedido.bultosEmpaque ? ` (${pedido.bultosEmpaque})` : ''}
+                                    </Button>
+                                )}
                                 {soyEmpacador && !pedido.empacadoAt && !cancelado && !empaqueAnulado && (
                                     <Button size="md" fullWidth={isMobile} color="blue" loading={isSubmitting} leftSection={<IconPackage size={18} />} onClick={() => router.push(`/superuser/ventas/${params.id}/empacar`)}>
                                         Empacar paso a paso

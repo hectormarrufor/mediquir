@@ -58,6 +58,7 @@ export default function EmpacarPage() {
     const [tipoFoto, setTipoFoto] = useState(null);
     const [agencia, setAgencia] = useState('');
     const [agenciaOtra, setAgenciaOtra] = useState('');
+    const [bultos, setBultos] = useState('');
 
     const { data, isLoading, refetch } = useQuery({
         queryKey: ['empaque', id],
@@ -147,17 +148,25 @@ export default function EmpacarPage() {
         if (esDelivery && !agenciaFinal) {
             return notifications.show({ title: 'Falta la agencia de envíos', message: 'Selecciona la agencia o transporte que va a retirar este pedido.', color: 'red' });
         }
+        const cantBultos = Number(bultos);
+        if (!Number.isInteger(cantBultos) || cantBultos < 1) {
+            return notifications.show({ title: 'Falta la cantidad de bultos', message: 'Indica en cuántos bultos quedó toda la mercancía (mínimo 1).', color: 'red' });
+        }
         setEnviando(true);
         try {
             const res = await fetch(`/api/ventas/${id}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ accion: 'FIRMAR_EMPAQUE', ...(esDelivery ? { quienRetira: agenciaFinal } : {}) }),
+                body: JSON.stringify({
+                    accion: 'FIRMAR_EMPAQUE',
+                    bultosEmpaque: cantBultos,
+                    ...(esDelivery ? { quienRetira: agenciaFinal } : {}),
+                }),
             });
             const r = await res.json();
             if (!res.ok) throw new Error(r.error || 'No se pudo confirmar');
-            notifications.show({ title: 'Empaque confirmado', message: `Pedido ${venta.numeroDocumento} listo, a tu nombre.`, color: 'teal' });
-            router.replace(`/superuser/ventas/${id}`);
+            notifications.show({ title: 'Empaque confirmado', message: `Pedido ${venta.numeroDocumento} listo (${cantBultos} bulto(s)). Abriendo etiqueta para imprimir...`, color: 'teal' });
+            router.replace(`/superuser/ventas/${id}/etiqueta?desdeEmpaque=1`);
         } catch (e) {
             notifications.show({ title: 'Error', message: e.message, color: 'red' });
             setEnviando(false);
@@ -378,10 +387,25 @@ export default function EmpacarPage() {
                                         )}
                                     </Stack>
                                 )}
+                                <NumberInput
+                                    label="¿En cuántos bultos quedó toda la mercancía?"
+                                    description="Este número saldrá impreso en la etiqueta de envío."
+                                    placeholder="Ej: 1, 2, 3..."
+                                    size="md"
+                                    min={1}
+                                    max={9999}
+                                    allowDecimal={false}
+                                    allowNegative={false}
+                                    hideControls
+                                    inputMode="numeric"
+                                    withAsterisk
+                                    value={bultos}
+                                    onChange={setBultos}
+                                />
                                 <Alert color="blue" variant="light">
-                                    Al confirmar, el pedido queda empacado a nombre de <b>{venta.empacadorNombre}</b>. No se puede modificar.
+                                    Al confirmar, el pedido queda empacado a nombre de <b>{venta.empacadorNombre}</b> y se abrirá la etiqueta para imprimir.
                                 </Alert>
-                                <Button size="lg" color="teal" loading={enviando} leftSection={<IconCheck size={20} />} onClick={confirmarEmpaque}>Confirmar empaque</Button>
+                                <Button size="lg" color="teal" loading={enviando} disabled={!(Number(bultos) >= 1)} leftSection={<IconCheck size={20} />} onClick={confirmarEmpaque}>Confirmar empaque e imprimir etiqueta</Button>
                                 <Button variant="subtle" color="gray" loading={enviando} onClick={() => tomarFoto('sellada')}>Repetir la foto de la caja sellada</Button>
                             </>
                         )}

@@ -36,7 +36,7 @@ class ErrorLogistica extends Error {
 }
 
 // El vendedor solo toma empaques libres, firma sus tareas, asigna agencia o marca entregas; asignar a terceros y cobrar es de administración
-const ACCIONES_VENDEDOR = ['TOMAR_EMPAQUE', 'FIRMAR_EMPAQUE', 'FIRMAR_ETIQUETADO', 'DATOS_ENVIO', 'ENTREGAR_CHOFER', 'DESPACHAR'];
+const ACCIONES_VENDEDOR = ['TOMAR_EMPAQUE', 'FIRMAR_EMPAQUE', 'ACTUALIZAR_BULTOS', 'FIRMAR_ETIQUETADO', 'DATOS_ENVIO', 'ENTREGAR_CHOFER', 'DESPACHAR'];
 
 // Descuenta el stock y deja las salidas como "Empacada". Solo las ventas que requieren empaque (pickup o chofer) descuentan aquí:
 // las entregas en el momento (sitio) y las ventas web (ONLINE) ya descontaron al venderse.
@@ -129,7 +129,7 @@ export async function GET(request, { params }) {
                         include: [{ model: Marca, as: 'marca', attributes: ['nombre', 'imagen'] }, {model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['nombre', 'imagen']}]
                     }]
                 },
-                { model: Cliente, as: 'cliente', attributes: ['id', 'nombre', 'identificacion', 'direccion'] },
+                { model: Cliente, as: 'cliente', attributes: ['id', 'nombre', 'identificacion', 'direccion', 'telefono'] },
                 { model: RetencionIva, as: 'retenciones' },
                 { model: MovimientoFinanciero, as: 'movimientos',
                     include: [{ model: PagoSms, as: 'pagoSms' }]
@@ -380,10 +380,16 @@ export async function PUT(request, { params }) {
             const faltantes = await faltantesDeEmpaque(venta, t);
             if (faltantes.length) throw new ErrorLogistica(faltantes[0], 409);
 
+            const bultos = Number(body.bultosEmpaque);
+            if (!Number.isInteger(bultos) || bultos < 1 || bultos > 9999) {
+                throw new ErrorLogistica('Indica en cuántos bultos quedó la mercancía (mínimo 1)', 400);
+            }
+
             await ejecutarEmpaque(venta, t, yo, analisis);
             venta.statusDespacho = 'Empacado';
             venta.empacadoAt = new Date();
             venta.empaqueVerificado = true;
+            venta.bultosEmpaque = bultos;
             if (body.quienRetira && String(body.quienRetira).trim()) {
                 venta.quienRetira = String(body.quienRetira).trim().slice(0, 120);
                 if (venta.clienteId && venta.tipoEntrega === 'delivery') {
@@ -418,6 +424,21 @@ export async function PUT(request, { params }) {
                 console.error('No se pudo avisar a administración al culminar empaque:', e.message);
             }
             return NextResponse.json({ success: true, message: 'Empaque firmado' });
+        }
+
+        if (accion === 'ACTUALIZAR_BULTOS') {
+            const puedeEditar = !esVendedor || [venta.empacadorId, venta.etiquetadorId].map(Number).includes(yo);
+            if (!puedeEditar) throw new ErrorLogistica('No tienes permiso para editar los bultos de este pedido', 403);
+            if (!venta.empacadoAt) throw new ErrorLogistica('El pedido aún no ha sido empacado', 409);
+            const bultos = Number(body.bultosEmpaque);
+            if (!Number.isInteger(bultos) || bultos < 1 || bultos > 9999) {
+                throw new ErrorLogistica('Indica una cantidad válida de bultos (mínimo 1)', 400);
+            }
+            venta.bultosEmpaque = bultos;
+            await venta.save({ transaction: t });
+            await t.commit();
+            await emitirRealtime('empaque:cambio', { motivo: 'bultos_actualizados', ventaId: venta.id });
+            return NextResponse.json({ success: true, bultosEmpaque: bultos });
         }
 
         // ==========================================================
