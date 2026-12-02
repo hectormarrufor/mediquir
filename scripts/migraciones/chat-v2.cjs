@@ -22,11 +22,11 @@ const { Client } = require('pg');
             "nombre" varchar(160) NOT NULL,
             "clienteId" integer NULL REFERENCES "Clientes"("id") ON DELETE CASCADE,
             "participantes" jsonb NOT NULL DEFAULT '[]'::jsonb,
-            "ultimoMensajeAt" timestamp NULL,
+            "ultimoMensajeAt" timestamptz NULL,
             "ultimoMensajeTexto" varchar(240) NULL,
             "ultimoMensajeAutor" varchar(120) NULL,
-            "createdAt" timestamp NOT NULL DEFAULT now(),
-            "updatedAt" timestamp NOT NULL DEFAULT now()
+            "createdAt" timestamptz NOT NULL DEFAULT now(),
+            "updatedAt" timestamptz NOT NULL DEFAULT now()
         )`);
         await db.query(`CREATE INDEX IF NOT EXISTS "ChatSalas_tipo_ultimo" ON "ChatSalas" ("tipo", "ultimoMensajeAt" DESC)`);
         await db.query(`CREATE INDEX IF NOT EXISTS "ChatSalas_cliente" ON "ChatSalas" ("clienteId")`);
@@ -43,8 +43,8 @@ const { Client } = require('pg');
             "respondeAId" integer NULL REFERENCES "ChatMensajes"("id") ON DELETE SET NULL,
             "menciones" jsonb NOT NULL DEFAULT '[]'::jsonb,
             "eliminado" boolean NOT NULL DEFAULT false,
-            "createdAt" timestamp NOT NULL DEFAULT now(),
-            "updatedAt" timestamp NOT NULL DEFAULT now()
+            "createdAt" timestamptz NOT NULL DEFAULT now(),
+            "updatedAt" timestamptz NOT NULL DEFAULT now()
         )`);
         await db.query(`CREATE INDEX IF NOT EXISTS "ChatMensajes_sala_id" ON "ChatMensajes" ("salaId", "id" DESC)`);
 
@@ -54,9 +54,9 @@ const { Client } = require('pg');
             "usuarioId" integer NOT NULL REFERENCES "Usuarios"("id") ON DELETE CASCADE,
             "ultimoMensajeLeidoId" integer NOT NULL DEFAULT 0,
             "silenciado" boolean NOT NULL DEFAULT false,
-            "ultimoPushAt" timestamp NULL,
-            "createdAt" timestamp NOT NULL DEFAULT now(),
-            "updatedAt" timestamp NOT NULL DEFAULT now()
+            "ultimoPushAt" timestamptz NULL,
+            "createdAt" timestamptz NOT NULL DEFAULT now(),
+            "updatedAt" timestamptz NOT NULL DEFAULT now()
         )`);
         await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ChatLecturas_sala_usuario" ON "ChatLecturas" ("salaId", "usuarioId")`);
 

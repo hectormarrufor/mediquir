@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
     IconAlertTriangle, IconArrowLeft, IconBuildingStore, IconCheck, IconCircleCheck,
-    IconEdit, IconFileInvoice, IconHistory, IconPackage, IconPrinter, IconTag, IconTruckDelivery, IconUserCheck,
+    IconEdit, IconFileInvoice, IconHistory, IconPackage, IconPrinter, IconSearch, IconTag, IconTruckDelivery, IconUserCheck,
 } from '@tabler/icons-react';
 import { AGENCIAS_ENVIO, AGENCIAS_ENVIO_CON_OTRA, claveAgencia, normalizarAgenciaEnvio } from '@/app/constants/agencias';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
@@ -21,7 +21,7 @@ import FirmaPad from '@/app/components/ui/FirmaPad';
 const GestionNcEmpaqueModal = dynamic(() => import('../_components/GestionNcEmpaqueModal'), { ssr: false });
 
 const SIN_AGENCIA = '__SIN_AGENCIA__';
-const TODAS_AGENCIAS = '__TODAS__';
+const TODAS_RUTAS = '__TODAS__';
 const fmtFechaHora = (v) => (v ? new Date(v).toLocaleString('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' }) : '—');
 
 async function pedirJson(url, opciones) {
@@ -38,7 +38,8 @@ export default function DespachosPendientesPage() {
     const telefono = useEsTelefono();
 
     const [tab, setTab] = useState('agencia');
-    const [agenciaElegida, setAgenciaElegida] = useState(null);
+    const [filtroRuta, setFiltroRuta] = useState(TODAS_RUTAS);
+    const [busqueda, setBusqueda] = useState('');
     const [seleccionados, setSeleccionados] = useState([]);
 
     // Modal para que Jolexi / Joalex cambien la agencia de envío de un pedido
@@ -87,68 +88,62 @@ export default function DespachosPendientesPage() {
     const retenidosPorNc = data?.retenidosPorNc || [];
     const actas = data?.actas || [];
 
-    // Agrupar pedidos delivery por agencia normalizada (insensible a mayúsculas, acentos y alias parecidos)
+    // Rutas activas con pedidos empacados pendientes (para filtrar u observar de un vistazo)
     const gruposAgencias = useMemo(() => {
         const mapa = new Map();
-        for (const ag of AGENCIAS_ENVIO) {
-            mapa.set(claveAgencia(ag), {
-                clave: claveAgencia(ag),
-                etiqueta: ag,
-                esSinAgencia: false,
-                pedidos: [],
-            });
-        }
         for (const p of pendientesDelivery) {
             const nombreNorm = normalizarAgenciaEnvio(p.agencia);
             const clave = nombreNorm ? claveAgencia(nombreNorm) : SIN_AGENCIA;
             if (!mapa.has(clave)) {
                 mapa.set(clave, {
                     clave,
-                    etiqueta: clave === SIN_AGENCIA ? 'Sin agencia asignada' : nombreNorm,
+                    etiqueta: clave === SIN_AGENCIA ? 'Sin agencia' : nombreNorm,
                     esSinAgencia: clave === SIN_AGENCIA,
                     pedidos: [],
+                    bultos: 0,
                 });
             }
-            mapa.get(clave).pedidos.push(p);
+            const g = mapa.get(clave);
+            g.pedidos.push(p);
+            g.bultos += Number(p.bultosEmpaque) >= 1 ? Number(p.bultosEmpaque) : 1;
         }
-        const lista = [...mapa.values()].filter((g) => !(g.esSinAgencia && g.pedidos.length === 0));
-        lista.sort((a, b) => {
-            if ((b.pedidos.length > 0) !== (a.pedidos.length > 0)) return b.pedidos.length > 0 ? 1 : -1;
+        return [...mapa.values()].sort((a, b) => {
             if (b.pedidos.length !== a.pedidos.length) return b.pedidos.length - a.pedidos.length;
             if (a.esSinAgencia !== b.esSinAgencia) return a.esSinAgencia ? 1 : -1;
             return a.etiqueta.localeCompare(b.etiqueta, 'es');
         });
-        return lista;
     }, [pendientesDelivery]);
 
-    const grupoActivo = useMemo(() => {
-        if (agenciaElegida === TODAS_AGENCIAS) {
-            return {
-                clave: TODAS_AGENCIAS,
-                etiqueta: 'Todas las agencias (entrega combinada)',
-                esTodas: true,
-                esSinAgencia: false,
-                pedidos: pendientesDelivery,
-            };
-        }
-        return gruposAgencias.find((g) => g.clave === agenciaElegida) || null;
-    }, [gruposAgencias, agenciaElegida, pendientesDelivery]);
+    const rutaFiltroActiva = useMemo(() => (
+        filtroRuta === TODAS_RUTAS || gruposAgencias.some((g) => g.clave === filtroRuta)
+            ? filtroRuta
+            : TODAS_RUTAS
+    ), [filtroRuta, gruposAgencias]);
 
-    const elegirAgencia = (clave) => {
-        setAgenciaElegida(clave);
-        if (clave === TODAS_AGENCIAS) {
-            setSeleccionados([]);
-            return;
-        }
-        const g = gruposAgencias.find((x) => x.clave === clave);
-        setSeleccionados((g?.pedidos || []).filter((p) => !p.ncAfectacion?.bloqueaDespacho).map((p) => p.id));
-    };
+    const pedidosVisibles = useMemo(() => {
+        const q = busqueda.trim().toLowerCase();
+        return pendientesDelivery.filter((p) => {
+            if (rutaFiltroActiva !== TODAS_RUTAS) {
+                const nombreNorm = normalizarAgenciaEnvio(p.agencia);
+                const clave = nombreNorm ? claveAgencia(nombreNorm) : SIN_AGENCIA;
+                if (clave !== rutaFiltroActiva) return false;
+            }
+            if (q) {
+                const texto = `${p.numero || ''} ${p.cliente || ''} ${p.agencia || ''} ${normalizarAgenciaEnvio(p.agencia) || ''}`.toLowerCase();
+                if (!texto.includes(q)) return false;
+            }
+            return true;
+        });
+    }, [pendientesDelivery, rutaFiltroActiva, busqueda]);
 
     const pedidosSeleccionados = useMemo(() => {
-        if (!grupoActivo) return [];
         const setIds = new Set(seleccionados);
-        return grupoActivo.pedidos.filter((p) => setIds.has(p.id) && !p.ncAfectacion?.bloqueaDespacho);
-    }, [grupoActivo, seleccionados]);
+        return pendientesDelivery.filter((p) => setIds.has(p.id) && !p.ncAfectacion?.bloqueaDespacho);
+    }, [pendientesDelivery, seleccionados]);
+
+    const bultosSeleccionados = useMemo(() => (
+        pedidosSeleccionados.reduce((acc, p) => acc + (Number(p.bultosEmpaque) >= 1 ? Number(p.bultosEmpaque) : 1), 0)
+    ), [pedidosSeleccionados]);
 
     const agenciasSeleccionadas = useMemo(() => (
         [...new Set(pedidosSeleccionados.map((p) => normalizarAgenciaEnvio(p.agencia)).filter(Boolean))]
@@ -158,17 +153,10 @@ export default function DespachosPendientesPage() {
         setSeleccionados((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
     };
 
-    const toggleGrupoAgenciaEnTodas = (grupo) => {
-        const idsGrupo = grupo.pedidos.filter((p) => !p.ncAfectacion?.bloqueaDespacho).map((p) => p.id);
-        if (!idsGrupo.length) return;
-        setSeleccionados((prev) => {
-            const setPrev = new Set(prev);
-            const todosMarcados = idsGrupo.every((id) => setPrev.has(id));
-            if (todosMarcados) {
-                return prev.filter((id) => !idsGrupo.includes(id));
-            }
-            return [...new Set([...prev, ...idsGrupo])];
-        });
+    const seleccionarVisibles = () => {
+        const idsVisibles = pedidosVisibles.filter((p) => !p.ncAfectacion?.bloqueaDespacho).map((p) => p.id);
+        if (!idsVisibles.length) return;
+        setSeleccionados((prev) => [...new Set([...prev, ...idsVisibles])]);
     };
 
     const abrirCambioAgencia = (pedido) => {
@@ -243,9 +231,7 @@ export default function DespachosPendientesPage() {
         if (!pedidosSeleccionados.length) {
             return notifications.show({ color: 'orange', title: 'Selecciona pedidos', message: 'Marca al menos un pedido para entregar.' });
         }
-        const agenciaNombre = grupoActivo?.esTodas
-            ? agenciasSeleccionadas.join(' + ')
-            : (grupoActivo?.esSinAgencia ? '' : (grupoActivo?.etiqueta || ''));
+        const agenciaNombre = agenciasSeleccionadas.join(' + ');
         setFacturasMarcadas({});
         setChoferId(null);
         setChofer({ choferNombre: '', choferCedula: '', choferEmpresa: agenciaNombre, observacion: '' });
@@ -272,11 +258,9 @@ export default function DespachosPendientesPage() {
         setErroresWizard((e) => (e.facturas ? { ...e, facturas: null } : e));
     };
 
-    // Choferes ordenados priorizando los de las agencias seleccionadas
+    // Choferes ordenados priorizando los de las rutas seleccionadas (sin ocultar el resto por si cambia el chofer asignado)
     const choferesOrdenados = useMemo(() => {
-        const objetivos = (grupoActivo?.esTodas ? agenciasSeleccionadas : [grupoActivo?.etiqueta])
-            .map(claveAgencia)
-            .filter(Boolean);
+        const objetivos = agenciasSeleccionadas.map(claveAgencia).filter(Boolean);
         return [...listaChoferes].sort((a, b) => {
             const empA = claveAgencia(normalizarAgenciaEnvio(a.empresa));
             const empB = claveAgencia(normalizarAgenciaEnvio(b.empresa));
@@ -285,7 +269,7 @@ export default function DespachosPendientesPage() {
             if (bMatch !== aMatch) return bMatch - aMatch;
             return (b.entregas || 0) - (a.entregas || 0);
         });
-    }, [listaChoferes, grupoActivo?.etiqueta, grupoActivo?.esTodas, agenciasSeleccionadas]);
+    }, [listaChoferes, agenciasSeleccionadas]);
 
     const setCampoChofer = (campo) => (e) => {
         const valor = e.currentTarget.value;
@@ -304,7 +288,9 @@ export default function DespachosPendientesPage() {
                 ...p,
                 choferNombre: ch.nombre || '',
                 choferCedula: ch.cedula || '',
-                choferEmpresa: ch.empresa || p.choferEmpresa || '',
+                choferEmpresa: agenciasSeleccionadas.length > 1 && p.choferEmpresa
+                    ? p.choferEmpresa
+                    : (ch.empresa || p.choferEmpresa || agenciasSeleccionadas.join(' + ') || ''),
             }));
             setEditandoChofer(false);
             setErroresWizard((e) => ({ ...e, choferNombre: null, choferCedula: null, choferEmpresa: null }));
@@ -330,9 +316,7 @@ export default function DespachosPendientesPage() {
 
         setEnviandoDespacho(true);
         try {
-            const agenciaEntrega = grupoActivo?.esTodas
-                ? (agenciasSeleccionadas.join(' + ') || chofer.choferEmpresa.trim())
-                : (grupoActivo?.esSinAgencia ? chofer.choferEmpresa.trim() : grupoActivo?.etiqueta);
+            const agenciaEntrega = chofer.choferEmpresa.trim() || agenciasSeleccionadas.join(' + ');
             const resp = await pedirJson('/api/ventas/despachos', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -348,6 +332,7 @@ export default function DespachosPendientesPage() {
                 }),
             });
             setActaCreada(resp.acta);
+            setSeleccionados([]);
             notifications.show({
                 color: 'teal',
                 title: `Despacho completado (${resp.acta.numero})`,
@@ -443,266 +428,222 @@ export default function DespachosPendientesPage() {
                         </Tabs.List>
                     </Paper>
 
-                    {/* TAB 1: DESPACHAR A AGENCIA */}
+                    {/* TAB 1: DESPACHAR A AGENCIA (LISTA UNIFICADA DIRECTA) */}
                     <Tabs.Panel value="agencia">
                         {isLoading ? (
                             <Center py="xl"><Loader color="white" /></Center>
-                        ) : !grupoActivo ? (
-                            <Stack gap="sm">
-                                <Paper withBorder radius="lg" p={{ base: 'sm', sm: 'md' }} bg="white">
-                                    <Group justify="space-between" align="center" gap="xs" wrap="wrap" mb="xs">
-                                        <Group gap="xs">
-                                            <ThemeIcon size={36} radius="md" variant="light" color="grape"><IconTruckDelivery size={20} /></ThemeIcon>
-                                            <Box>
-                                                <Text fw={900} size={telefono ? 'sm' : 'md'} c="navy.9">¿Qué agencia o chofer está en el sitio por retirar?</Text>
-                                                <Text size="xs" c="dimmed">Toca una ruta para entregar sus paquetes, o combina varias rutas en una sola Acta.</Text>
-                                            </Box>
-                                        </Group>
-                                        {pendientesDelivery.length > 1 && (
+                        ) : (
+                            <Paper withBorder radius="lg" p={{ base: 'sm', sm: 'md' }} bg="white">
+                                <Group justify="space-between" align="center" gap="xs" wrap="wrap" mb="sm">
+                                    <Group gap="xs">
+                                        <ThemeIcon size={36} radius="md" variant="light" color="grape"><IconTruckDelivery size={20} /></ThemeIcon>
+                                        <Box>
+                                            <Text fw={900} size={telefono ? 'sm' : 'md'} c="navy.9">
+                                                Pedidos empacados listos para entregar
+                                            </Text>
+                                            <Text size="xs" c="dimmed">
+                                                Marca los pedidos que se lleva el chofer (sin importar su agencia de factura) y saca una sola Acta firmada.
+                                            </Text>
+                                        </Box>
+                                    </Group>
+
+                                    {pendientesDelivery.length > 0 && (
+                                        <Group gap="xs" wrap="wrap">
+                                            {pedidosSeleccionados.length > 0 && (
+                                                <Button size="xs" variant="subtle" color="gray" onClick={() => setSeleccionados([])}>
+                                                    Limpiar ({pedidosSeleccionados.length})
+                                                </Button>
+                                            )}
+                                            <Button
+                                                size="xs"
+                                                variant="light"
+                                                color="grape"
+                                                disabled={pedidosVisibles.filter((p) => !p.ncAfectacion?.bloqueaDespacho).length === 0}
+                                                onClick={seleccionarVisibles}
+                                            >
+                                                Seleccionar visibles ({pedidosVisibles.filter((p) => !p.ncAfectacion?.bloqueaDespacho).length})
+                                            </Button>
                                             <Button
                                                 size="sm"
-                                                color="teal"
-                                                variant="light"
-                                                leftSection={<IconTruckDelivery size={16} />}
-                                                onClick={() => elegirAgencia(TODAS_AGENCIAS)}
-                                            >
-                                                Combinar varias agencias ({pendientesDelivery.length})
-                                            </Button>
-                                        )}
-                                    </Group>
-
-                                    <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="sm" mt="sm">
-                                        {gruposAgencias.map((g) => {
-                                            const n = g.pedidos.length;
-                                            const bultosTotal = g.pedidos.reduce((acc, p) => acc + (Number(p.bultosEmpaque) >= 1 ? Number(p.bultosEmpaque) : 1), 0);
-                                            return (
-                                                <UnstyledButton key={g.clave} onClick={() => elegirAgencia(g.clave)}>
-                                                    <Card
-                                                        withBorder
-                                                        radius="md"
-                                                        p="md"
-                                                        style={{
-                                                            borderWidth: n > 0 ? 2 : 1,
-                                                            borderColor: g.esSinAgencia
-                                                                ? 'var(--mantine-color-orange-6)'
-                                                                : (n > 0 ? 'var(--mantine-color-grape-6)' : 'var(--mantine-color-gray-3)'),
-                                                            background: g.esSinAgencia
-                                                                ? 'var(--mantine-color-orange-0)'
-                                                                : (n > 0 ? 'var(--mantine-color-grape-0)' : 'white'),
-                                                            transition: 'transform 120ms ease',
-                                                        }}
-                                                    >
-                                                        <Group justify="space-between" align="center" wrap="nowrap">
-                                                            <Box style={{ minWidth: 0 }}>
-                                                                <Text fw={800} size="md" c="navy.9" lineClamp={1}>{g.etiqueta}</Text>
-                                                                <Text size="xs" c="dimmed" mt={2}>
-                                                                    {n === 0
-                                                                        ? 'Sin paquetes pendientes'
-                                                                        : `${n} pedido(s) · ${bultosTotal} bulto(s) esperando retiro`}
-                                                                </Text>
-                                                            </Box>
-                                                            <Badge
-                                                                size="xl"
-                                                                radius="xl"
-                                                                variant="filled"
-                                                                color={g.esSinAgencia ? 'orange' : (n > 0 ? 'grape' : 'gray')}
-                                                                style={{ flexShrink: 0 }}
-                                                            >
-                                                                {n}
-                                                            </Badge>
-                                                        </Group>
-                                                    </Card>
-                                                </UnstyledButton>
-                                            );
-                                        })}
-                                    </SimpleGrid>
-                                </Paper>
-                            </Stack>
-                        ) : (
-                            <Stack gap="sm">
-                                <Paper withBorder radius="lg" p={{ base: 'sm', sm: 'md' }} bg="white">
-                                    <Group justify="space-between" align="center" wrap="wrap" gap="xs" mb="sm">
-                                        <Group gap="xs">
-                                            <Button variant="default" size="xs" leftSection={<IconArrowLeft size={14} />} onClick={() => setAgenciaElegida(null)}>
-                                                Otras agencias
-                                            </Button>
-                                            <Title order={4} c="navy.9">{grupoActivo.etiqueta}</Title>
-                                            <Badge size="md" color={grupoActivo.esSinAgencia ? 'orange' : 'grape'} variant="filled">
-                                                {grupoActivo.pedidos.length} pendiente(s)
-                                            </Badge>
-                                        </Group>
-                                        {grupoActivo.pedidos.length > 0 && (() => {
-                                            const seleccionables = grupoActivo.pedidos.filter((p) => !p.ncAfectacion?.bloqueaDespacho);
-                                            return (
-                                                <Group gap="xs">
-                                                    <Button
-                                                        size="xs"
-                                                        variant="subtle"
-                                                        disabled={seleccionables.length === 0}
-                                                        onClick={() => setSeleccionados(seleccionados.length === seleccionables.length ? [] : seleccionables.map((p) => p.id))}
-                                                    >
-                                                        {seleccionables.length > 0 && seleccionados.length === seleccionables.length ? 'Desmarcar todos' : 'Seleccionar todos'}
-                                                    </Button>
-                                                    <Button
-                                                        size="sm"
-                                                        color="grape"
-                                                        leftSection={<IconTruckDelivery size={18} />}
-                                                        disabled={pedidosSeleccionados.length === 0}
-                                                        onClick={abrirWizard}
-                                                    >
-                                                        Entregar {pedidosSeleccionados.length} pedido(s)
-                                                    </Button>
-                                                </Group>
-                                            );
-                                        })()}
-                                    </Group>
-
-                                    {grupoActivo.esSinAgencia && (
-                                        <Alert color="orange" variant="light" mb="sm" icon={<IconAlertTriangle size={18} />}>
-                                            Estos pedidos fueron empacados sin agencia de envíos seleccionada. Puedes asignarles su agencia aquí con «Asignar agencia» o entregarlos directamente eligiendo la agencia en el asistente.
-                                        </Alert>
-                                    )}
-
-                                    {grupoActivo.esTodas && (
-                                        <Paper withBorder radius="md" p="xs" mb="sm" bg="teal.0">
-                                            <Text size="xs" fw={800} c="navy.9" mb={6}>
-                                                Toca una o más rutas para marcar sus pedidos juntos (una sola entrega y firma):
-                                            </Text>
-                                            <Group gap={6} wrap="wrap">
-                                                {gruposAgencias.filter((g) => g.pedidos.length > 0).map((g) => {
-                                                    const idsG = g.pedidos.filter((p) => !p.ncAfectacion?.bloqueaDespacho).map((p) => p.id);
-                                                    const todosG = idsG.length > 0 && idsG.every((id) => seleccionados.includes(id));
-                                                    return (
-                                                        <Button
-                                                            key={g.clave}
-                                                            size="compact-xs"
-                                                            radius="xl"
-                                                            variant={todosG ? 'filled' : 'white'}
-                                                            color={g.esSinAgencia ? 'orange' : 'teal'}
-                                                            onClick={() => toggleGrupoAgenciaEnTodas(g)}
-                                                        >
-                                                            {todosG ? `✓ ${g.etiqueta} (${g.pedidos.length})` : `+ ${g.etiqueta} (${g.pedidos.length})`}
-                                                        </Button>
-                                                    );
-                                                })}
-                                            </Group>
-                                        </Paper>
-                                    )}
-
-                                    {grupoActivo.pedidos.length === 0 ? (
-                                        <Center py="xl">
-                                            <Stack align="center" gap="xs">
-                                                <IconCircleCheck size={36} color="var(--mantine-color-teal-6)" />
-                                                <Text c="dimmed" size="sm">No hay pedidos pendientes de despacho para <b>{grupoActivo.etiqueta}</b>.</Text>
-                                            </Stack>
-                                        </Center>
-                                    ) : (
-                                        <Stack gap="xs">
-                                            {grupoActivo.pedidos.map((p) => {
-                                                const nc = p.ncAfectacion;
-                                                const bloqueadoNc = Boolean(nc?.bloqueaDespacho);
-                                                const marcado = !bloqueadoNc && seleccionados.includes(p.id);
-                                                return (
-                                                    <Paper
-                                                        key={p.id}
-                                                        withBorder
-                                                        radius="md"
-                                                        p="sm"
-                                                        style={{
-                                                            borderColor: bloqueadoNc ? 'var(--mantine-color-red-6)' : (marcado ? 'var(--mantine-color-grape-5)' : undefined),
-                                                            background: bloqueadoNc ? 'var(--mantine-color-red-0)' : (marcado ? 'var(--mantine-color-grape-0)' : 'white'),
-                                                        }}
-                                                    >
-                                                        <Group justify="space-between" align="center" gap="sm" wrap="wrap">
-                                                            <Group gap="sm" align="flex-start" wrap="nowrap" style={{ flex: '1 1 240px', minWidth: 0 }}>
-                                                                <Checkbox
-                                                                    mt={2}
-                                                                    color="grape"
-                                                                    size="md"
-                                                                    disabled={bloqueadoNc}
-                                                                    checked={marcado}
-                                                                    onChange={() => togglePedido(p.id)}
-                                                                    aria-label={`Seleccionar ${p.numero}`}
-                                                                />
-                                                                <Box style={{ minWidth: 0 }}>
-                                                                    <Group gap={6} wrap="wrap">
-                                                                        <Text fw={800} size="sm" c="navy.9">{p.numero}</Text>
-                                                                        <Badge size="xs" variant="light" color={p.tipoDocumento === 'FACTURA' ? 'red' : 'blue'}>
-                                                                            {p.tipoDocumento === 'FACTURA' ? 'Factura' : 'Nota de entrega'}
-                                                                        </Badge>
-                                                                        <Badge size="xs" variant="outline" color="grape">
-                                                                            {p.renglones} prod. · {p.articulos} uds.
-                                                                        </Badge>
-                                                                        {grupoActivo.esTodas && (
-                                                                            <Badge size="xs" variant="light" color={p.agencia ? 'teal' : 'orange'}>
-                                                                                {normalizarAgenciaEnvio(p.agencia) || 'Sin agencia'}
-                                                                            </Badge>
-                                                                        )}
-                                                                        {bloqueadoNc && <Badge size="xs" variant="filled" color="red">⛔ Retenido por NC</Badge>}
-                                                                        {!bloqueadoNc && nc?.estadoEfectivo === 'AJUSTADO' && <Badge size="xs" variant="light" color="teal">✓ Caja ajustada por NC</Badge>}
-                                                                        {!bloqueadoNc && nc?.estadoEfectivo === 'DESPACHAR_IGUAL' && <Badge size="xs" variant="light" color="orange">NC resuelta</Badge>}
-                                                                        {!bloqueadoNc && nc?.tieneNcSoloInformativa && <Badge size="xs" variant="light" color="gray">Con NC · sin cambios</Badge>}
-                                                                    </Group>
-                                                                    <Text size="sm" fw={600} c="dark.7" mt={2}>{p.cliente}</Text>
-                                                                    <Text size="xs" c="dimmed">
-                                                                        Empacado: {fmtFechaHora(p.empacadoAt)}{p.empacador ? ` · por ${p.empacador}` : ''}
-                                                                    </Text>
-                                                                    {bloqueadoNc && (
-                                                                        <Text size="xs" c="red.8" fw={600} mt={2}>
-                                                                            {nc?.esAnulacionTotal
-                                                                                ? 'NC total: desarma la caja antes de entregar.'
-                                                                                : `Sacar: ${(nc?.cambios || []).filter((c) => c.sacar > 0).map((c) => `${c.nombre} (${c.sacar})`).join(', ')}`}
-                                                                        </Text>
-                                                                    )}
-                                                                </Box>
-                                                            </Group>
-                                                            <Group gap={6} wrap="wrap">
-                                                                {bloqueadoNc && (
-                                                                    <Button size="xs" color="red" onClick={() => setGestionandoNc(p)}>
-                                                                        Gestionar ajuste
-                                                                    </Button>
-                                                                )}
-                                                                <Button size="xs" variant="default" onClick={() => router.push(`/superuser/ventas/${p.id}`)}>
-                                                                    Ver pedido
-                                                                </Button>
-                                                                <Button
-                                                                    size="xs"
-                                                                    variant="light"
-                                                                    color="teal"
-                                                                    leftSection={<IconTag size={14} />}
-                                                                    onClick={() => window.open(`/superuser/ventas/${p.id}/etiqueta`, '_blank')}
-                                                                >
-                                                                    Etiqueta{p.bultosEmpaque ? ` (${p.bultosEmpaque})` : ''}
-                                                                </Button>
-                                                                {(puedeCambiarAgencia || !p.agencia) && (
-                                                                    <Button size="xs" variant="light" color="orange" leftSection={<IconEdit size={14} />} onClick={() => abrirCambioAgencia(p)}>
-                                                                        {!p.agencia ? 'Asignar agencia' : 'Cambiar agencia'}
-                                                                    </Button>
-                                                                )}
-                                                            </Group>
-                                                        </Group>
-                                                    </Paper>
-                                                );
-                                            })}
-                                        </Stack>
-                                    )}
-
-                                    {grupoActivo.pedidos.length > 0 && (
-                                        <Group justify="flex-end" mt="md">
-                                            <Button
-                                                fullWidth={telefono}
-                                                size="md"
                                                 color="grape"
                                                 leftSection={<IconTruckDelivery size={18} />}
                                                 disabled={pedidosSeleccionados.length === 0}
                                                 onClick={abrirWizard}
                                             >
-                                                Entregar {pedidosSeleccionados.length} pedido(s){grupoActivo.esTodas ? (agenciasSeleccionadas.length ? ` (${agenciasSeleccionadas.join(' + ')})` : '') : ` a ${grupoActivo.esSinAgencia ? 'la agencia' : grupoActivo.etiqueta}`}
+                                                Entregar {pedidosSeleccionados.length} pedido(s){pedidosSeleccionados.length > 0 ? ` · ${bultosSeleccionados} bulto(s)` : ''}
                                             </Button>
                                         </Group>
                                     )}
-                                </Paper>
-                            </Stack>
+                                </Group>
+
+                                {pendientesDelivery.length > 0 && (
+                                    <Stack gap="xs" mb="sm">
+                                        <TextInput
+                                            size="xs"
+                                            leftSection={<IconSearch size={14} />}
+                                            placeholder="Buscar por factura, nota, cliente o ruta..."
+                                            value={busqueda}
+                                            onChange={(e) => setBusqueda(e.currentTarget.value)}
+                                        />
+                                        <Group gap={6} wrap="wrap">
+                                            <Button
+                                                size="compact-xs"
+                                                radius="xl"
+                                                variant={rutaFiltroActiva === TODAS_RUTAS ? 'filled' : 'light'}
+                                                color="grape"
+                                                onClick={() => setFiltroRuta(TODAS_RUTAS)}
+                                            >
+                                                Todas ({pendientesDelivery.length})
+                                            </Button>
+                                            {gruposAgencias.map((g) => {
+                                                const activo = rutaFiltroActiva === g.clave;
+                                                return (
+                                                    <Button
+                                                        key={g.clave}
+                                                        size="compact-xs"
+                                                        radius="xl"
+                                                        variant={activo ? 'filled' : 'light'}
+                                                        color={g.esSinAgencia ? 'orange' : 'teal'}
+                                                        onClick={() => setFiltroRuta(activo ? TODAS_RUTAS : g.clave)}
+                                                    >
+                                                        {g.etiqueta} ({g.pedidos.length} · {g.bultos} b.)
+                                                    </Button>
+                                                );
+                                            })}
+                                        </Group>
+                                    </Stack>
+                                )}
+
+                                {pendientesDelivery.length === 0 ? (
+                                    <Center py="xl">
+                                        <Stack align="center" gap="xs">
+                                            <IconCircleCheck size={36} color="var(--mantine-color-teal-6)" />
+                                            <Text c="dimmed" size="sm">No hay pedidos pendientes de despacho por agencia o chofer.</Text>
+                                        </Stack>
+                                    </Center>
+                                ) : pedidosVisibles.length === 0 ? (
+                                    <Center py="lg">
+                                        <Stack align="center" gap="xs">
+                                            <Text c="dimmed" size="sm">Ningún pedido coincide con ese filtro.</Text>
+                                            <Button size="xs" variant="light" onClick={() => { setFiltroRuta(TODAS_RUTAS); setBusqueda(''); }}>
+                                                Mostrar todos
+                                            </Button>
+                                        </Stack>
+                                    </Center>
+                                ) : (
+                                    <Stack gap="xs">
+                                        {pedidosVisibles.map((p) => {
+                                            const nc = p.ncAfectacion;
+                                            const bloqueadoNc = Boolean(nc?.bloqueaDespacho);
+                                            const marcado = !bloqueadoNc && seleccionados.includes(p.id);
+                                            const agenciaNorm = normalizarAgenciaEnvio(p.agencia);
+                                            return (
+                                                <Paper
+                                                    key={p.id}
+                                                    withBorder
+                                                    radius="md"
+                                                    p="sm"
+                                                    onClick={() => { if (!bloqueadoNc) togglePedido(p.id); }}
+                                                    style={{
+                                                        cursor: bloqueadoNc ? 'default' : 'pointer',
+                                                        borderColor: bloqueadoNc ? 'var(--mantine-color-red-6)' : (marcado ? 'var(--mantine-color-grape-5)' : undefined),
+                                                        background: bloqueadoNc ? 'var(--mantine-color-red-0)' : (marcado ? 'var(--mantine-color-grape-0)' : 'white'),
+                                                    }}
+                                                >
+                                                    <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                                                        <Group gap="sm" align="flex-start" wrap="nowrap" style={{ flex: '1 1 240px', minWidth: 0 }}>
+                                                            <Checkbox
+                                                                mt={2}
+                                                                color="grape"
+                                                                size="md"
+                                                                disabled={bloqueadoNc}
+                                                                checked={marcado}
+                                                                onChange={() => {}}
+                                                                tabIndex={-1}
+                                                                style={{ pointerEvents: 'none' }}
+                                                                aria-label={`Seleccionar ${p.numero}`}
+                                                            />
+                                                            <Box style={{ minWidth: 0 }}>
+                                                                <Group gap={6} wrap="wrap">
+                                                                    <Text fw={800} size="sm" c="navy.9">{p.numero}</Text>
+                                                                    <Badge size="xs" variant="light" color={p.tipoDocumento === 'FACTURA' ? 'red' : 'blue'}>
+                                                                        {p.tipoDocumento === 'FACTURA' ? 'Factura' : 'Nota de entrega'}
+                                                                    </Badge>
+                                                                    <Badge size="xs" variant="filled" color={agenciaNorm ? 'teal' : 'orange'}>
+                                                                        {agenciaNorm || 'Sin agencia'}
+                                                                    </Badge>
+                                                                    {p.bultosEmpaque ? (
+                                                                        <Badge size="xs" variant="outline" color="dark">
+                                                                            {p.bultosEmpaque} bulto(s)
+                                                                        </Badge>
+                                                                    ) : null}
+                                                                    <Badge size="xs" variant="outline" color="grape">
+                                                                        {p.renglones} prod. · {p.articulos} uds.
+                                                                    </Badge>
+                                                                    {bloqueadoNc && <Badge size="xs" variant="filled" color="red">⛔ Retenido por NC</Badge>}
+                                                                    {!bloqueadoNc && nc?.estadoEfectivo === 'AJUSTADO' && <Badge size="xs" variant="light" color="teal">✓ Caja ajustada por NC</Badge>}
+                                                                    {!bloqueadoNc && nc?.estadoEfectivo === 'DESPACHAR_IGUAL' && <Badge size="xs" variant="light" color="orange">NC resuelta</Badge>}
+                                                                    {!bloqueadoNc && nc?.tieneNcSoloInformativa && <Badge size="xs" variant="light" color="gray">Con NC · sin cambios</Badge>}
+                                                                </Group>
+                                                                <Text size="sm" fw={600} c="dark.7" mt={2}>{p.cliente}</Text>
+                                                                <Text size="xs" c="dimmed">
+                                                                    Empacado: {fmtFechaHora(p.empacadoAt)}{p.empacador ? ` · por ${p.empacador}` : ''}
+                                                                </Text>
+                                                                {bloqueadoNc && (
+                                                                    <Text size="xs" c="red.8" fw={600} mt={2}>
+                                                                        {nc?.esAnulacionTotal
+                                                                            ? 'NC total: desarma la caja antes de entregar.'
+                                                                            : `Sacar: ${(nc?.cambios || []).filter((c) => c.sacar > 0).map((c) => `${c.nombre} (${c.sacar})`).join(', ')}`}
+                                                                    </Text>
+                                                                )}
+                                                            </Box>
+                                                        </Group>
+                                                        <Group gap={6} wrap="wrap" onClick={(e) => e.stopPropagation()}>
+                                                            {bloqueadoNc && (
+                                                                <Button size="xs" color="red" onClick={() => setGestionandoNc(p)}>
+                                                                    Gestionar ajuste
+                                                                </Button>
+                                                            )}
+                                                            <Button size="xs" variant="default" onClick={() => router.push(`/superuser/ventas/${p.id}`)}>
+                                                                Ver pedido
+                                                            </Button>
+                                                            <Button
+                                                                size="xs"
+                                                                variant="light"
+                                                                color="teal"
+                                                                leftSection={<IconTag size={14} />}
+                                                                onClick={() => window.open(`/superuser/ventas/${p.id}/etiqueta`, '_blank')}
+                                                            >
+                                                                Etiqueta{p.bultosEmpaque ? ` (${p.bultosEmpaque})` : ''}
+                                                            </Button>
+                                                            {(puedeCambiarAgencia || !p.agencia) && (
+                                                                <Button size="xs" variant="light" color="orange" leftSection={<IconEdit size={14} />} onClick={() => abrirCambioAgencia(p)}>
+                                                                    {!p.agencia ? 'Asignar agencia' : 'Cambiar agencia'}
+                                                                </Button>
+                                                            )}
+                                                        </Group>
+                                                    </Group>
+                                                </Paper>
+                                            );
+                                        })}
+                                    </Stack>
+                                )}
+
+                                {pendientesDelivery.length > 0 && (
+                                    <Group justify="flex-end" mt="md">
+                                        <Button
+                                            fullWidth={telefono}
+                                            size="md"
+                                            color="grape"
+                                            leftSection={<IconTruckDelivery size={18} />}
+                                            disabled={pedidosSeleccionados.length === 0}
+                                            onClick={abrirWizard}
+                                        >
+                                            Entregar {pedidosSeleccionados.length} pedido(s){agenciasSeleccionadas.length ? ` (${agenciasSeleccionadas.join(' + ')})` : ''}
+                                        </Button>
+                                    </Group>
+                                )}
+                            </Paper>
                         )}
                     </Tabs.Panel>
 
@@ -924,7 +865,7 @@ export default function DespachosPendientesPage() {
                     <Group gap="xs">
                         <IconTruckDelivery size={20} color="var(--mantine-color-grape-7)" />
                         <Text fw={800}>
-                            Entrega {grupoActivo?.esTodas ? (agenciasSeleccionadas.length ? `a ${agenciasSeleccionadas.join(' + ')}` : 'combinada') : `a ${grupoActivo?.esSinAgencia ? 'agencia de envíos' : grupoActivo?.etiqueta}`} ({pedidosSeleccionados.length} pedido{pedidosSeleccionados.length === 1 ? '' : 's'})
+                            Entrega {agenciasSeleccionadas.length ? `(${agenciasSeleccionadas.join(' + ')})` : 'a chofer / agencia'} · {pedidosSeleccionados.length} pedido{pedidosSeleccionados.length === 1 ? '' : 's'}
                         </Text>
                     </Group>
                 }
@@ -952,7 +893,7 @@ export default function DespachosPendientesPage() {
                             <Button
                                 size="md"
                                 variant="default"
-                                onClick={() => { setWizardAbierto(false); setAgenciaElegida(null); }}
+                                onClick={() => { setWizardAbierto(false); setSeleccionados([]); }}
                             >
                                 Volver a despachos
                             </Button>
@@ -1067,9 +1008,7 @@ export default function DespachosPendientesPage() {
                                                 ...p,
                                                 choferNombre: '',
                                                 choferCedula: '',
-                                                choferEmpresa: grupoActivo?.esTodas
-                                                    ? agenciasSeleccionadas.join(' + ')
-                                                    : (grupoActivo?.esSinAgencia ? '' : (grupoActivo?.etiqueta || '')),
+                                                choferEmpresa: agenciasSeleccionadas.join(' + '),
                                             }));
                                             setEditandoChofer(true);
                                         }}
