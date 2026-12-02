@@ -72,7 +72,7 @@ export function puedeAccederSala(sesion, sala) {
         if (sesion.clienteId) return Number(sesion.clienteId) === Number(sala.clienteId);
         return puedeAtenderClientesB2B(sesion);
     }
-    if (sala.tipo === 'DIRECTO') {
+    if (sala.tipo === 'DIRECTO' || sala.tipo === 'GRUPO') {
         if (sesion.clienteId) return false;
         const participantes = Array.isArray(sala.participantes) ? sala.participantes.map(Number) : [];
         return participantes.includes(Number(sesion.id));
@@ -188,7 +188,7 @@ function esUsuarioInternoActivo(u) {
 
 export async function obtenerDestinatariosSala(sala) {
     if (!sala) return [];
-    if (sala.tipo === 'DIRECTO') {
+    if (sala.tipo === 'DIRECTO' || sala.tipo === 'GRUPO') {
         return [...new Set((sala.participantes || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
     }
 

@@ -282,7 +282,7 @@ export default function ChatConversacion({
     }, [sala?.id]);
 
     const actualizarDeteccionMencion = (valor, cursorPos) => {
-        if (esCliente || sala?.tipo !== 'GENERAL') {
+        if (esCliente || !['GENERAL', 'GRUPO'].includes(sala?.tipo)) {
             setMentionMatch(null);
             return;
         }
@@ -298,11 +298,15 @@ export default function ChatConversacion({
 
     const sugerenciasMencion = useMemo(() => {
         if (!mentionMatch) return [];
+        const permitidos = sala?.tipo === 'GRUPO' && Array.isArray(sala?.participantesIds)
+            ? new Set(sala.participantesIds.map(Number))
+            : null;
         return contactosInternos
             .filter((c) => Number(c.id) !== Number(miUsuarioId))
+            .filter((c) => !permitidos || permitidos.has(Number(c.id)))
             .filter((c) => !mentionMatch.query || c.nombre.toLowerCase().includes(mentionMatch.query) || c.user.toLowerCase().includes(mentionMatch.query))
             .slice(0, 6);
-    }, [mentionMatch, contactosInternos, miUsuarioId]);
+    }, [mentionMatch, contactosInternos, miUsuarioId, sala?.tipo, sala?.participantesIds]);
 
     const insertarMencion = (contacto) => {
         if (!mentionMatch) return;
@@ -510,7 +514,7 @@ export default function ChatConversacion({
                         color="teal.2"
                         variant="filled"
                     >
-                        {sala.tipo === 'GENERAL' ? <IconUsersGroup size={18} color="#075e54" /> : String(sala.nombre || '?').slice(0, 2).toUpperCase()}
+                        {sala.tipo === 'GENERAL' || sala.tipo === 'GRUPO' ? <IconUsersGroup size={18} color="#075e54" /> : String(sala.nombre || '?').slice(0, 2).toUpperCase()}
                     </Avatar>
 
                     <Box style={{ minWidth: 0, flex: 1 }}>
@@ -917,7 +921,7 @@ export default function ChatConversacion({
                         maxRows={4}
                         radius="xl"
                         size="sm"
-                        placeholder={sala.tipo === 'GENERAL' ? 'Escribe un mensaje... (@ para mencionar)' : 'Escribe un mensaje...'}
+                        placeholder={['GENERAL', 'GRUPO'].includes(sala.tipo) ? 'Escribe un mensaje... (@ para mencionar)' : 'Escribe un mensaje...'}
                         value={texto}
                         onPaste={manejarPaste}
                         onChange={(e) => {

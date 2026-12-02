@@ -265,6 +265,9 @@ export default function ChatFlotante() {
                         inyectarMensajeEnCache(payload.salaId, payload.mensaje, payload.salaResumen, true);
                     }
                 });
+                canalUsuario.bind('chat:sala-nueva', () => {
+                    queryClient.invalidateQueries({ queryKey: ['chat-salas'] });
+                });
                 canalUsuario.bind('chat:eliminado', (payload) => {
                     const sid = Number(payload?.salaId);
                     const mid = Number(payload?.mensajeId);
@@ -462,6 +465,28 @@ export default function ChatFlotante() {
         }
     };
 
+    const crearGrupo = async ({ nombre, participantes }) => {
+        setCreandoSala(true);
+        try {
+            const res = await fetch('/api/chat/salas', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tipo: 'GRUPO', nombre, participantes }),
+            });
+            const json = await res.json();
+            if (!res.ok) throw new Error(json.error || 'No se pudo crear el grupo');
+            await queryClient.invalidateQueries({ queryKey: ['chat-salas'] });
+            setSalaActivaId(json.sala.id);
+            setVistaMovilLista(false);
+            return true;
+        } catch (err) {
+            notifications.show({ title: 'Error', message: err.message, color: 'red' });
+            return false;
+        } finally {
+            setCreandoSala(false);
+        }
+    };
+
     const toggleSilencio = async (salaId, silenciado) => {
         queryClient.setQueryData(['chat-salas'], (old) => {
             if (!old?.salas) return old;
@@ -515,6 +540,7 @@ export default function ChatFlotante() {
                             miUsuarioId={user.id}
                             onAbrirDirecto={abrirDirecto}
                             onAbrirClienteB2B={abrirClienteB2B}
+                            onCrearGrupo={crearGrupo}
                             creandoSala={creandoSala}
                             onCerrar={cerrarChat}
                             ocultarEnMovil={!vistaMovilLista}

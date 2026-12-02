@@ -349,6 +349,10 @@
         border-right: none;
     }
 
+    .sidebarOcultaMovil {
+        display: none !important;
+    }
+
     .burbuja {
         max-width: 88%;
     }

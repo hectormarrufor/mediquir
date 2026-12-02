@@ -7,9 +7,12 @@ import {
     Badge,
     Box,
     Button,
+    Checkbox,
     Collapse,
     Group,
     Loader,
+    Modal,
+    Stack,
     Text,
     TextInput,
     Tooltip,
@@ -19,6 +22,7 @@ import {
     IconMessagePlus,
     IconSearch,
     IconUsersGroup,
+    IconUsersPlus,
     IconX,
 } from '@tabler/icons-react';
 import classes from './chat.module.css';
@@ -49,6 +53,7 @@ export default function ChatSidebar({
     miUsuarioId,
     onAbrirDirecto,
     onAbrirClienteB2B,
+    onCrearGrupo,
     creandoSala = false,
     onCerrar,
     ocultarEnMovil = false,
@@ -56,6 +61,9 @@ export default function ChatSidebar({
     const [busqueda, setBusqueda] = useState('');
     const [verNuevoDirecto, setVerNuevoDirecto] = useState(false);
     const [verNuevoCliente, setVerNuevoCliente] = useState(false);
+    const [modalGrupo, setModalGrupo] = useState(false);
+    const [nombreGrupo, setNombreGrupo] = useState('');
+    const [miembrosGrupo, setMiembrosGrupo] = useState([]);
 
     const q = busqueda.trim().toLowerCase();
 
@@ -69,6 +77,7 @@ export default function ChatSidebar({
     }, [salas, q]);
 
     const salaGeneral = salasFiltradas.find((s) => s.tipo === 'GENERAL');
+    const salasGrupos = salasFiltradas.filter((s) => s.tipo === 'GRUPO');
     const salasClientes = salasFiltradas.filter((s) => s.tipo === 'CLIENTE_B2B');
     const salasDirectas = salasFiltradas.filter((s) => s.tipo === 'DIRECTO');
 
@@ -82,7 +91,21 @@ export default function ChatSidebar({
         [clientesB2B]
     );
 
-    if (ocultarEnMovil) return null;
+    const alternarMiembroGrupo = (uid) => {
+        const idNum = Number(uid);
+        setMiembrosGrupo((prev) => (prev.includes(idNum) ? prev.filter((x) => x !== idNum) : [...prev, idNum]));
+    };
+
+    const enviarNuevoGrupo = async () => {
+        const limpio = nombreGrupo.replace(/\s+/g, ' ').trim();
+        if (limpio.length < 2 || miembrosGrupo.length < 1 || !onCrearGrupo) return;
+        const ok = await onCrearGrupo({ nombre: limpio, participantes: miembrosGrupo });
+        if (ok) {
+            setModalGrupo(false);
+            setNombreGrupo('');
+            setMiembrosGrupo([]);
+        }
+    };
 
     const renderSala = (sala) => {
         const activa = Number(sala.id) === Number(salaActivaId);
@@ -99,9 +122,9 @@ export default function ChatSidebar({
                         src={sala.imagen || undefined}
                         radius="xl"
                         size={38}
-                        color={sala.tipo === 'GENERAL' ? 'teal' : sala.tipo === 'CLIENTE_B2B' ? 'indigo' : 'cyan'}
+                        color={sala.tipo === 'GENERAL' ? 'teal' : sala.tipo === 'GRUPO' ? 'grape' : sala.tipo === 'CLIENTE_B2B' ? 'indigo' : 'cyan'}
                     >
-                        {sala.tipo === 'GENERAL' ? <IconUsersGroup size={20} /> : String(sala.nombre || '?').slice(0, 2).toUpperCase()}
+                        {(sala.tipo === 'GENERAL' || sala.tipo === 'GRUPO') ? <IconUsersGroup size={20} /> : String(sala.nombre || '?').slice(0, 2).toUpperCase()}
                     </Avatar>
                     {estaOnline && (
                         <Box pos="absolute" bottom={0} right={0} className={classes.puntoOnline} />
@@ -136,7 +159,7 @@ export default function ChatSidebar({
     };
 
     return (
-        <Box className={classes.sidebar}>
+        <Box className={`${classes.sidebar} ${ocultarEnMovil ? classes.sidebarOcultaMovil : ''}`}>
             <Box className={classes.sidebarHeader}>
                 <Group gap={8} wrap="nowrap">
                     <IconUsersGroup size={18} />
@@ -188,6 +211,29 @@ export default function ChatSidebar({
                         )}
                         {renderSala(salaGeneral)}
                     </>
+                )}
+
+                {/* Grupos Privados */}
+                <Box className={classes.seccionTitulo}>
+                    <span>Grupos Privados ({salasGrupos.length})</span>
+                    {onCrearGrupo && (
+                        <Tooltip label="Crear chat grupal privado" withArrow>
+                            <ActionIcon
+                                size="xs"
+                                variant="subtle"
+                                color="grape"
+                                onClick={() => setModalGrupo(true)}
+                            >
+                                <IconUsersPlus size={14} />
+                            </ActionIcon>
+                        </Tooltip>
+                    )}
+                </Box>
+                {salasGrupos.map(renderSala)}
+                {salasGrupos.length === 0 && (
+                    <Text size="xs" c="dimmed" px={12} py={8}>
+                        Pulsa + para crear un grupo con integrantes específicos
+                    </Text>
                 )}
 
                 {/* Clientes B2B (solo admins / administración) */}
@@ -292,6 +338,57 @@ export default function ChatSidebar({
                     </Text>
                 )}
             </Box>
+
+            <Modal
+                opened={modalGrupo}
+                onClose={() => setModalGrupo(false)}
+                title={<Text fw={800}>Nuevo chat grupal privado</Text>}
+                centered
+                zIndex={480}
+            >
+                <Stack gap="sm">
+                    <TextInput
+                        label="Nombre del grupo"
+                        placeholder="Ej: Ventas y Administración"
+                        maxLength={80}
+                        withAsterisk
+                        value={nombreGrupo}
+                        onChange={(e) => setNombreGrupo(e.currentTarget.value)}
+                    />
+                    <Box>
+                        <Text size="xs" fw={700} c="dimmed" mb={6}>
+                            Selecciona los integrantes (tú quedas incluido):
+                        </Text>
+                        <Stack gap={6} mah={240} style={{ overflowY: 'auto' }}>
+                            {otrosCompaneros.map((comp) => (
+                                <Checkbox
+                                    key={comp.id}
+                                    color="teal"
+                                    checked={miembrosGrupo.includes(Number(comp.id))}
+                                    onChange={() => alternarMiembroGrupo(comp.id)}
+                                    label={
+                                        <Group gap={8} wrap="nowrap">
+                                            <Avatar src={comp.imagen || undefined} size={22} radius="xl" />
+                                            <Box>
+                                                <Text size="sm" fw={600} lh={1.2}>{comp.nombre}</Text>
+                                                <Text size="11px" c="dimmed">{comp.puesto}</Text>
+                                            </Box>
+                                        </Group>
+                                    }
+                                />
+                            ))}
+                        </Stack>
+                    </Box>
+                    <Button
+                        color="teal"
+                        loading={creandoSala}
+                        disabled={nombreGrupo.trim().length < 2 || miembrosGrupo.length < 1}
+                        onClick={enviarNuevoGrupo}
+                    >
+                        Crear grupo ({miembrosGrupo.length + 1} integrantes)
+                    </Button>
+                </Stack>
+            </Modal>
         </Box>
     );
 }

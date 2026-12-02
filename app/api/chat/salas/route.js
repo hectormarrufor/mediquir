@@ -15,8 +15,10 @@ import {
     asegurarSalaGeneral,
     asegurarSalaCliente,
     nombreLimpio,
+    primerNombreDe,
     normalizarImagenUrl,
 } from '@/app/api/_lib/chat';
+import { emitirACanales } from '@/app/api/_lib/realtime';
 
 export async function GET() {
     try {
@@ -88,6 +90,7 @@ export async function GET() {
         const condiciones = [
             { id: salaGeneral.id },
             { tipo: 'DIRECTO', participantes: { [Op.contains]: [uid] } },
+            { tipo: 'GRUPO', participantes: { [Op.contains]: [uid] } },
         ];
         if (puedeClientes) {
             condiciones.push({ tipo: 'CLIENTE_B2B' });
@@ -150,9 +153,20 @@ export async function GET() {
             let subtitulo = null;
             let imagen = null;
             let otroUsuarioId = null;
+            let participantesIds = null;
 
             if (s.tipo === 'GENERAL') {
                 subtitulo = 'Chat grupal interno';
+            } else if (s.tipo === 'GRUPO') {
+                participantesIds = (s.participantes || []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+                const nombresMiembros = participantesIds.map((pid) => {
+                    const u = usuariosMap.get(pid);
+                    const n = u ? (nombreLimpio(u.empleado?.nombre, u.empleado?.apellido) || u.user) : null;
+                    return n ? primerNombreDe(n) : null;
+                }).filter(Boolean);
+                subtitulo = nombresMiembros.length
+                    ? `Grupo (${participantesIds.length}): ${nombresMiembros.join(', ')}`
+                    : `Grupo (${participantesIds.length})`;
             } else if (s.tipo === 'DIRECTO') {
                 const otroId = (s.participantes || []).map(Number).find((p) => p !== uid) ?? uid;
                 const otro = usuariosMap.get(otroId);
@@ -177,6 +191,7 @@ export async function GET() {
                 imagen,
                 clienteId: s.clienteId || null,
                 otroUsuarioId,
+                participantesIds,
                 ultimoMensajeAt: s.ultimoMensajeAt,
                 ultimoMensajeTexto: s.ultimoMensajeTexto,
                 ultimoMensajeAutor: s.ultimoMensajeAutor,
@@ -250,7 +265,43 @@ export async function POST(req) {
 
         const uid = Number(sesion.id);
         const body = await req.json();
-        const { tipo, destinatarioId, clienteId } = body || {};
+        const { tipo, destinatarioId, clienteId, nombre, participantes } = body || {};
+
+        if (tipo === 'GRUPO') {
+            const nombreGrupo = String(nombre || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+            if (nombreGrupo.length < 2) {
+                return NextResponse.json({ error: 'Indica un nombre para el grupo (mínimo 2 caracteres)' }, { status: 400 });
+            }
+            const seleccionados = [...new Set((Array.isArray(participantes) ? participantes : []).map(Number))]
+                .filter((n) => Number.isInteger(n) && n > 0 && n !== uid);
+            if (seleccionados.length < 1) {
+                return NextResponse.json({ error: 'Selecciona al menos un compañero para el grupo' }, { status: 400 });
+            }
+            const validos = await User.findAll({
+                where: { id: { [Op.in]: seleccionados }, clienteId: null },
+                attributes: ['id'],
+            });
+            const idsFinales = [uid, ...validos.map((u) => Number(u.id))];
+            if (idsFinales.length < 2) {
+                return NextResponse.json({ error: 'No se encontraron compañeros válidos' }, { status: 400 });
+            }
+
+            const clave = `grupo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            const sala = await ChatSala.create({
+                tipo: 'GRUPO',
+                clave,
+                nombre: nombreGrupo,
+                participantes: idsFinales,
+            });
+
+            await emitirACanales(
+                idsFinales.map((idM) => `private-chat-user-${idM}`),
+                'chat:sala-nueva',
+                { salaId: sala.id }
+            );
+
+            return NextResponse.json({ sala }, { status: 201 });
+        }
 
         if (tipo === 'DIRECTO') {
             const targetId = Number(destinatarioId);
