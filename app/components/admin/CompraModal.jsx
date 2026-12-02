@@ -547,6 +547,14 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
         formCompra.setFieldValue('moneda', nueva);
     };
 
+    // Cuando alguien dejó la moneda en USD por olvido pero escribió los montos en Bs, cambia la moneda SIN dividir los números ya escritos
+    const cambiarMonedaSinConvertir = (nueva) => {
+        if (!nueva || nueva === formCompra.values.moneda) return;
+        if (nueva === 'BS' && !(tasa > 0)) return notifications.show({ title: 'Sin tasa BCV', message: 'No hay una tasa BCV vigente para registrar en bolívares.', color: 'red' });
+        formCompra.setFieldValue('moneda', nueva);
+        notifications.show({ color: 'teal', title: 'Moneda cambiada a Bs', message: 'Se conservaron los precios escritos tal como vienen en la factura.' });
+    };
+
     // Se guarda lo que escribe la persona tal cual ("12." o "12.5"): convertirlo a número al teclear se comía el punto decimal
     const actualizarPrecioCompra = (id, nuevoPrecio) => {
         setCarritoCompra(carritoCompra.map(i => i.id === id ? recalcular({ ...i, precioCompra: nuevoPrecio }) : i));
@@ -631,6 +639,20 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
     }
 
     const totalFinal = exacto(subtotal + montoIva);
+    const saltoSospechosoItem = !esBs && !esGasto && carritoCompra.some((i) => Number(i.costoAnterior) > 0 && Number(i.precioCompraUnitario) >= Number(i.costoAnterior) * 20);
+    const posibleConfundioBsConUsd = !esBs && (totalFinal >= 10000 || saltoSospechosoItem);
+    const alertaMonedaSospechosa = posibleConfundioBsConUsd && (
+        <Alert color="red" variant="filled" py={6} px="sm" icon={<IconAlertTriangle size={18} />} title="¿Estos montos están en bolívares? La moneda dice USD ($)">
+            <Group justify="space-between" wrap="wrap" gap="xs">
+                <Text size="xs">
+                    El total es <b>${formatoExacto(totalFinal)}</b>{saltoSospechosoItem ? ' y algún producto subió más de 20× frente a su costo anterior en dólares' : ''}. Si copiaste los precios en bolívares de la factura, cámbiala a Bs sin alterar lo que escribiste.
+                </Text>
+                <Button size="xs" color="white" variant="white" c="red.9" onClick={() => cambiarMonedaSinConvertir('BS')}>
+                    Cambiar moneda a Bs (conservar los precios escritos)
+                </Button>
+            </Group>
+        </Alert>
+    );
 
     // Comprobante de retención: si todavía no se dijo con qué número empieza la numeración, se pregunta antes de registrar
     const serieRet = numeracion?.series?.find((s) => s.clave === 'RET-COMPRA');
@@ -1197,6 +1219,7 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
                                 {datosDocumento}
                                 <Divider my="xs" />
                                 {esGasto ? <Box mb="sm">{camposGasto}</Box> : listaMovil}
+                                {alertaMonedaSospechosa && <Box mb="xs">{alertaMonedaSospechosa}</Box>}
                                 {pieMovil}
                             </Paper>
                         </Stack>
@@ -1210,6 +1233,7 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
                             {panelCatalogo}
                             {panelSeleccion}
                         </Box>
+                        {alertaMonedaSospechosa}
                         {pieEscritorio}
                     </Box>
                 )}

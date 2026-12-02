@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
-import db from '@/models/index'; 
+import db from '@/models/index';
 import { requerirStaff } from '../../inventario/_lib';
+import { requerirAdmin } from '../../_lib/acceso';
+import { buscarCompraDuplicada } from '../../_lib/compraDuplicada';
+import { ErrorPago, fechaDePago, metodoValido } from '../../_lib/pagosCompra';
+import { aBolivaresExacto, retencionCompra } from '@/app/constants/facturacion';
+import { exacto } from '@/app/helpers/sinRedondeo';
 import { rolDe } from '@/app/constants/roles';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
 const { sequelize, FacturaCompra, EntradaInventario, Producto, MovimientoFinanciero, CuentaPorPagar, Proveedor, RetencionIva, User, Empleado, NotaFiscal, Correlativo } = db;
@@ -17,7 +22,7 @@ export async function GET(request, { params }) {
             where: UUID_REGEX.test(id) ? { id } : { numeroDocumento: id },
             include: [
                 { model: Proveedor, as: 'proveedor', attributes: ['id', 'nombre', 'identificacion', 'telefono', 'retencionIvaPorDefecto'] },
-                { model: EntradaInventario, as: 'entradas', include: [{ model: Producto, as: 'producto', attributes: ['id', 'nombre', 'codigo'] }] },
+                { model: EntradaInventario, as: 'entradas', include: [{ model: Producto, as: 'producto', attributes: ['id', 'nombre', 'codigo', 'costoUsd', 'stockAlmacen'] }] },
                 { model: RetencionIva, as: 'retenciones', attributes: ['id', 'tipo', 'estado', 'comprobante', 'fecha', 'ivaRetenido', 'porcentajeRetencion'] },
                 { model: User, as: 'registrador', attributes: ['id', 'user'], include: [{ model: Empleado, as: 'empleado', attributes: ['nombre', 'apellido'] }] },
             ],
@@ -42,6 +47,269 @@ export async function GET(request, { params }) {
     } catch (error) {
         console.error('Detalle de compra:', error);
         return NextResponse.json({ error: 'No se pudo cargar la compra' }, { status: 500 });
+    }
+}
+
+// Corrección administrativa de una compra ya registrada (moneda, tasa, documento o un pago en caja)
+export async function PATCH(request, { params }) {
+    const acceso = await requerirAdmin();
+    if (acceso.error) return acceso.error;
+
+    const t = await sequelize.transaction();
+    try {
+        const { id } = await params;
+        const body = await request.json().catch(() => ({}));
+        const whereClause = UUID_REGEX.test(id) ? { id } : { numeroDocumento: id };
+
+        const factura = await FacturaCompra.findOne({
+            where: whereClause,
+            include: [
+                { model: EntradaInventario, as: 'entradas' },
+                { model: RetencionIva, as: 'retenciones' },
+                { model: CuentaPorPagar, as: 'cuentaPorPagar' },
+                { model: MovimientoFinanciero, as: 'movimientos', where: { tipo: 'GASTO' }, required: false },
+            ],
+            transaction: t,
+        });
+
+        if (!factura) {
+            await t.rollback();
+            return NextResponse.json({ error: 'Compra no encontrada' }, { status: 404 });
+        }
+
+        const esFactura = factura.tipoDocumento === 'FACTURA';
+        const numeroViejo = factura.numeroDocumento;
+        const controlViejo = factura.numeroControl;
+        const monedaVieja = factura.moneda;
+        const tasaVieja = Number(factura.tasaCambio) || 1;
+
+        const numeroNuevo = body.numeroDocumento !== undefined
+            ? String(body.numeroDocumento || '').trim().slice(0, 60)
+            : numeroViejo;
+        if (!numeroNuevo) {
+            await t.rollback();
+            return NextResponse.json({ error: 'El número de documento no puede quedar vacío' }, { status: 400 });
+        }
+
+        const controlNuevo = body.numeroControl !== undefined
+            ? (esFactura ? (String(body.numeroControl || '').trim().slice(0, 30) || null) : null)
+            : controlViejo;
+
+        if (numeroNuevo !== numeroViejo || controlNuevo !== controlViejo) {
+            const dup = await buscarCompraDuplicada({
+                proveedorId: factura.proveedorId,
+                tipo: factura.tipoDocumento,
+                numero: numeroNuevo,
+                control: esFactura ? controlNuevo : null,
+                transaction: t,
+            });
+            if (dup.exacta && dup.exacta.id !== factura.id) {
+                await t.rollback();
+                return NextResponse.json({
+                    error: `Ya existe otro documento con ese ${dup.exacta.por === 'control' ? 'número de control' : 'número'} (${dup.exacta.numeroDocumento}) para este proveedor.`,
+                }, { status: 409 });
+            }
+        }
+
+        const monedaNueva = body.moneda !== undefined ? body.moneda : monedaVieja;
+        if (!['USD', 'BS'].includes(monedaNueva)) {
+            await t.rollback();
+            return NextResponse.json({ error: 'Moneda inválida' }, { status: 400 });
+        }
+
+        const tasaNueva = body.tasaCambio !== undefined ? Number(body.tasaCambio) : tasaVieja;
+        if (!(tasaNueva > 0)) {
+            await t.rollback();
+            return NextResponse.json({ error: 'La tasa de cambio debe ser mayor a 0' }, { status: 400 });
+        }
+
+        const cambiaMonedaOTasa = monedaNueva !== monedaVieja || Math.abs(tasaNueva - tasaVieja) > 1e-6;
+        const productosRecalculados = [];
+
+        if (cambiaMonedaOTasa) {
+            const retEmitida = (factura.retenciones || []).find((r) => r.tipo === 'COMPRA' && Boolean(r.comprobante));
+            if (retEmitida) {
+                await t.rollback();
+                return NextResponse.json({
+                    error: `Esta compra ya tiene comprobante de retención emitido (${retEmitida.comprobante}): no se puede cambiar moneda o tasa automáticamente.`,
+                }, { status: 409 });
+            }
+
+            const cxp = factura.cuentaPorPagar;
+            if (cxp && Number(cxp.saldoPendiente) < Number(cxp.montoTotal) - 0.01) {
+                await t.rollback();
+                return NextResponse.json({
+                    error: 'Esta compra a crédito ya tiene abonos o pagos aplicados: edita los montos manualmente para evitar descuadres.',
+                }, { status: 409 });
+            }
+
+            const factorViejo = monedaVieja === 'BS' ? 1 / tasaVieja : 1;
+            const factorNuevo = monedaNueva === 'BS' ? 1 / tasaNueva : 1;
+            const ratio = factorNuevo / factorViejo;
+
+            if (Math.abs(ratio - 1) > 1e-9 && factura.entradas?.length) {
+                const prodIds = [...new Set(factura.entradas.map((e) => e.productoId).filter(Boolean))];
+                const prods = prodIds.length
+                    ? await Producto.findAll({ where: { id: prodIds }, transaction: t, lock: t.LOCK.UPDATE })
+                    : [];
+                const prodMap = new Map(prods.map((p) => [p.id, p]));
+
+                for (const entrada of factura.entradas) {
+                    const costoUnitViejo = Number(entrada.costoUnitario) || 0;
+                    const costoUnitNuevo = exacto(costoUnitViejo * ratio);
+                    await entrada.update({ costoUnitario: costoUnitNuevo }, { transaction: t });
+
+                    const prod = prodMap.get(entrada.productoId);
+                    if (prod) {
+                        const stock = Number(prod.stockAlmacen) || 0;
+                        const costoAct = Number(prod.costoUsd) || 0;
+                        const cant = Number(entrada.cantidad) || 0;
+                        const recalculado = stock > 0
+                            ? costoAct + (cant / stock) * (costoUnitNuevo - costoUnitViejo)
+                            : costoUnitNuevo;
+                        const costoNuevoFinal = recalculado > 0
+                            ? Number(recalculado.toFixed(5))
+                            : Number(costoUnitNuevo.toFixed(5));
+                        await prod.update({ costoUsd: costoNuevoFinal }, { transaction: t });
+                        productosRecalculados.push({
+                            productoId: prod.id,
+                            nombre: prod.nombre,
+                            costoAnterior: costoAct,
+                            costoNuevo: costoNuevoFinal,
+                        });
+                    }
+                }
+            }
+
+            // Si es de contado y no enviaron edición explícita del pago, ajustamos su movimiento único de caja
+            if (factura.condicionPago === 'Contado' && !body.pagoEditado && factura.movimientos?.length === 1) {
+                const mov = factura.movimientos[0];
+                const neto = exacto(Number(factura.totalFinal) - (Number(factura.montoRetencion) || 0));
+                const montoUsdNuevo = monedaNueva === 'USD' ? Number(neto.toFixed(2)) : Number((neto / tasaNueva).toFixed(2));
+                const montoVesNuevo = monedaNueva === 'BS' ? Number(neto.toFixed(2)) : Number((neto * tasaNueva).toFixed(2));
+                await mov.update({
+                    montoUsd: montoUsdNuevo,
+                    montoVes: montoVesNuevo,
+                    tasaBcvAplicada: tasaNueva,
+                }, { transaction: t });
+            }
+
+            if (cxp) {
+                await cxp.update({ moneda: monedaNueva, tasaCambio: tasaNueva }, { transaction: t });
+            }
+
+            const retPendiente = (factura.retenciones || []).find((r) => r.tipo === 'COMPRA' && r.estado === 'PENDIENTE' && !r.comprobante);
+            if (retPendiente) {
+                const base = exacto(Math.max(0, Number(factura.subtotal) - (Number(factura.montoExento) || 0)));
+                const aBs = (v) => aBolivaresExacto(Number(v) || 0, monedaNueva === 'BS' ? 1 : tasaNueva);
+                const calc = retencionCompra({
+                    moneda: monedaNueva,
+                    tasaCambio: tasaNueva,
+                    montoIva: Number(factura.montoIva) || 0,
+                    porcentaje: Number(retPendiente.porcentajeRetencion) || 75,
+                });
+                await retPendiente.update({
+                    baseImponible: aBs(base),
+                    montoIva: calc.ivaBs,
+                    ivaRetenido: calc.retenidoBs,
+                    tasaCambio: tasaNueva,
+                }, { transaction: t });
+            }
+        }
+
+        // Si cambió el número de documento, actualizamos justificaciones y referencia si coincidía
+        if (numeroNuevo !== numeroViejo) {
+            for (const entrada of (factura.entradas || [])) {
+                await entrada.update({ justificacion: `Compra ${factura.tipoDocumento} Nro: ${numeroNuevo}` }, { transaction: t });
+            }
+            for (const mov of (factura.movimientos || [])) {
+                const cambiosMov = {};
+                if (mov.referencia === numeroViejo) cambiosMov.referencia = numeroNuevo;
+                if (typeof mov.descripcion === 'string' && mov.descripcion.includes(numeroViejo)) {
+                    cambiosMov.descripcion = mov.descripcion.replace(numeroViejo, numeroNuevo);
+                }
+                if (Object.keys(cambiosMov).length) await mov.update(cambiosMov, { transaction: t });
+            }
+        }
+
+        // Corrección manual de un pago/transferencia específica de esta compra
+        if (body.pagoEditado && Number(body.pagoEditado.id) > 0) {
+            const p = body.pagoEditado;
+            const mov = await MovimientoFinanciero.findOne({
+                where: { id: Number(p.id), facturaCompraId: factura.id, tipo: 'GASTO' },
+                transaction: t,
+                lock: t.LOCK.UPDATE,
+            });
+            if (!mov) {
+                await t.rollback();
+                return NextResponse.json({ error: 'El movimiento de pago no pertenece a esta compra' }, { status: 404 });
+            }
+            const metodo = metodoValido(p.metodoPago);
+            if (!metodo) {
+                await t.rollback();
+                return NextResponse.json({ error: 'Método de pago inválido' }, { status: 400 });
+            }
+            let fechaPago;
+            try {
+                fechaPago = fechaDePago(p.fecha);
+            } catch (err) {
+                await t.rollback();
+                return NextResponse.json({ error: err instanceof ErrorPago ? err.message : 'Fecha inválida' }, { status: 400 });
+            }
+            const montoUsd = Number(p.montoUsd);
+            const montoVes = Number(p.montoVes);
+            const tasaPago = Number(p.tasaBcvAplicada);
+            if (!(montoUsd > 0) || !(montoVes > 0) || !(tasaPago > 0)) {
+                await t.rollback();
+                return NextResponse.json({ error: 'Montos y tasa del pago deben ser mayores a 0' }, { status: 400 });
+            }
+            await mov.update({
+                metodoPago: metodo,
+                referencia: p.referencia !== undefined ? (String(p.referencia || '').trim().slice(0, 100) || null) : mov.referencia,
+                fecha: fechaPago,
+                montoUsd: Number(montoUsd.toFixed(2)),
+                montoVes: Number(montoVes.toFixed(2)),
+                tasaBcvAplicada: tasaPago,
+            }, { transaction: t });
+        }
+
+        const updatesFactura = {
+            numeroDocumento: numeroNuevo,
+            numeroControl: controlNuevo,
+            moneda: monedaNueva,
+            tasaCambio: tasaNueva,
+        };
+        if (body.fechaFactura && /^\d{4}-\d{2}-\d{2}$/.test(String(body.fechaFactura).slice(0, 10))) {
+            updatesFactura.fechaFactura = String(body.fechaFactura).slice(0, 10);
+        }
+        if (body.fechaRecepcion && /^\d{4}-\d{2}-\d{2}$/.test(String(body.fechaRecepcion).slice(0, 10))) {
+            updatesFactura.fechaRecepcion = String(body.fechaRecepcion).slice(0, 10);
+        }
+        if (factura.esGasto && body.descripcionGasto !== undefined) {
+            const desc = String(body.descripcionGasto || '').trim().slice(0, 200);
+            if (desc.length < 3) {
+                await t.rollback();
+                return NextResponse.json({ error: 'Describe en qué fue el gasto' }, { status: 400 });
+            }
+            updatesFactura.descripcionGasto = desc;
+        }
+
+        await factura.update(updatesFactura, { transaction: t });
+        await t.commit();
+
+        await emitirRealtime('compras:cambio', { motivo: 'compra_editada', compraId: factura.id });
+        await emitirRealtime('inventario:cambio', { motivo: 'compra_editada' });
+        await emitirRealtime('pagos:cambio', { motivo: 'compra_editada' });
+
+        return NextResponse.json({
+            success: true,
+            factura,
+            productosRecalculados,
+        });
+    } catch (error) {
+        if (!t.finished) await t.rollback();
+        console.error('Error editando compra:', error);
+        return NextResponse.json({ error: 'No se pudo corregir la compra', detalle: error.message }, { status: 500 });
     }
 }
 

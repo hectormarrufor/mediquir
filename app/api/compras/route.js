@@ -61,6 +61,7 @@ export async function GET(request) {
                 // Estado del pago y de la retención de cada compra (para filtrar «por pagar» / «falta retener» y pagar desde la lista)
                 { model: CuentaPorPagar, as: 'cuentaPorPagar', attributes: ['id', 'moneda', 'montoTotal', 'saldoPendiente', 'fechaVencimiento', 'estado', 'tasaCambio'], required: false },
                 { model: RetencionIva, as: 'retenciones', attributes: ['id', 'estado', 'comprobante', 'fecha', 'ivaRetenido', 'porcentajeRetencion'], where: { tipo: 'COMPRA' }, required: false },
+                { model: MovimientoFinanciero, as: 'movimientos', attributes: ['id', 'fecha', 'metodoPago', 'referencia', 'montoUsd', 'montoVes', 'tasaBcvAplicada'], where: { tipo: 'GASTO' }, required: false },
                 { 
                     model: User, 
                     as: 'registrador', 

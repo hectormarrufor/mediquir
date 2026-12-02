@@ -71,6 +71,8 @@ export default function ComprasDashboardPage() {
     const [fechaInicio, setFechaInicio] = useState(`${fechaCaracas().slice(0, 8)}01`);
     const [fechaFin, setFechaFin] = useState(fechaCaracas());
     const [search, setSearch] = useState('');
+    const [monedaFiltro, setMonedaFiltro] = useState('todas'); // todas | USD | BS
+    const [tipoFiltro, setTipoFiltro] = useState('todos'); // todos | FACTURA | NOTA_ENTREGA | GASTO
     const [notaDe, setNotaDe] = useState(null); // factura de compra a la que se le registra una nota del proveedor
     const [gastoAbierto, setGastoAbierto] = useState(false); // registrar un gasto (no afecta el inventario)
     const [compraAbierta, setCompraAbierta] = useState(false); // registrar una compra de mercancía
@@ -116,13 +118,33 @@ export default function ComprasDashboardPage() {
     const q = search.trim().toLowerCase();
     const coincide = (...campos) => !q || campos.some((x) => String(x || '').toLowerCase().includes(q));
     const base = vista === 'por_pagar' ? porPagar : vista === 'retenciones' ? faltaRetener : delPeriodo;
-    const lista = base.filter((c) => coincide(c.numeroDocumento, c.proveedor?.nombre, c.proveedor?.identificacion, c.descripcionGasto));
+    const lista = base.filter((c) => {
+        if (!coincide(c.numeroDocumento, c.numeroControl, c.proveedor?.nombre, c.proveedor?.identificacion, c.descripcionGasto)) return false;
+        if (vista === 'periodo') {
+            if (monedaFiltro !== 'todas' && c.moneda !== monedaFiltro) return false;
+            if (tipoFiltro === 'GASTO' && !c.esGasto) return false;
+            if (tipoFiltro === 'FACTURA' && (c.esGasto || c.tipoDocumento !== 'FACTURA')) return false;
+            if (tipoFiltro === 'NOTA_ENTREGA' && (c.esGasto || c.tipoDocumento !== 'NOTA_ENTREGA')) return false;
+        }
+        return true;
+    });
     const comprobantesFiltrados = comprobantes.filter((c) => coincide(c.comprobante, c.proveedor, c.rif, c.facturas.join(' ')));
+
+    const totalListaUsd = lista.reduce((acc, c) => {
+        const tot = Number(c.totalFinal) || 0;
+        const t = Number(c.tasaCambio) > 0 ? Number(c.tasaCambio) : 1;
+        return acc + (c.moneda === 'BS' ? tot / t : tot);
+    }, 0);
+    const totalListaBs = lista.reduce((acc, c) => {
+        const tot = Number(c.totalFinal) || 0;
+        const t = Number(c.tasaCambio) > 0 ? Number(c.tasaCambio) : 1;
+        return acc + (c.moneda === 'BS' ? tot : tot * t);
+    }, 0);
 
     const conCasillas = !esVendedor && (vista === 'por_pagar' || (vista === 'retenciones' && subRet === 'pendientes'));
     const proveedorSel = seleccion[0]?.proveedorId ?? null;
     const alternar = (c) => setSeleccion((prev) => (prev.some((x) => x.id === c.id) ? prev.filter((x) => x.id !== c.id) : [...prev, c]));
-    const abrir = (v) => { setVista(v); setSeleccion([]); setSearch(''); };
+    const abrir = (v) => { setVista(v); setSeleccion([]); setSearch(''); setMonedaFiltro('todas'); setTipoFiltro('todos'); };
     const selConSaldo = seleccion.some((c) => saldoDe(c) > 0.005);
     const selPorRetener = seleccion.some((c) => ['pendiente', 'sin_retener'].includes(estadoRetencion(c)));
 
@@ -150,8 +172,20 @@ export default function ComprasDashboardPage() {
         const vencida = saldo > 0 && compra.cuentaPorPagar?.fechaVencimiento && String(compra.cuentaPorPagar.fechaVencimiento).slice(0, 10) < fechaCaracas();
         const comprobante = (compra.retenciones || []).find((r) => r.comprobante)?.comprobante;
         const bloqueada = proveedorSel != null && compra.proveedorId !== proveedorSel;
+        const movPago = compra.movimientos?.[0];
+        const tasaDoc = Number(compra.tasaCambio) > 0 ? Number(compra.tasaCambio) : 0;
+        const totalNum = Number(compra.totalFinal) || 0;
+        const sospechaMoneda = compra.moneda === 'USD' && totalNum >= 10000;
+        const equivalenteTexto = tasaDoc > 0
+            ? (compra.moneda === 'BS'
+                ? `≈ $${fmt(totalNum / tasaDoc)} · Tasa ${fmt(tasaDoc)}`
+                : `≈ Bs ${fmt(totalNum * tasaDoc)} · Tasa ${fmt(tasaDoc)}`)
+            : null;
+        const nombreRegistrador = compra.registrador?.empleado
+            ? `${compra.registrador.empleado.nombre} ${compra.registrador.empleado.apellido}`.replace(/\s+/g, ' ').trim()
+            : compra.registrador?.user;
         return (
-            <Table.Tr key={compra.id} bg={seleccion.some((x) => x.id === compra.id) ? 'orange.0' : undefined}>
+            <Table.Tr key={compra.id} bg={seleccion.some((x) => x.id === compra.id) ? 'orange.0' : sospechaMoneda ? 'red.0' : undefined}>
                 {conCasillas && (
                     <Table.Td w={36}>
                         <Checkbox color="orange" checked={seleccion.some((x) => x.id === compra.id)} disabled={bloqueada} onChange={() => alternar(compra)}
@@ -163,9 +197,13 @@ export default function ComprasDashboardPage() {
                     {vista === 'periodo' && <Text size="xs" c="dimmed">Reg. {formatearFechaHora(compra.createdAt)}</Text>}
                 </Table.Td>
                 <Table.Td fw={700}>
-                    {compra.tipoDocumento === 'FACTURA' ? 'Factura ' : 'Nota '}{compra.numeroDocumento}
-                    {compra.esGasto && <Badge ml={6} size="xs" color="teal" variant="light">Gasto</Badge>}
+                    <Group gap={6} wrap="wrap">
+                        <span>{compra.tipoDocumento === 'FACTURA' ? 'Factura ' : 'Nota '}{compra.numeroDocumento}</span>
+                        {compra.esGasto && <Badge size="xs" color="teal" variant="light">Gasto</Badge>}
+                    </Group>
+                    {compra.numeroControl && <Text size="xs" c="dimmed" fw={400}>Control: {compra.numeroControl}</Text>}
                     {compra.esGasto && compra.descripcionGasto && <Text size="xs" c="dimmed" fw={400} lineClamp={1}>{compra.descripcionGasto}</Text>}
+                    {nombreRegistrador && <Text size="xs" c="dimmed" fw={400}>Por: {nombreRegistrador}</Text>}
                 </Table.Td>
                 <Table.Td>
                     <Text fw={600} size="sm">{compra.proveedor?.nombre}</Text>
@@ -173,7 +211,16 @@ export default function ComprasDashboardPage() {
                 </Table.Td>
                 <Table.Td>
                     {compra.condicionPago === 'Contado'
-                        ? <Badge color="green" variant="light">Contado</Badge>
+                        ? (
+                            <>
+                                <Badge color="green" variant="light">Contado</Badge>
+                                {movPago && (
+                                    <Text size="xs" c="dimmed" mt={2} lineClamp={1}>
+                                        {movPago.metodoPago}{movPago.referencia ? ` · Ref: ${movPago.referencia}` : ''}
+                                    </Text>
+                                )}
+                            </>
+                        )
                         : saldo > 0.005
                             ? <><Badge color={vencida ? 'red' : 'orange'} variant="light">{vencida ? 'Vencida' : 'Por pagar'}</Badge><Text size="xs" fw={700} mt={2}>{sim(monedaCxp)} {fmt(saldo)}</Text>{compra.cuentaPorPagar?.fechaVencimiento && <Text size="xs" c="dimmed">vence {formatearFecha(compra.cuentaPorPagar.fechaVencimiento)}</Text>}</>
                             : <Badge color="teal" variant="light">Pagada</Badge>}
@@ -182,7 +229,16 @@ export default function ComprasDashboardPage() {
                     <Badge color={RETENCION[est].color} variant="light">{RETENCION[est].label}</Badge>
                     {comprobante && <Text size="xs" c="dimmed" mt={2}>{comprobante}</Text>}
                 </Table.Td>
-                <Table.Td><PrecioVisual valor={compra.totalFinal} simbolo={sim(compra.moneda)} size="sm" fw={700} /></Table.Td>
+                <Table.Td>
+                    <Group gap={6} wrap="nowrap">
+                        <Badge size="xs" color={compra.moneda === 'BS' ? 'teal' : 'blue'} variant="light">
+                            {compra.moneda === 'BS' ? 'Bs' : 'USD'}
+                        </Badge>
+                        <PrecioVisual valor={compra.totalFinal} simbolo={sim(compra.moneda)} size="sm" fw={700} />
+                    </Group>
+                    {equivalenteTexto && <Text size="xs" c="dimmed" mt={2}>{equivalenteTexto}</Text>}
+                    {sospechaMoneda && <Badge size="xs" color="red" variant="filled" mt={3}>Revisar moneda</Badge>}
+                </Table.Td>
                 <Table.Td>
                     <Group gap={6} justify="flex-end" wrap="nowrap">
                         {!esVendedor && vista === 'por_pagar' && saldo > 0.005 && <Button size="xs" color="teal" leftSection={<IconCash size={14} />} onClick={() => setAccion({ modo: 'pagar', facturas: [compra] })}>{esAgenteRet && ['pendiente', 'sin_retener'].includes(est) ? 'Pagar y retener' : 'Pagar'}</Button>}
@@ -209,11 +265,43 @@ export default function ComprasDashboardPage() {
             <Group justify="space-between" wrap="wrap" align="flex-end" gap="sm">
                 <Group gap="sm" align="center" style={{ flex: '1 1 260px' }}>
                     <IconCalendarEvent size={20} color="#1971C2" />
-                    <TextInput placeholder={vista === 'retenciones' && subRet === 'emitidos' ? 'Buscar por comprobante, proveedor o factura…' : 'Buscar por número o proveedor…'} style={{ flex: 1 }} size="sm"
+                    <TextInput placeholder={vista === 'retenciones' && subRet === 'emitidos' ? 'Buscar por comprobante, proveedor o factura…' : 'Buscar por número, control o proveedor…'} style={{ flex: 1 }} size="sm"
                         leftSection={<IconSearch size={16} />} value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
                 </Group>
                 {conFechas && fechas}
             </Group>
+            {vista === 'periodo' && (
+                <Group justify="space-between" wrap="wrap" gap="sm" mt="sm" pt="xs" style={{ borderTop: '1px solid rgba(25, 113, 194, 0.16)' }}>
+                    <Group gap="xs" wrap="wrap">
+                        <SegmentedControl
+                            size="xs"
+                            value={monedaFiltro}
+                            onChange={setMonedaFiltro}
+                            data={[
+                                { value: 'todas', label: 'Todas las monedas' },
+                                { value: 'USD', label: 'Solo USD ($)' },
+                                { value: 'BS', label: 'Solo Bs' },
+                            ]}
+                        />
+                        <SegmentedControl
+                            size="xs"
+                            value={tipoFiltro}
+                            onChange={setTipoFiltro}
+                            data={[
+                                { value: 'todos', label: 'Todos' },
+                                { value: 'FACTURA', label: 'Facturas' },
+                                { value: 'NOTA_ENTREGA', label: 'Notas' },
+                                { value: 'GASTO', label: 'Gastos' },
+                            ]}
+                        />
+                    </Group>
+                    <Group gap="xs" wrap="wrap">
+                        <Badge color="blue" variant="light" size="md">{lista.length} doc.</Badge>
+                        <Badge color="teal" variant="light" size="md">Equiv. $ {fmt(totalListaUsd)}</Badge>
+                        <Badge color="gray" variant="light" size="md">Equiv. Bs {fmt(totalListaBs)}</Badge>
+                    </Group>
+                </Group>
+            )}
         </Paper>
     );
     const tablaCompras = (vacio) => (
@@ -336,7 +424,12 @@ export default function ComprasDashboardPage() {
                                         <Table.Tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => router.push(`/superuser/compras/${c.id}`)}>
                                             <Table.Td><Text size="sm" fw={600}>{c.esGasto ? 'Gasto' : c.tipoDocumento === 'FACTURA' ? 'Factura' : 'Nota'} {c.numeroDocumento}</Text><Text size="xs" c="dimmed">{formatearFecha(c.fechaFactura)}</Text></Table.Td>
                                             <Table.Td><Text size="sm" lineClamp={1}>{c.proveedor?.nombre}</Text></Table.Td>
-                                            <Table.Td ta="right"><PrecioVisual valor={c.totalFinal} simbolo={sim(c.moneda)} size="sm" fw={700} /></Table.Td>
+                                            <Table.Td ta="right">
+                                                <Group gap={6} justify="flex-end" wrap="nowrap">
+                                                    <Badge size="xs" color={c.moneda === 'BS' ? 'teal' : 'blue'} variant="light">{c.moneda === 'BS' ? 'Bs' : 'USD'}</Badge>
+                                                    <PrecioVisual valor={c.totalFinal} simbolo={sim(c.moneda)} size="sm" fw={700} />
+                                                </Group>
+                                            </Table.Td>
                                         </Table.Tr>
                                     ))}
                                 </Table.Tbody>
