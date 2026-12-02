@@ -258,6 +258,8 @@
 
 .burbujaFila {
     display: flex;
+    align-items: center;
+    gap: 6px;
     margin-bottom: 6px;
 }
 
@@ -271,7 +273,7 @@
 
 .burbuja {
     position: relative;
-    max-width: 82%;
+    max-width: min(82%, calc(100% - 58px));
     padding: 7px 10px 6px;
     border-radius: 10px;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
@@ -316,22 +318,49 @@
 }
 
 .burbujaAcciones {
+    flex-shrink: 0;
     opacity: 0;
+    pointer-events: none;
     transition: opacity 0.12s ease;
-    position: absolute;
-    top: 3px;
-    right: 4px;
     display: flex;
+    align-items: center;
     gap: 2px;
-    background: rgba(255, 255, 255, 0.88);
+    background: rgba(255, 255, 255, 0.92);
     border-radius: 999px;
-    padding: 1px 3px;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+    padding: 2px 4px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
-.burbuja:hover .burbujaAcciones,
-.burbuja:focus-within .burbujaAcciones {
+.burbujaFila:hover .burbujaAcciones,
+.burbujaFila:focus-within .burbujaAcciones {
     opacity: 1;
+    pointer-events: auto;
+}
+
+.emojiGrid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 4px;
+}
+
+.emojiBtn {
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+    font-size: 19px;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    transition: background-color 0.1s ease, transform 0.1s ease;
+}
+
+.emojiBtn:hover {
+    background: #f1f5f9;
+    transform: scale(1.12);
 }
 
 .compositorWrap {
@@ -406,10 +435,11 @@
     }
 
     .burbuja {
-        max-width: 88%;
+        max-width: calc(100% - 56px);
     }
 
     .burbujaAcciones {
-        opacity: 0.92;
+        opacity: 0.82;
+        pointer-events: auto;
     }
 }

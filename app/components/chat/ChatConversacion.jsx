@@ -33,6 +33,7 @@ import {
     IconLayoutSidebarLeftExpand,
     IconMaximize,
     IconMinimize,
+    IconMoodSmile,
     IconPaperclip,
     IconSend,
     IconTrash,
@@ -48,6 +49,11 @@ import classes from './chat.module.css';
 const COLORES_AUTOR = [
     '#0f766e', '#1d4ed8', '#7e22ce', '#b45309', '#be123c', '#0369a1', '#4d7c0f', '#9333ea',
 ];
+
+const EMOJIS_CHAT = {
+    caras: ['😀', '😁', '😂', '🤣', '😊', '😍', '😉', '😎', '🤔', '😅', '😢', '😡', '🥳', '🤯', '🙏', '👍', '👎', '👏', '🤝', '👌', '💪', '🙌', '❤️', '🔥'],
+    trabajo: ['✅', '❌', '⚠️', '📌', '📦', '🚚', '🧾', '💵', '💰', '📞', '📱', '🏥', '🩺', '💊', '🩹', '💉', '🧪', '🧤', '😷', '⏰', '📅', '📝', '🎉', '⭐'],
+};
 
 function colorAutor(usuarioId) {
     const idx = Math.abs(Number(usuarioId) || 0) % COLORES_AUTOR.length;
@@ -161,6 +167,8 @@ export default function ChatConversacion({
     const [mostrarBajar, setMostrarBajar] = useState(false);
     const [mencionesSeleccionadas, setMencionesSeleccionadas] = useState([]);
     const [mentionMatch, setMentionMatch] = useState(null); // { start, end, query }
+    const [emojisAbierto, setEmojisAbierto] = useState(false);
+    const [categoriaEmoji, setCategoriaEmoji] = useState('caras');
 
     const queryKey = useMemo(() => ['chat-mensajes', sala?.id], [sala?.id]);
 
@@ -227,7 +235,25 @@ export default function ChatConversacion({
         setMentionMatch(null);
         setMencionesSeleccionadas([]);
         setMostrarBajar(false);
+        setEmojisAbierto(false);
     }, [sala?.id]);
+
+    const insertarEmoji = useCallback((emoji) => {
+        const ta = textareaRef.current;
+        const start = ta?.selectionStart ?? texto.length;
+        const end = ta?.selectionEnd ?? start;
+        const next = `${texto.slice(0, start)}${emoji}${texto.slice(end)}`;
+        const nuevaPos = start + emoji.length;
+        setTexto(next);
+        requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (!el) return;
+            el.focus();
+            if (typeof el.setSelectionRange === 'function') {
+                el.setSelectionRange(nuevaPos, nuevaPos);
+            }
+        });
+    }, [texto]);
 
     // Al abrir mensajes nuevos de otro usuario en pantalla visible, asegurar confirmación de lectura
     useEffect(() => {
@@ -692,6 +718,37 @@ export default function ChatConversacion({
                             ? lecturas.filter((l) => Number(l.usuarioId) !== Number(miUsuarioId) && Number(l.ultimoMensajeLeidoId) >= Number(msg.id))
                             : [];
                         const esUltimoMensaje = idx === mensajes.length - 1;
+                        const accionesMsg = !msg.eliminado ? (
+                            <Box className={classes.burbujaAcciones}>
+                                <Tooltip label="Responder" withArrow>
+                                    <ActionIcon
+                                        size="xs"
+                                        variant="subtle"
+                                        color="dark"
+                                        radius="xl"
+                                        onClick={() => {
+                                            setRespondeA(msg);
+                                            textareaRef.current?.focus();
+                                        }}
+                                    >
+                                        <IconCornerUpLeft size={13} />
+                                    </ActionIcon>
+                                </Tooltip>
+                                {puedeEliminar && (
+                                    <Tooltip label="Eliminar" withArrow>
+                                        <ActionIcon
+                                            size="xs"
+                                            variant="subtle"
+                                            color="red"
+                                            radius="xl"
+                                            onClick={() => eliminarMensaje(msg)}
+                                        >
+                                            <IconTrash size={13} />
+                                        </ActionIcon>
+                                    </Tooltip>
+                                )}
+                            </Box>
+                        ) : null;
 
                         return (
                             <React.Fragment key={msg.id}>
@@ -705,38 +762,8 @@ export default function ChatConversacion({
                                     data-msg-id={msg.id}
                                     className={`${classes.burbujaFila} ${esMio ? classes.burbujaFilaPropia : classes.burbujaFilaAjena}`}
                                 >
+                                    {esMio && accionesMsg}
                                     <Box className={`${classes.burbuja} ${esMio ? classes.burbujaPropia : classes.burbujaAjena}`}>
-                                        {!msg.eliminado && (
-                                            <Box className={classes.burbujaAcciones}>
-                                                <Tooltip label="Responder" withArrow>
-                                                    <ActionIcon
-                                                        size="xs"
-                                                        variant="subtle"
-                                                        color="dark"
-                                                        radius="xl"
-                                                        onClick={() => {
-                                                            setRespondeA(msg);
-                                                            textareaRef.current?.focus();
-                                                        }}
-                                                    >
-                                                        <IconCornerUpLeft size={13} />
-                                                    </ActionIcon>
-                                                </Tooltip>
-                                                {puedeEliminar && (
-                                                    <Tooltip label="Eliminar" withArrow>
-                                                        <ActionIcon
-                                                            size="xs"
-                                                            variant="subtle"
-                                                            color="red"
-                                                            radius="xl"
-                                                            onClick={() => eliminarMensaje(msg)}
-                                                        >
-                                                            <IconTrash size={13} />
-                                                        </ActionIcon>
-                                                    </Tooltip>
-                                                )}
-                                            </Box>
-                                        )}
 
                                         {mostrarAutor && (
                                             <Group gap={6} mb={2} wrap="nowrap">
@@ -865,6 +892,7 @@ export default function ChatConversacion({
                                             )}
                                         </Group>
                                     </Box>
+                                    {!esMio && accionesMsg}
                                 </Box>
                                 {esUltimoMensaje && esMio && !msg.eliminado && lectores.length > 0 && (
                                     <Text size="10px" c="dimmed" ta="right" mb={6} pr={4}>
@@ -970,6 +998,66 @@ export default function ChatConversacion({
                 />
 
                 <Group align="flex-end" gap={6} wrap="nowrap">
+                    <Popover
+                        opened={emojisAbierto}
+                        onChange={setEmojisAbierto}
+                        position="top-start"
+                        withArrow
+                        shadow="md"
+                        zIndex={460}
+                        width={286}
+                    >
+                        <Popover.Target>
+                            <Tooltip label="Emoticonos" withArrow>
+                                <ActionIcon
+                                    variant={emojisAbierto ? 'light' : 'subtle'}
+                                    color={emojisAbierto ? 'teal' : 'gray.7'}
+                                    size="lg"
+                                    radius="xl"
+                                    onClick={() => setEmojisAbierto((v) => !v)}
+                                    aria-label="Insertar emoticono"
+                                >
+                                    <IconMoodSmile size={20} />
+                                </ActionIcon>
+                            </Tooltip>
+                        </Popover.Target>
+                        <Popover.Dropdown p="xs">
+                            <Stack gap={8}>
+                                <Group gap={6} grow>
+                                    <Button
+                                        size="compact-xs"
+                                        variant={categoriaEmoji === 'caras' ? 'filled' : 'light'}
+                                        color="teal"
+                                        onClick={() => setCategoriaEmoji('caras')}
+                                    >
+                                        Expresiones
+                                    </Button>
+                                    <Button
+                                        size="compact-xs"
+                                        variant={categoriaEmoji === 'trabajo' ? 'filled' : 'light'}
+                                        color="teal"
+                                        onClick={() => setCategoriaEmoji('trabajo')}
+                                    >
+                                        Trabajo y Médico
+                                    </Button>
+                                </Group>
+                                <Box className={classes.emojiGrid}>
+                                    {(EMOJIS_CHAT[categoriaEmoji] || EMOJIS_CHAT.caras).map((emoji) => (
+                                        <button
+                                            key={emoji}
+                                            type="button"
+                                            className={classes.emojiBtn}
+                                            onClick={() => insertarEmoji(emoji)}
+                                            aria-label={`Emoji ${emoji}`}
+                                        >
+                                            {emoji}
+                                        </button>
+                                    ))}
+                                </Box>
+                            </Stack>
+                        </Popover.Dropdown>
+                    </Popover>
+
                     <Tooltip label="Adjuntar archivo o pega una imagen (Ctrl+V)" withArrow>
                         <ActionIcon
                             variant="subtle"
