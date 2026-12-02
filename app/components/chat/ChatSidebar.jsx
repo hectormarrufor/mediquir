@@ -1,0 +1,288 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import {
+    ActionIcon,
+    Avatar,
+    Badge,
+    Box,
+    Button,
+    Collapse,
+    Group,
+    Loader,
+    Text,
+    TextInput,
+    Tooltip,
+} from '@mantine/core';
+import {
+    IconBuildingStore,
+    IconMessagePlus,
+    IconSearch,
+    IconUsersGroup,
+    IconX,
+} from '@tabler/icons-react';
+import classes from './chat.module.css';
+
+function horaCorta(fecha) {
+    if (!fecha) return '';
+    try {
+        const d = new Date(fecha);
+        const hoy = new Date();
+        if (d.toDateString() === hoy.toDateString()) {
+            return d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', hour12: true });
+        }
+        return d.toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit' });
+    } catch {
+        return '';
+    }
+}
+
+export default function ChatSidebar({
+    salas = [],
+    salaActivaId,
+    onSeleccionarSala,
+    contactosInternos = [],
+    clientesB2B = [],
+    puedeAtenderClientes = false,
+    onlineUserIds = new Set(),
+    miUsuarioId,
+    onAbrirDirecto,
+    onAbrirClienteB2B,
+    creandoSala = false,
+    onCerrar,
+    ocultarEnMovil = false,
+}) {
+    const [busqueda, setBusqueda] = useState('');
+    const [verNuevoDirecto, setVerNuevoDirecto] = useState(false);
+    const [verNuevoCliente, setVerNuevoCliente] = useState(false);
+
+    const q = busqueda.trim().toLowerCase();
+
+    const salasFiltradas = useMemo(() => {
+        if (!q) return salas;
+        return salas.filter((s) =>
+            String(s.nombre || '').toLowerCase().includes(q)
+            || String(s.subtitulo || '').toLowerCase().includes(q)
+            || String(s.ultimoMensajeTexto || '').toLowerCase().includes(q)
+        );
+    }, [salas, q]);
+
+    const salaGeneral = salasFiltradas.find((s) => s.tipo === 'GENERAL');
+    const salasClientes = salasFiltradas.filter((s) => s.tipo === 'CLIENTE_B2B');
+    const salasDirectas = salasFiltradas.filter((s) => s.tipo === 'DIRECTO');
+
+    const otrosCompaneros = useMemo(
+        () => contactosInternos.filter((c) => Number(c.id) !== Number(miUsuarioId)),
+        [contactosInternos, miUsuarioId]
+    );
+
+    const clientesSinSala = useMemo(
+        () => clientesB2B.filter((c) => !c.salaId),
+        [clientesB2B]
+    );
+
+    if (ocultarEnMovil) return null;
+
+    const renderSala = (sala) => {
+        const activa = Number(sala.id) === Number(salaActivaId);
+        const estaOnline = sala.tipo === 'DIRECTO' && sala.otroUsuarioId && onlineUserIds.has(Number(sala.otroUsuarioId));
+        return (
+            <button
+                key={sala.id}
+                type="button"
+                className={`${classes.salaItem} ${activa ? classes.salaItemActiva : ''}`}
+                onClick={() => onSeleccionarSala(sala.id)}
+            >
+                <Box pos="relative" style={{ flexShrink: 0 }}>
+                    <Avatar
+                        src={sala.imagen || undefined}
+                        radius="xl"
+                        size={38}
+                        color={sala.tipo === 'GENERAL' ? 'teal' : sala.tipo === 'CLIENTE_B2B' ? 'indigo' : 'cyan'}
+                    >
+                        {sala.tipo === 'GENERAL' ? <IconUsersGroup size={20} /> : String(sala.nombre || '?').slice(0, 2).toUpperCase()}
+                    </Avatar>
+                    {estaOnline && (
+                        <Box pos="absolute" bottom={0} right={0} className={classes.puntoOnline} />
+                    )}
+                </Box>
+
+                <Box style={{ flex: 1, minWidth: 0 }}>
+                    <Group justify="space-between" wrap="nowrap" gap={4}>
+                        <Text size="sm" fw={700} truncate c="dark.8">
+                            {sala.nombre}
+                        </Text>
+                        <Text size="10px" c="dimmed" style={{ flexShrink: 0 }}>
+                            {horaCorta(sala.ultimoMensajeAt)}
+                        </Text>
+                    </Group>
+
+                    <Group justify="space-between" wrap="nowrap" gap={4} mt={2}>
+                        <Text size="xs" c="dimmed" truncate>
+                            {sala.ultimoMensajeTexto
+                                ? `${sala.ultimoMensajeAutor ? `${sala.ultimoMensajeAutor}: ` : ''}${sala.ultimoMensajeTexto}`
+                                : (sala.subtitulo || 'Sin mensajes aún')}
+                        </Text>
+                        {sala.noLeidos > 0 && (
+                            <Badge size="xs" circle color="teal" variant="filled" style={{ flexShrink: 0 }}>
+                                {sala.noLeidos > 99 ? '99+' : sala.noLeidos}
+                            </Badge>
+                        )}
+                    </Group>
+                </Box>
+            </button>
+        );
+    };
+
+    return (
+        <Box className={classes.sidebar}>
+            <Box className={classes.sidebarHeader}>
+                <Group gap={8} wrap="nowrap">
+                    <IconUsersGroup size={18} />
+                    <Text fw={700} size="sm">Chats Mediquir</Text>
+                </Group>
+                {onCerrar && (
+                    <ActionIcon
+                        variant="subtle"
+                        color="gray.0"
+                        size="sm"
+                        radius="xl"
+                        hiddenFrom="sm"
+                        onClick={onCerrar}
+                        aria-label="Cerrar chat"
+                    >
+                        <IconX size={16} />
+                    </ActionIcon>
+                )}
+            </Box>
+
+            <Box p={8} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                <TextInput
+                    size="xs"
+                    radius="md"
+                    placeholder="Buscar sala o compañero..."
+                    leftSection={<IconSearch size={14} />}
+                    value={busqueda}
+                    onChange={(e) => setBusqueda(e.currentTarget.value)}
+                />
+            </Box>
+
+            <Box className={classes.sidebarLista}>
+                {/* Equipo interno */}
+                {salaGeneral && (
+                    <>
+                        <Box className={classes.seccionTitulo}>
+                            <span>Grupo Interno</span>
+                            <Text size="10px" c="teal.7" fw={700}>
+                                {onlineUserIds.size} en línea
+                            </Text>
+                        </Box>
+                        {renderSala(salaGeneral)}
+                    </>
+                )}
+
+                {/* Clientes B2B (solo admins / administración) */}
+                {puedeAtenderClientes && (
+                    <>
+                        <Box className={classes.seccionTitulo}>
+                            <span>Clientes B2B ({salasClientes.length})</span>
+                            {clientesSinSala.length > 0 && (
+                                <Tooltip label="Iniciar chat con cliente B2B" withArrow>
+                                    <ActionIcon
+                                        size="xs"
+                                        variant="subtle"
+                                        color="indigo"
+                                        onClick={() => setVerNuevoCliente((v) => !v)}
+                                    >
+                                        <IconBuildingStore size={14} />
+                                    </ActionIcon>
+                                </Tooltip>
+                            )}
+                        </Box>
+
+                        <Collapse in={verNuevoCliente}>
+                            <Box p={6} bg="indigo.0" style={{ borderBottom: '1px solid #e2e8f0' }}>
+                                <Text size="11px" fw={700} c="indigo.9" mb={4}>
+                                    Abrir chat con cliente B2B:
+                                </Text>
+                                {clientesSinSala.map((cli) => (
+                                    <Button
+                                        key={cli.clienteId}
+                                        size="xs"
+                                        variant="subtle"
+                                        color="indigo"
+                                        fullWidth
+                                        justify="flex-start"
+                                        disabled={creandoSala}
+                                        onClick={() => {
+                                            setVerNuevoCliente(false);
+                                            onAbrirClienteB2B(cli.clienteId);
+                                        }}
+                                    >
+                                        {cli.nombre}
+                                    </Button>
+                                ))}
+                            </Box>
+                        </Collapse>
+
+                        {salasClientes.map(renderSala)}
+                        {salasClientes.length === 0 && clientesB2B.length === 0 && (
+                            <Text size="xs" c="dimmed" px={12} py={8}>
+                                Sin clientes B2B registrados aún
+                            </Text>
+                        )}
+                    </>
+                )}
+
+                {/* Mensajes Directos 1-a-1 */}
+                <Box className={classes.seccionTitulo}>
+                    <span>Mensajes Directos</span>
+                    <Tooltip label="Nuevo mensaje directo" withArrow>
+                        <ActionIcon
+                            size="xs"
+                            variant="subtle"
+                            color="teal"
+                            onClick={() => setVerNuevoDirecto((v) => !v)}
+                        >
+                            <IconMessagePlus size={14} />
+                        </ActionIcon>
+                    </Tooltip>
+                </Box>
+
+                <Collapse in={verNuevoDirecto}>
+                    <Box p={6} bg="teal.0" style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <Group justify="space-between" mb={4}>
+                            <Text size="11px" fw={700} c="teal.9">Elegir compañero:</Text>
+                            {creandoSala && <Loader size={12} color="teal" />}
+                        </Group>
+                        {otrosCompaneros.map((comp) => (
+                            <Button
+                                key={comp.id}
+                                size="xs"
+                                variant="subtle"
+                                color="teal"
+                                fullWidth
+                                justify="space-between"
+                                disabled={creandoSala}
+                                rightSection={onlineUserIds.has(Number(comp.id)) ? <span className={classes.puntoOnline} /> : null}
+                                onClick={() => {
+                                    setVerNuevoDirecto(false);
+                                    onAbrirDirecto(comp.id);
+                                }}
+                            >
+                                {comp.nombre}
+                            </Button>
+                        ))}
+                    </Box>
+                </Collapse>
+
+                {salasDirectas.map(renderSala)}
+                {salasDirectas.length === 0 && !verNuevoDirecto && (
+                    <Text size="xs" c="dimmed" px={12} py={8}>
+                        Pulsa + para escribirle a un compañero
+                    </Text>
+                )}
+            </Box>
+        </Box>
+    );
+}

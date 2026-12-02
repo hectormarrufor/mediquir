@@ -29,7 +29,13 @@ const PUBLICAS = [
 ];
 
 // Cualquier usuario con sesión (personal o cliente); la ruta valida lo demás.
-const CUALQUIER_SESION = [/^\/api\/notificaciones(\/|$)/, /^\/api\/users\/change-password$/, /^\/api\/suscribir(\/|$)/];
+const CUALQUIER_SESION = [
+    /^\/api\/notificaciones(\/|$)/,
+    /^\/api\/users\/change-password$/,
+    /^\/api\/suscribir(\/|$)/,
+    /^\/api\/chat(\/|$)/,
+    /^\/api\/pusher\/auth$/,
+];
 
 // Vendedor (puesto "Vendedor"): solo lo que necesita para vender, comprar y cumplir sus tareas de logística.
 // Todo lo demás (finanzas, RRHH, costos, edición de inventario, usuarios...) queda cerrado. Cada ruta además filtra

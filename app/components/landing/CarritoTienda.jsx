@@ -11,6 +11,7 @@ import CheckoutProcess from '@/app/CheckoutProcess';
 import { PLACEHOLDER_IMG, enlaceWhatsApp, formatearBs, formatearPrecio, getMainImage } from './productUtils';
 import { aBolivares, montoRenglon } from '@/app/constants/facturacion';
 import { SITIO } from '@/app/lib/seo';
+import { useAuth } from '@/hooks/useAuth';
 import { useTasaBcv } from '@/hooks/useTasaBcv';
 import classes from './landing.module.css';
 
@@ -167,6 +168,7 @@ export function CarritoDrawer({ opened, onClose, onVerCatalogo }) {
 
 // Botones flotantes: WhatsApp y carrito (en el teléfono, con productos, el carrito es una barra con el total)
 export function FlotantesTienda({ onAbrirCarrito }) {
+    const { isAuthenticated } = useAuth();
     const { tasa: bcv } = useTasaBcv();
     const { subtotal, totalImpuestos, totalItems, isLoaded } = useCart();
     const totalConIva = subtotal + totalImpuestos;
@@ -186,12 +188,25 @@ export function FlotantesTienda({ onAbrirCarrito }) {
 
     return (
         <div className={classes.flotantes}>
-            <a
-                className={classes.wa} target="_blank" rel="noopener noreferrer" aria-label="Escríbenos por WhatsApp" title="¿Necesitas ayuda? Escríbenos"
-                href={enlaceWhatsApp(SITIO.whatsapp, 'Hola, necesito ayuda con un pedido en la tienda en línea.')}
-            >
-                <IconBrandWhatsapp size={27} stroke={1.8} aria-hidden="true" />
-            </a>
+            {isAuthenticated ? (
+                <button
+                    type="button"
+                    className={classes.wa}
+                    style={{ border: 'none', cursor: 'pointer' }}
+                    aria-label="Abrir chat del sistema"
+                    title="Abrir chat del sistema"
+                    onClick={() => window.dispatchEvent(new CustomEvent('mediquir:abrir-chat'))}
+                >
+                    <IconBrandWhatsapp size={27} stroke={1.8} aria-hidden="true" />
+                </button>
+            ) : (
+                <a
+                    className={classes.wa} target="_blank" rel="noopener noreferrer" aria-label="Escríbenos por WhatsApp" title="¿Necesitas ayuda? Escríbenos"
+                    href={enlaceWhatsApp(SITIO.whatsapp, 'Hola, necesito ayuda con un pedido en la tienda en línea.')}
+                >
+                    <IconBrandWhatsapp size={27} stroke={1.8} aria-hidden="true" />
+                </a>
+            )}
 
             {isLoaded && (
                 <button

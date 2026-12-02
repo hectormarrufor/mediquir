@@ -59,6 +59,11 @@ const db = {
     // NOTIFICACIONES
     Notificacion: require('./Notificacion'),
     NotificacionLeida: require('./NotificacionLeida'),
+
+    // CHAT
+    ChatSala: require('./ChatSala'),
+    ChatMensaje: require('./ChatMensaje'),
+    ChatLectura: require('./ChatLectura'),
     
 };
 

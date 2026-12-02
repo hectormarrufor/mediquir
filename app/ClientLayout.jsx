@@ -19,6 +19,7 @@ import AuthGuard from '@/hooks/authGuard';
 import SiteHeader from './components/nav/SiteHeader';
 import navClasses from './components/nav/navigation.module.css';
 import AppBackground from './components/AppBackground';
+import ChatFlotante from './components/chat/ChatFlotante';
 import { DatesProvider } from '@mantine/dates';
 import ReactQueryProvider from './QueryProvider';
 import Image from 'next/image';
@@ -114,6 +115,7 @@ export default function ClientLayout({ children }) {
                       <AppBackground />
                       {children}
                     </AppShell.Main>
+                    <ChatFlotante />
                   </AppShell>
               </AuthGuard>
             </Suspense>
