@@ -49,6 +49,7 @@ export default function ChatFlotante() {
     const [vistaMovilLista, setVistaMovilLista] = useState(false);
     const [creandoSala, setCreandoSala] = useState(false);
     const [onlineUserIds, setOnlineUserIds] = useState(() => new Set());
+    const [onlineUsuarios, setOnlineUsuarios] = useState([]);
     const [miembrosEnSala, setMiembrosEnSala] = useState([]);
     const [typingPorSala, setTypingPorSala] = useState({}); // { [salaId]: { [uid]: { usuarioId, nombre, expira } } }
     const [pusherInst, setPusherInst] = useState(null);
@@ -271,11 +272,19 @@ export default function ChatFlotante() {
                     canalInterno = pusher.subscribe('presence-chat-interno');
                     const sincronizarMiembros = () => {
                         const ids = new Set();
+                        const usuarios = [];
                         canalInterno.members?.each((member) => {
                             const idNum = Number(member.id);
-                            if (Number.isInteger(idNum)) ids.add(idNum);
+                            if (Number.isInteger(idNum) && !ids.has(idNum)) {
+                                ids.add(idNum);
+                                const nombre = String(member.info?.nombre || 'Equipo').replace(/\s+/g, ' ').trim();
+                                const primerNombre = nombre.split(/\s+/)[0] || 'Equipo';
+                                usuarios.push({ id: idNum, nombre, primerNombre });
+                            }
                         });
+                        usuarios.sort((a, b) => a.primerNombre.localeCompare(b.primerNombre, 'es'));
                         setOnlineUserIds(ids);
+                        setOnlineUsuarios(usuarios);
                     };
                     canalInterno.bind('pusher:subscription_succeeded', sincronizarMiembros);
                     canalInterno.bind('pusher:member_added', sincronizarMiembros);
@@ -288,6 +297,8 @@ export default function ChatFlotante() {
             activo = false;
             pusherRef.current = null;
             setPusherInst(null);
+            setOnlineUserIds(new Set());
+            setOnlineUsuarios([]);
             if (canalUsuario) {
                 canalUsuario.unbind_all();
                 pusher?.unsubscribe(`private-chat-user-${user.id}`);
@@ -457,6 +468,7 @@ export default function ChatFlotante() {
                             clientesB2B={salasData?.clientesB2B || []}
                             puedeAtenderClientes={Boolean(salasData?.puedeAtenderClientes)}
                             onlineUserIds={onlineUserIds}
+                            onlineUsuarios={onlineUsuarios}
                             miUsuarioId={user.id}
                             onAbrirDirecto={abrirDirecto}
                             onAbrirClienteB2B={abrirClienteB2B}
@@ -484,6 +496,7 @@ export default function ChatFlotante() {
                             onVolverLista={!esCliente ? () => setVistaMovilLista(true) : null}
                             onCerrar={() => setAbierto(false)}
                             onlineUserIds={onlineUserIds}
+                            onlineUsuarios={onlineUsuarios}
                             typingUsuarios={typingActivosSala}
                             miembrosEnSala={miembrosEnSala}
                             contactosInternos={salasData?.contactosInternos || []}
@@ -499,7 +512,11 @@ export default function ChatFlotante() {
             {pathname !== '/' && !pathname?.startsWith('/productos') && (
                 <Box className={classes.fabWrap}>
                     <Tooltip
-                        label={esCliente ? 'Chat con Administración' : 'Chat interno Mediquir'}
+                        label={esCliente
+                            ? 'Chat con Administración'
+                            : (onlineUsuarios.length > 0
+                                ? `Chat interno · En línea: ${onlineUsuarios.map((u) => u.primerNombre).join(', ')}`
+                                : 'Chat interno Mediquir')}
                         position="left"
                         withArrow
                     >

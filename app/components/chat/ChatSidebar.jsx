@@ -45,6 +45,7 @@ export default function ChatSidebar({
     clientesB2B = [],
     puedeAtenderClientes = false,
     onlineUserIds = new Set(),
+    onlineUsuarios = [],
     miUsuarioId,
     onAbrirDirecto,
     onAbrirClienteB2B,
@@ -174,9 +175,17 @@ export default function ChatSidebar({
                         <Box className={classes.seccionTitulo}>
                             <span>Grupo Interno</span>
                             <Text size="10px" c="teal.7" fw={700}>
-                                {onlineUserIds.size} en línea
+                                {onlineUsuarios.length || onlineUserIds.size} en línea
                             </Text>
                         </Box>
+                        {onlineUsuarios.length > 0 && (
+                            <Group gap={6} px={12} py={5} bg="teal.0" wrap="nowrap" style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                <span className={classes.puntoOnline} style={{ flexShrink: 0 }} />
+                                <Text size="11px" c="teal.9" fw={600} truncate>
+                                    {onlineUsuarios.map((u) => u.primerNombre).join(', ')}
+                                </Text>
+                            </Group>
+                        )}
                         {renderSala(salaGeneral)}
                     </>
                 )}

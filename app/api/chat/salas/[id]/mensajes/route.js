@@ -18,32 +18,40 @@ import {
 } from '@/app/api/_lib/chat';
 import { emitirACanales } from '@/app/api/_lib/realtime';
 
-const INCLUDE_AUTOR = {
-    model: User,
-    as: 'autor',
-    attributes: ['id', 'user', 'isAdmin', 'clienteId'],
-    include: [
-        {
-            model: Empleado,
-            as: 'empleado',
-            attributes: ['nombre', 'apellido', 'imagen'],
-            include: [{ model: Puesto, as: 'puestos', attributes: ['nombre'] }],
-        },
-        {
-            model: Cliente,
-            as: 'cliente',
-            attributes: ['id', 'nombre', 'imagen'],
-        },
-    ],
-};
-
-const INCLUDE_MENSAJE = [
-    INCLUDE_AUTOR,
+const crearIncludeMensaje = () => [
+    {
+        model: User,
+        as: 'autor',
+        attributes: ['id', 'user', 'isAdmin', 'clienteId'],
+        include: [
+            {
+                model: Empleado,
+                as: 'empleado',
+                attributes: ['nombre', 'apellido', 'imagen'],
+                include: [{ model: Puesto, as: 'puestos', attributes: ['nombre'] }],
+            },
+            {
+                model: Cliente,
+                as: 'cliente',
+                attributes: ['id', 'nombre', 'imagen'],
+            },
+        ],
+    },
     {
         model: ChatMensaje,
         as: 'respondeA',
         attributes: ['id', 'texto', 'adjuntoNombre', 'eliminado', 'usuarioId'],
-        include: [INCLUDE_AUTOR],
+        include: [
+            {
+                model: User,
+                as: 'autor',
+                attributes: ['id', 'user', 'isAdmin', 'clienteId'],
+                include: [
+                    { model: Empleado, as: 'empleado', attributes: ['nombre', 'apellido'] },
+                    { model: Cliente, as: 'cliente', attributes: ['id', 'nombre'] },
+                ],
+            },
+        ],
     },
 ];
 
@@ -76,7 +84,7 @@ export async function GET(req, { params }) {
 
         const filas = await ChatMensaje.findAll({
             where,
-            include: INCLUDE_MENSAJE,
+            include: crearIncludeMensaje(),
             order: [['id', 'DESC']],
             limit: limit + 1,
         });
@@ -168,7 +176,7 @@ export async function POST(req, { params }) {
             menciones,
         });
 
-        const completo = await ChatMensaje.findByPk(nuevo.id, { include: INCLUDE_MENSAJE });
+        const completo = await ChatMensaje.findByPk(nuevo.id, { include: crearIncludeMensaje() });
         const paraClienteB2B = sala.tipo === 'CLIENTE_B2B';
         const mensajeBroadcast = serializarMensaje(completo, { paraClienteB2B });
         const mensajeRespuesta = sesion.clienteId

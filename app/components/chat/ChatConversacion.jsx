@@ -116,6 +116,7 @@ export default function ChatConversacion({
     onVolverLista,
     onCerrar,
     onlineUserIds = new Set(),
+    onlineUsuarios = [],
     typingUsuarios = [],
     miembrosEnSala = [],
     contactosInternos = [],
@@ -409,11 +410,18 @@ export default function ChatConversacion({
             return `${otrosEscribiendo.length} personas están escribiendo...`;
         }
         if (sala?.tipo === 'GENERAL') {
-            const nombres = miembrosEnSala
-                .filter((m) => Number(m.id) !== Number(miUsuarioId))
-                .map((m) => m.nombre);
+            if (onlineUsuarios.length > 0) {
+                const nombresOnline = onlineUsuarios.map((u) => u.primerNombre);
+                return `En línea (${nombresOnline.length}): ${nombresOnline.join(', ')}`;
+            }
+            const nombresEnChat = miembrosEnSala
+                .map((m) => String(m.nombre || '').trim().split(/\s+/)[0])
+                .filter(Boolean);
+            if (nombresEnChat.length > 0) {
+                return `En línea (${nombresEnChat.length}): ${nombresEnChat.join(', ')}`;
+            }
             if (onlineUserIds.size > 0) {
-                return `${onlineUserIds.size} en línea${nombres.length ? ` · en chat: ${nombres.slice(0, 3).join(', ')}` : ''}`;
+                return `${onlineUserIds.size} en línea`;
             }
             return 'Chat grupal interno';
         }
@@ -425,7 +433,7 @@ export default function ChatConversacion({
             return otros.length ? 'Conectado ahora' : (esCliente ? 'Administración Mediquir' : 'Cliente B2B');
         }
         return sala?.subtitulo || '';
-    }, [typingUsuarios, miUsuarioId, sala, miembrosEnSala, onlineUserIds, esCliente]);
+    }, [typingUsuarios, miUsuarioId, sala, miembrosEnSala, onlineUserIds, onlineUsuarios, esCliente]);
 
     if (!sala) {
         return (
@@ -484,14 +492,16 @@ export default function ChatConversacion({
                         <Text fw={700} size="sm" truncate c="#ffffff">
                             {sala.nombre}
                         </Text>
-                        <Text
-                            size="11px"
-                            truncate
-                            c={typingUsuarios.length ? 'teal.2' : 'rgba(255,255,255,0.82)'}
-                            fw={typingUsuarios.length ? 700 : 400}
-                        >
-                            {estadoSubtitulo}
-                        </Text>
+                        <Tooltip label={estadoSubtitulo} disabled={!estadoSubtitulo || estadoSubtitulo.length < 28} withArrow>
+                            <Text
+                                size="11px"
+                                truncate
+                                c={typingUsuarios.length ? 'teal.2' : 'rgba(255,255,255,0.88)'}
+                                fw={typingUsuarios.length ? 700 : 400}
+                            >
+                                {estadoSubtitulo}
+                            </Text>
+                        </Tooltip>
                     </Box>
                 </Group>
 
