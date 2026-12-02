@@ -39,6 +39,7 @@ import {
     IconUsersGroup,
     IconX,
 } from '@tabler/icons-react';
+import { ZONA_CARACAS, fechaCaracas } from '@/app/constants/hora';
 import classes from './chat.module.css';
 
 const COLORES_AUTOR = [
@@ -51,18 +52,23 @@ function colorAutor(usuarioId) {
 }
 
 function etiquetaDia(fechaStr) {
-    const d = new Date(fechaStr);
-    const hoy = new Date();
-    const ayer = new Date();
-    ayer.setDate(hoy.getDate() - 1);
-    if (d.toDateString() === hoy.toDateString()) return 'Hoy';
-    if (d.toDateString() === ayer.toDateString()) return 'Ayer';
-    return d.toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const diaMsg = fechaCaracas(fechaStr);
+    const hoy = fechaCaracas();
+    const ayer = fechaCaracas(Date.now() - 86_400_000);
+    if (diaMsg === hoy) return 'Hoy';
+    if (diaMsg === ayer) return 'Ayer';
+    return new Date(fechaStr).toLocaleDateString('es-VE', {
+        timeZone: ZONA_CARACAS,
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+    });
 }
 
 function horaMensaje(fechaStr) {
     try {
         return new Date(fechaStr).toLocaleTimeString('es-VE', {
+            timeZone: ZONA_CARACAS,
             hour: '2-digit',
             minute: '2-digit',
             hour12: true,

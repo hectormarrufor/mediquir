@@ -25,17 +25,25 @@ import {
     IconUsersPlus,
     IconX,
 } from '@tabler/icons-react';
+import { ZONA_CARACAS, fechaCaracas } from '@/app/constants/hora';
 import classes from './chat.module.css';
 
 function horaCorta(fecha) {
     if (!fecha) return '';
     try {
-        const d = new Date(fecha);
-        const hoy = new Date();
-        if (d.toDateString() === hoy.toDateString()) {
-            return d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', hour12: true });
+        if (fechaCaracas(fecha) === fechaCaracas()) {
+            return new Date(fecha).toLocaleTimeString('es-VE', {
+                timeZone: ZONA_CARACAS,
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+            });
         }
-        return d.toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit' });
+        return new Date(fecha).toLocaleDateString('es-VE', {
+            timeZone: ZONA_CARACAS,
+            day: '2-digit',
+            month: '2-digit',
+        });
     } catch {
         return '';
     }
