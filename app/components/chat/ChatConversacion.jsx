@@ -31,6 +31,8 @@ import {
     IconFileText,
     IconLayoutSidebarLeftCollapse,
     IconLayoutSidebarLeftExpand,
+    IconMaximize,
+    IconMinimize,
     IconPaperclip,
     IconSend,
     IconTrash,
@@ -115,6 +117,8 @@ export default function ChatConversacion({
     mostrarToggleSidebar,
     sidebarAbierta,
     onToggleSidebar,
+    pantallaCompleta = false,
+    onTogglePantallaCompleta,
     onVolverLista,
     onCerrar,
     onlineUserIds = new Set(),
@@ -527,6 +531,21 @@ export default function ChatConversacion({
                 </Group>
 
                 <Group gap={4} wrap="nowrap">
+                    {onTogglePantallaCompleta && (
+                        <Tooltip label={pantallaCompleta ? 'Salir de pantalla completa' : 'Pantalla completa'} withArrow>
+                            <ActionIcon
+                                variant="subtle"
+                                color="gray.0"
+                                size="md"
+                                radius="xl"
+                                visibleFrom="sm"
+                                onClick={onTogglePantallaCompleta}
+                                aria-label={pantallaCompleta ? 'Salir de pantalla completa' : 'Pantalla completa'}
+                            >
+                                {pantallaCompleta ? <IconMinimize size={18} /> : <IconMaximize size={18} />}
+                            </ActionIcon>
+                        </Tooltip>
+                    )}
                     <Tooltip label={silenciado ? 'Activar notificaciones de esta sala' : 'Silenciar notificaciones'} withArrow>
                         <ActionIcon
                             variant="subtle"

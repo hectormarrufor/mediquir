@@ -55,10 +55,12 @@
     z-index: 360;
     height: min(640px, calc(100dvh - 108px));
     display: flex;
+    padding: 0;
+    margin: 0;
     background: #ffffff;
-    border-radius: 16px;
+    border-radius: 14px;
     overflow: hidden;
-    border: 1px solid rgba(15, 23, 42, 0.12);
+    border: 1px solid rgba(15, 23, 42, 0.14);
     box-shadow: 0 22px 60px rgba(2, 8, 23, 0.26);
 }
 
@@ -68,6 +70,31 @@
 
 .panelCompacto {
     width: min(430px, calc(100vw - 32px));
+}
+
+.panelPantallaCompleta {
+    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    border: none;
+    padding: 0;
+    margin: 0;
+    z-index: 420;
+}
+
+.panelPantallaCompleta .sidebar {
+    width: 320px;
+}
+
+.panelPantallaCompleta .burbuja {
+    max-width: min(68%, 680px);
 }
 
 .sidebar {
@@ -83,11 +110,14 @@
 .sidebarHeader {
     background: #075e54;
     color: #ffffff;
-    padding: 12px 14px;
+    min-height: 56px;
+    box-sizing: border-box;
+    padding: 10px 14px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    flex-shrink: 0;
 }
 
 .sidebarLista {
@@ -148,7 +178,9 @@
 .chatHeader {
     background: #075e54;
     color: #ffffff;
-    padding: 10px 12px;
+    min-height: 56px;
+    box-sizing: border-box;
+    padding: 8px 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;

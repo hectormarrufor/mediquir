@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, Paper, Tooltip } from '@mantine/core';
+import { Box, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconBrandWhatsapp } from '@tabler/icons-react';
 import { usePathname } from 'next/navigation';
@@ -44,6 +44,7 @@ export default function ChatFlotante() {
     const esAdmin = !esCliente && rolDe(user) === 'admin';
 
     const [abierto, setAbierto] = useState(false);
+    const [pantallaCompleta, setPantallaCompleta] = useState(false);
     const [salaActivaId, setSalaActivaId] = useState(null);
     const [sidebarAbierta, setSidebarAbierta] = useState(true);
     const [vistaMovilLista, setVistaMovilLista] = useState(false);
@@ -487,12 +488,16 @@ export default function ChatFlotante() {
         ? Object.values(typingPorSala[salaActiva.id] || {})
         : [];
 
+    const cerrarChat = useCallback(() => {
+        setAbierto(false);
+        setPantallaCompleta(false);
+    }, []);
+
     return (
         <>
             {abierto && (
-                <Paper
-                    className={`${classes.panel} ${mostrarSidebar ? classes.panelConSidebar : classes.panelCompacto}`}
-                    shadow="xl"
+                <Box
+                    className={`${classes.panel} ${pantallaCompleta ? classes.panelPantallaCompleta : (mostrarSidebar ? classes.panelConSidebar : classes.panelCompacto)}`}
                 >
                     {!esCliente && sidebarAbierta && (
                         <ChatSidebar
@@ -511,7 +516,7 @@ export default function ChatFlotante() {
                             onAbrirDirecto={abrirDirecto}
                             onAbrirClienteB2B={abrirClienteB2B}
                             creandoSala={creandoSala}
-                            onCerrar={() => setAbierto(false)}
+                            onCerrar={cerrarChat}
                             ocultarEnMovil={!vistaMovilLista}
                         />
                     )}
@@ -531,8 +536,10 @@ export default function ChatFlotante() {
                             mostrarToggleSidebar={!esCliente}
                             sidebarAbierta={sidebarAbierta}
                             onToggleSidebar={() => setSidebarAbierta((v) => !v)}
+                            pantallaCompleta={pantallaCompleta}
+                            onTogglePantallaCompleta={() => setPantallaCompleta((v) => !v)}
                             onVolverLista={!esCliente ? () => setVistaMovilLista(true) : null}
-                            onCerrar={() => setAbierto(false)}
+                            onCerrar={cerrarChat}
                             onlineUserIds={onlineUserIds}
                             onlineUsuarios={onlineUsuarios}
                             typingUsuarios={typingActivosSala}
@@ -544,11 +551,11 @@ export default function ChatFlotante() {
                             onMensajeEnviado={(sid, msg) => inyectarMensajeEnCache(sid, msg, null, false)}
                         />
                     </Box>
-                </Paper>
+                </Box>
             )}
 
             {/* En "/" y "/productos/*" el botón WhatsApp lo renderiza FlotantesTienda para alinearse con el carrito */}
-            {pathname !== '/' && !pathname?.startsWith('/productos') && (
+            {pathname !== '/' && !pathname?.startsWith('/productos') && !(abierto && pantallaCompleta) && (
                 <Box className={classes.fabWrap}>
                     <Tooltip
                         label={esCliente
