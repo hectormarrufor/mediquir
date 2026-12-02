@@ -4,6 +4,7 @@ import db from '@/models';
 import { requerirNoVendedor } from '../../_lib/acceso';
 import { tasaVigente } from '../../_lib/tasaBcv';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { VendedorComision, ComisionVenta, PagoComision, MovimientoPrestamoVendedor } = db;
@@ -55,6 +56,7 @@ export async function DELETE(request) {
             await vendedor.update({ comisionAbonadaUsd: antes }, { transaction: t });
             await pago.destroy({ transaction: t });
         });
+        await emitirRealtime('cxc:cambio', { motivo: 'comision_pago_anulado' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         if (error?.estado) return NextResponse.json({ error: error.message }, { status: error.estado });
@@ -115,6 +117,7 @@ export async function POST(request) {
             await vendedor.update({ comisionAbonadaUsd: resto }, { transaction: t });
             return pago;
         });
+        await emitirRealtime('cxc:cambio', { motivo: 'comision_pagada' });
         return NextResponse.json({ ok: true, pagoId: resultado.id }, { status: 201 });
     } catch (error) {
         if (error?.estado) return NextResponse.json({ error: error.message }, { status: error.estado });

@@ -6,6 +6,7 @@ import { puedeCorregirFacturas, bloqueoCorreccion, modificarFactura, eliminarFac
 import { borrarArchivosDeVenta } from '../../_eliminar';
 import { avisarAlVendedor } from '../../../_lib/aprobacion';
 import { numerosAnteriores } from '@/app/constants/documentosAnteriores';
+import { emitirRealtime } from '../../../_lib/realtime';
 
 const { Venta, Cliente } = db;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -52,6 +53,7 @@ export async function POST(request, { params }) {
         if (!venta) throw new ErrorCorreccion('Factura no encontrada', 404);
         const r = await modificarFactura({ venta, condicionPago: body.condicionPago, diasCredito: body.diasCredito, metodoPago: body.metodoPago, referencia: body.referencia, detalles: body.detalles, transaction: t });
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'corregida', ventaId: venta.id, afectaCxc: true });
         await avisarAlVendedor({ vendedorId: venta.vendedorId, actorId: a.sesion.id, titulo: 'Factura corregida ✏️', texto: `Se corrigió tu factura ${venta.numeroDocumento}${r.renglonesCambiados ? ' (cambiaron renglones o precios)' : ''}. Revísala antes de imprimirla.`, url: `/superuser/ventas/${venta.id}` });
         return NextResponse.json({ success: true, ...r });
     } catch (e) {
@@ -72,6 +74,7 @@ export async function DELETE(request, { params }) {
         const cuerpo = await request.json().catch(() => ({}));
         const r = await eliminarFacturaSinImprimir({ venta, formaUsada: typeof cuerpo.formaUsada === 'boolean' ? cuerpo.formaUsada : undefined, transaction: t });
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'eliminada', ventaId: venta.id, afectaCxc: true });
         await avisarAlVendedor({ vendedorId: venta.vendedorId, actorId: a.sesion.id, titulo: 'Factura eliminada 🗑️', texto: `Se eliminó tu factura ${venta.numeroDocumento}. Si la necesitas, vuelve a hacerla.`, url: '/superuser/ventas' });
         try {
             const conFotos = Boolean(venta.fotoCajaAbiertaUrl || venta.fotoCajaSelladaUrl);

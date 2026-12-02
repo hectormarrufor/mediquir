@@ -3,6 +3,7 @@ import sequelize from '@/sequelize';
 import db from '@/models';
 import { requerirNoVendedor } from '../_lib/acceso';
 import { tasaVigente } from '../_lib/tasaBcv';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { ComisionVenta, VendedorComision, Venta } = db;
@@ -140,6 +141,7 @@ export async function POST(request) {
             montoUsd: monto, baseUsd: base, porcentaje: pct, comisionUsd: numOpt(b.comisionUsd) ?? (base !== null ? r2((base * pct) / 100) : null),
             estatusCliente: String(b.estatusCliente || '').trim().slice(0, 120) || null, estatusComision: 'PENDIENTE', observacion: String(b.observacion || '').trim() || null,
         });
+        await emitirRealtime('cxc:cambio', { motivo: 'comision_creada', ventaId: venta?.id });
         return NextResponse.json({ ok: true, linea, enlazada: Boolean(venta) }, { status: 201 });
     } catch (error) {
         console.error('Agregar comisión:', error);

@@ -4,6 +4,7 @@ import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../_lib/acceso';
 import { numeroDeDocumento, porcentajeValido, baseDePago, PCT_MIN, PCT_MAX } from '../route';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { ComisionVenta, Venta } = db;
@@ -70,6 +71,7 @@ export async function PATCH(request, { params }) {
             );
             hijosActualizados = meta?.rowCount ?? 0;
         }
+        await emitirRealtime('cxc:cambio', { motivo: 'comision_editada', ventaId: linea?.ventaId || undefined });
         return NextResponse.json({ ok: true, linea, hijosActualizados });
     } catch (error) {
         console.error('Editar comisión:', error);
@@ -83,6 +85,7 @@ export async function DELETE(request, { params }) {
     try {
         const { id } = await params;
         const n = await ComisionVenta.destroy({ where: { id: Number(id) } });
+        if (n) await emitirRealtime('cxc:cambio', { motivo: 'comision_eliminada' });
         return n ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'Esa línea ya no existe' }, { status: 404 });
     } catch (error) {
         console.error('Borrar comisión:', error);

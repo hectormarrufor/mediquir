@@ -460,9 +460,11 @@ export async function POST(request) {
             }
         }
 
-        if (tipoVenta === 'MAYOR' || nuevaVenta.statusDespacho === 'Pendiente') {
-            await emitirRealtime('empaque:cambio', { motivo: 'creada', ventaId: nuevaVenta.id });
-        }
+        await emitirRealtime('ventas:cambio', {
+            motivo: 'creada',
+            ventaId: nuevaVenta.id,
+            afectaCxc: condicionPago === 'Credito',
+        });
 
         return NextResponse.json({ success: true, message: 'Venta registrada', numeroDocumento, ventaId: nuevaVenta.id, porAprobar, avisoNumero }, { status: 201 });
 

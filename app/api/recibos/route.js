@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import db from '@/models';
 import { requerirNoVendedor } from '../_lib/acceso';
 import { armarRecibo, siguienteNumero } from './_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { Recibo } = db;
@@ -29,6 +30,7 @@ export async function POST(request) {
         if (error) return NextResponse.json({ error }, { status: 400 });
         if (numero !== null && (await Recibo.findOne({ where: { numero }, attributes: ['id'] }))) return NextResponse.json({ error: `El recibo N° ${numero} ya existe` }, { status: 409 });
         const recibo = await Recibo.create({ ...datos, numero: numero ?? (await siguienteNumero()), creadoPorId: Number(acceso.sesion?.id) || null });
+        await emitirRealtime('cxc:cambio', { motivo: 'recibo_creado' });
         return NextResponse.json(recibo, { status: 201 });
     } catch (error) {
         if (error?.name === 'SequelizeUniqueConstraintError') return NextResponse.json({ error: 'Ese número de recibo ya existe: vuelve a intentar' }, { status: 409 });

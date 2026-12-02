@@ -3,6 +3,7 @@ import { Op } from 'sequelize';
 import { MovimientoFinanciero, CategoriaFinanciera, BcvPrecioHistorico, FacturaCompra, Proveedor, Venta, Cliente, Abono } from '@/models';
 import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../_lib/acceso';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,6 +111,7 @@ export async function POST(req) {
         }, { transaction: t });
 
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'movimiento_financiero' });
 
         return NextResponse.json({
             message: 'Movimiento registrado exitosamente',

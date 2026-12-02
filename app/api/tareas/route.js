@@ -4,6 +4,7 @@ import { Op } from 'sequelize';
 import { notificarTodos, notificarUsuario } from '@/app/handlers/notificar';
 import { PRIORIDADES } from '@/app/constants/tareas';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { Tarea, INCLUIR_PERSONAS, FECHA_ISO, anotar, asignablesDe, contarComentarios, limpiarSubtareas, requerirPersonal, serializar } from './_lib';
 
 export const dynamic = 'force-dynamic';
@@ -67,6 +68,7 @@ export async function POST(request) {
         } catch (e) {
             console.error('No se pudo avisar de la tarea nueva:', e.message);
         }
+        await emitirRealtime('tareas:cambio', { motivo: 'creada', tareaId: tarea.id });
         return NextResponse.json({ success: true, id: tarea.id }, { status: 201 });
     } catch (error) {
         console.error('Crear tarea:', error);

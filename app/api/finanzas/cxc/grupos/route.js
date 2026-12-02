@@ -3,6 +3,7 @@ import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../../_lib/acceso';
 import { ErrorCxc } from '../../../_lib/cxc';
 import { listarGrupos } from '../../../_lib/cxcGrupos';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,6 +42,7 @@ export async function POST(request) {
             `INSERT INTO "GruposCobranza" (nombre, orden, "createdAt", "updatedAt") VALUES (:nombre, COALESCE((SELECT MAX(orden) FROM "GruposCobranza"), 0) + 1, now(), now()) RETURNING id`,
             { replacements: { nombre } },
         );
+        await emitirRealtime('cxc:cambio', { motivo: 'grupo_creado' });
         return NextResponse.json({ ok: true, id: g.id }, { status: 201 });
     } catch (error) {
         if (error instanceof ErrorCxc) return NextResponse.json({ error: error.message }, { status: error.status });

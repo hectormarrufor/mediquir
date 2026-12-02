@@ -5,6 +5,7 @@ import sequelize from '@/sequelize';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import { resolverEmpaque } from '@/app/constants/inventarioCampos';
 import { borrarBlob } from '@/app/lib/blob';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const BLOB = process.env.NEXT_PUBLIC_BLOB_BASE_URL;
 
@@ -88,6 +89,7 @@ export async function PUT(req, { params }) {
         }
 
         await t.commit();
+        await emitirRealtime('inventario:cambio', { motivo: 'producto_editado', productoId: producto.id });
 
         // El nombre del archivo es único (lleva el timestamp): si se reemplazó, la foto anterior queda huérfana en el
         // Blob si no se borra. Se hace fuera de la transacción para no retener la conexión durante el I/O de red.
@@ -122,6 +124,7 @@ export async function DELETE(req, { params }) {
         const imagenProducto = producto.imagen;
         await producto.destroy();
         await borrarBlob(imagenProducto);
+        await emitirRealtime('inventario:cambio', { motivo: 'producto_eliminado', productoId: id });
         return NextResponse.json({ message: 'Producto eliminado' }, { status: 200 });
     } catch (error) {
         console.error("Error al eliminar producto:", error);

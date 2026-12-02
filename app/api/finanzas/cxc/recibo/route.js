@@ -5,6 +5,7 @@ import { requerirNoVendedor } from '../../../_lib/acceso';
 import { primerReciboLibre } from '../../../recibos/_lib';
 import { fechaCaracas } from '@/app/constants/hora';
 import { numeroALetras } from '@/app/utils/numeroALetras';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { Recibo } = db;
@@ -71,6 +72,7 @@ export async function POST(request) {
             creadoPorId: Number(acceso.sesion?.id) || null,
         };
         const recibo = await Recibo.create({ ...datos, numero: await primerReciboLibre() });
+        await emitirRealtime('cxc:cambio', { motivo: 'recibo_cxc' });
         return NextResponse.json(recibo, { status: 201 });
     } catch (error) {
         if (error?.name === 'SequelizeUniqueConstraintError') return NextResponse.json({ error: 'Otro recibo tomó ese número a la vez: vuelve a intentar' }, { status: 409 });

@@ -7,6 +7,7 @@ import { aprobacionDisponible, marcarPorAprobar, avisarPorAprobar, nombreDeUsuar
 import { planAnulacion, anularFactura, anularFacturaDirecta, ErrorAnulacion } from '@/app/api/_lib/anularFactura';
 import { ErrorNota } from '@/app/api/_lib/notasFiscales';
 import { asegurarColumnasEmpaqueNotas, notificarCajaRetenidaPorNc } from '@/app/api/_lib/empaqueNotas';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -70,6 +71,7 @@ export async function POST(request, { params }) {
                 transaction: t,
             });
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'anulada', ventaId: venta.id, afectaCxc: true });
             return NextResponse.json({ success: true, ...r });
         }
 
@@ -79,6 +81,7 @@ export async function POST(request, { params }) {
         });
         if (diferir) for (const n of r.notas || []) if (n.id) await marcarPorAprobar('NOTA', n.id, t); // por aprobar en la misma transacción: nunca queda una nota con efectos pendientes sin aprobación
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'anulada', ventaId: venta.id, afectaCxc: true });
         for (const aviso of r.avisosPostEmpaque || []) await notificarCajaRetenidaPorNc(aviso);
         // Lo que emite un vendedor queda por aprobar (jolexi lo revisa y lo imprime)
         let porAprobar = false;

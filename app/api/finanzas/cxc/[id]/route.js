@@ -3,6 +3,7 @@ import db from '@/models';
 import { requerirNoVendedor } from '../../../_lib/acceso';
 import { recalcularCobro } from '../../../_lib/retencionesVenta';
 import { ErrorCxc, FECHA } from '../../../_lib/cxc';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { CuentaPorCobrar, Venta, sequelize } = db;
@@ -43,6 +44,7 @@ export async function PATCH(request, { params }) {
             await cuenta.reload({ transaction: t });
         }
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'cuenta_editada', ventaId: cuenta.ventaId || undefined, clienteId: cuenta.clienteId || undefined });
         return NextResponse.json({ ok: true, cuenta });
     } catch (error) {
         if (!t.finished) await t.rollback();

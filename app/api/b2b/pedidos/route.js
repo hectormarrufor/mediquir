@@ -8,6 +8,7 @@ import { requerirCliente } from '../../_lib/acceso';
 import { CONFIG_FISCAL } from '@/app/constants/empresa';
 import { tasaVigente } from '../../_lib/tasaBcv';
 import { asegurarComisionFactura } from '../../_lib/comisionesPago';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { ESTADOS_ACTIVOS, Op, creditoDeCliente, hoyCaracas, resumenPedido, ventasDelCliente } from '../_lib';
 
 export const dynamic = 'force-dynamic';
@@ -215,6 +216,7 @@ export async function POST(request) {
         await asegurarComisionFactura({ venta, transaction: t });
 
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'b2b_creado', ventaId: venta.id, afectaCxc: Boolean(aCredito) });
 
         if (enRevision) {
             try {

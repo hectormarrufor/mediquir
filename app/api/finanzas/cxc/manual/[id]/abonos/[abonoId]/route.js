@@ -3,6 +3,7 @@ import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../../../../../_lib/acceso';
 import { guardarAbonosManual, leerManual, r2, validarFecha } from '../../../../../../_lib/cxcManual';
 import { ErrorCxc } from '../../../../../../_lib/cxc';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ export async function PUT(request, { params }) {
         const abonos = cuenta.abonos.map((x, k) => (k === i ? a : x));
         await guardarAbonosManual(id, abonos, t);
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'manual_abono_editado' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         if (!t.finished) await t.rollback();
@@ -45,6 +47,7 @@ export async function DELETE(request, { params }) {
         if (!cuenta.abonos.some((a) => a.id === abonoId)) throw new ErrorCxc('Ese abono ya no existe', 404);
         await guardarAbonosManual(id, cuenta.abonos.filter((a) => a.id !== abonoId), t);
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'manual_abono_editado' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         if (!t.finished) await t.rollback();

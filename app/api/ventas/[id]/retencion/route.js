@@ -3,6 +3,7 @@ import { Abono, Cliente, CuentaPorCobrar, RetencionIva, Venta, VentaDetalle, seq
 import { requerirAdmin, requerirNoVendedor } from '../../../_lib/acceso';
 import { calcularRetencion, hoyCaracas, recalcularCobro } from '../../../_lib/retencionesVenta';
 import { avisarCliente } from '../../../_lib/avisosCliente';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,6 +106,7 @@ export async function POST(request, { params }) {
             if (Math.abs(dif) > 0.5) aviso = `Lo pagado (${dinero.toFixed(2)}) más la retención (${c.retenidoUsd.toFixed(2)}) no cuadra con la factura (${totalUsd.toFixed(2)}): diferencia de ${dif.toFixed(2)}.`;
         }
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'retencion_venta', ventaId: venta?.id, clienteId: venta?.clienteId });
         if (venta.tipoVenta === 'MAYOR') await avisarCliente(venta, 'RETENCION_CONFIRMADA', { comprobante: numeroComprobante });
         return NextResponse.json({ success: true, retencion, aviso }, { status: 201 });
     } catch (error) {
@@ -132,6 +134,7 @@ export async function DELETE(request, { params }) {
         await retencion.destroy({ transaction: t });
         await recalcularCobro(venta, t);
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'retencion_venta_eliminada', ventaId: id });
         return NextResponse.json({ success: true });
     } catch (error) {
         if (!t.finished) await t.rollback();

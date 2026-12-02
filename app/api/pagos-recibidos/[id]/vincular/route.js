@@ -7,6 +7,7 @@ import { registrarAbono, ErrorAbono } from '@/app/api/_lib/abonos';
 import { conciliarPagoTienda } from '@/app/api/_lib/pagoTienda';
 import { avisarCliente } from '@/app/api/_lib/avisosCliente';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,6 +102,8 @@ export async function POST(request, { params }) {
                 pagoSms: pago, toleranciaUsd: TOLERANCIA_SALDO_USD, transaction: t,
             });
             await t.commit();
+            await emitirRealtime('pagos:cambio', { motivo: 'vinculado_abono', ventaId: venta.id });
+            await emitirRealtime('cxc:cambio', { motivo: 'pago_vinculado', ventaId: venta.id, clienteId: venta.clienteId });
             if (venta.tipoVenta === 'MAYOR') await avisarCliente(venta, 'PAGO_RECIBIDO', { abonoUsd: r.abonoUsd, liquidada: r.liquidada, saldoRestante: r.saldoRestante, monedaCuenta: r.monedaCuenta, tasa: Number(venta.tasaCambio) });
             return NextResponse.json({ success: true, numeroDocumento: venta.numeroDocumento, abono: true, saldoRestante: r.saldoRestante, liquidada: r.liquidada });
         }
@@ -120,6 +123,8 @@ export async function POST(request, { params }) {
         if (venta.tipoVenta === 'ONLINE') {
             await conciliarPagoTienda({ venta, pago, origen: 'MANUAL', transaction: t });
             await t.commit();
+            await emitirRealtime('pagos:cambio', { motivo: 'vinculado_online', ventaId: venta.id });
+            await emitirRealtime('ventas:cambio', { motivo: 'pago_vinculado', ventaId: venta.id, afectaCxc: true });
             return NextResponse.json({ success: true, numeroDocumento: venta.numeroDocumento });
         }
 
@@ -158,6 +163,8 @@ export async function POST(request, { params }) {
         }
 
         await t.commit();
+        await emitirRealtime('pagos:cambio', { motivo: 'vinculado_contado', ventaId: venta.id });
+        await emitirRealtime('ventas:cambio', { motivo: 'pago_vinculado', ventaId: venta.id, afectaCxc: true });
         if (venta.tipoVenta === 'MAYOR') await avisarCliente(venta, 'PAGO_RECIBIDO', { abonoUsd: aDolares(montoPago, Number(venta.tasaCambio)), liquidada: true, saldoRestante: 0 });
         return NextResponse.json({ success: true, numeroDocumento: venta.numeroDocumento });
     } catch (error) {

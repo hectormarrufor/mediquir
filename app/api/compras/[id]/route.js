@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import db from '@/models/index'; 
 import { requerirStaff } from '../../inventario/_lib';
 import { rolDe } from '@/app/constants/roles';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 const { sequelize, FacturaCompra, EntradaInventario, Producto, MovimientoFinanciero, CuentaPorPagar, Proveedor, RetencionIva, User, Empleado, NotaFiscal, Correlativo } = db;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -122,6 +123,8 @@ export async function DELETE(request, { params }) {
         await facturaAMatar.destroy({ transaction: t });
 
         await t.commit();
+        await emitirRealtime('compras:cambio', { motivo: 'compra_eliminada', compraId: facturaAMatar.id });
+        await emitirRealtime('inventario:cambio', { motivo: 'compra_eliminada' });
 
         return NextResponse.json({ 
             success: true, 

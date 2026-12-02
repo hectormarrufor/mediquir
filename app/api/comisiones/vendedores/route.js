@@ -3,6 +3,7 @@ import db from '@/models';
 import { requerirNoVendedor, rolDe } from '../../_lib/acceso';
 import { requerirStaff } from '../../inventario/_lib';
 import { formatearTelefono } from '@/app/constants/identificacion';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { VendedorComision } = db;
@@ -35,6 +36,7 @@ export async function POST(request) {
         let telefono = null;
         if (String(b.telefono || '').trim()) { const t = formatearTelefono(b.telefono); if (!t.valor) return NextResponse.json({ error: `El teléfono no es válido (${t.motivo})` }, { status: 400 }); telefono = t.valor; }
         const v = await VendedorComision.create({ nombre, porcentaje, notas: String(b.notas || '').trim() || null, telefono });
+        await emitirRealtime('cxc:cambio', { motivo: 'vendedor_creado' });
         return NextResponse.json({ ok: true, vendedor: v }, { status: 201 });
     } catch (error) {
         console.error('Alta de vendedor a comisión:', error);
@@ -60,6 +62,7 @@ export async function PATCH(request) {
             else { const t = formatearTelefono(b.telefono); if (!t.valor) return NextResponse.json({ error: `El teléfono no es válido (${t.motivo})` }, { status: 400 }); c.telefono = t.valor; }
         }
         await v.update(c);
+        await emitirRealtime('cxc:cambio', { motivo: 'vendedor_editado' });
         return NextResponse.json({ ok: true, vendedor: v });
     } catch (error) {
         if (error?.name === 'SequelizeUniqueConstraintError') return NextResponse.json({ error: 'Ya existe un vendedor con ese nombre' }, { status: 409 });

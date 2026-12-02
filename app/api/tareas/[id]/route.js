@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { notificarCabezas, notificarUsuario, notificarUsuarios } from '@/app/handlers/notificar';
 import { ESTADOS, PRIORIDADES, corto } from '@/app/constants/tareas';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { Tarea, FECHA_ISO, INCLUIR_PERSONAS, anotar, asignablesDe, contarComentarios, limpiarSubtareas, puedeVer, requerirPersonal, serializar } from '../_lib';
 
 export const dynamic = 'force-dynamic';
@@ -156,6 +157,7 @@ export async function PATCH(request, { params }) {
         for (const enviar of avisos) await avisar(enviar);
         const conteo = await contarComentarios([tarea.id]);
         await tarea.reload({ include: INCLUIR_PERSONAS });
+        await emitirRealtime('tareas:cambio', { motivo: 'editada', tareaId: tarea.id });
         return NextResponse.json({ success: true, tarea: serializar(tarea, conteo.get(tarea.id) || 0), antes });
     } catch (error) {
         if (error instanceof ErrorTarea) return NextResponse.json({ error: error.message }, { status: error.status });
@@ -178,6 +180,7 @@ export async function DELETE(request, { params }) {
         if (asignadoAId && asignadoAId !== ctx.userId) {
             await avisar(() => notificarUsuario(asignadoAId, { title: 'Tarea eliminada 🗑️', body: `${ctx.nombre} eliminó la tarea "${titulo}".`, url: '/superuser', tipo: 'Info' }));
         }
+        await emitirRealtime('tareas:cambio', { motivo: 'eliminada', tareaId: tarea.id });
         return NextResponse.json({ success: true });
     } catch (error) {
         if (error instanceof ErrorTarea) return NextResponse.json({ error: error.message }, { status: error.status });

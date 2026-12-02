@@ -31,7 +31,7 @@ export async function emitirRealtime(evento, payload = {}) {
         const pusher = obtenerPusher();
         if (!pusher) return false;
         const envio = pusher.trigger(CANAL_OPERACION, evento, { ts: Date.now(), ...payload });
-        const limite = new Promise((resolve) => setTimeout(resolve, 2500));
+        const limite = new Promise((resolve) => setTimeout(resolve, 1500));
         await Promise.race([envio, limite]);
         return true;
     } catch (err) {

@@ -8,6 +8,7 @@ import { aBolivaresExacto, retencionCompra } from '@/app/constants/facturacion';
 import { exacto, formatoExacto } from '@/app/helpers/sinRedondeo';
 import { fechaCaracas } from '@/app/constants/hora';
 import { notificarCabezas } from '@/app/handlers/notificar';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { siguienteComprobante, usarComprobanteManual, periodoDe, marcarRetencionPendiente } from '../_lib/retenciones';
 import { ErrorNumeracion } from '../_lib/numeracion';
 import { buscarCompraDuplicada } from '../_lib/compraDuplicada';
@@ -407,6 +408,8 @@ export async function POST(request) {
             }
 
             await t.commit();
+            await emitirRealtime('compras:cambio', { motivo: 'compra_creada' });
+            await emitirRealtime('inventario:cambio', { motivo: 'compra_creada' });
 
             // Aprendizaje: los renglones que vinieron de la factura leída con IA y que la persona enlazó a un producto quedan
             // recordados para este proveedor (la próxima factura los propone solos). Va fuera de la transacción: si la tabla

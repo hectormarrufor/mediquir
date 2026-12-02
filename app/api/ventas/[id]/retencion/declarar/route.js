@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Venta, sequelize } from '@/models';
 import { requerirNoVendedor } from '../../../../_lib/acceso';
 import { declararRetencion } from '../../../../_lib/retencionesVenta';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,7 @@ export async function POST(request, { params }) {
         if (!venta) { await t.rollback(); return NextResponse.json({ error: 'Venta no encontrada' }, { status: 404 }); }
         const retencion = await declararRetencion({ venta, porcentaje: 75, transaction: t });
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'retencion_declarada', ventaId: venta?.id, clienteId: venta?.clienteId });
         return NextResponse.json({ success: true, retencion }, { status: 201 });
     } catch (error) {
         if (!t.finished) await t.rollback();

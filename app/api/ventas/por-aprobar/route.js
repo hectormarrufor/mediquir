@@ -5,6 +5,7 @@ import { puedeAprobar, aprobar, avisarAprobado } from '@/app/api/_lib/aprobacion
 import { aplicarEfectosVenta, avisarPedidoMayor, ErrorEfectos } from '@/app/api/_lib/efectosVenta';
 import { aplicarEfectosNota, ErrorNota } from '@/app/api/_lib/notasFiscales';
 import { asegurarColumnasEmpaqueNotas, notificarCajaRetenidaPorNc } from '@/app/api/_lib/empaqueNotas';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,6 +66,11 @@ export async function POST(request) {
         if (!ok) { await t.rollback(); return NextResponse.json({ error: 'Ese documento ya no está por aprobar' }, { status: 409 }); }
         const efectos = tipo === 'VENTA' ? await aplicarEfectosVenta({ ventaId: id, transaction: t }) : await aplicarEfectosNota({ notaId: id, transaction: t });
         await t.commit();
+        await emitirRealtime('ventas:cambio', {
+            motivo: 'aprobacion',
+            ventaId: tipo === 'VENTA' ? id : undefined,
+            afectaCxc: true,
+        });
         if (tipo === 'VENTA' && efectos.aplicado) await avisarPedidoMayor(efectos.venta);
         if (tipo === 'NOTA' && efectos.avisoPostEmpaque) await notificarCajaRetenidaPorNc(efectos.avisoPostEmpaque);
         await avisarAprobado({ tipo, id, aprobadorId: Number(a.sesion.id) }); // el vendedor se entera: ya puede imprimirla

@@ -7,6 +7,7 @@ import { ErrorNumeracion } from '../../_lib/numeracion';
 import { pagarCuenta, metodoValido, referenciaDePago, fechaDePago, ErrorPago } from '../../_lib/pagosCompra';
 import { CONFIG_FISCAL } from '@/app/constants/empresa';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,6 +62,7 @@ export async function POST(request) {
         if (!pagos.length && !retencion) throw new ErrorPago('Esas facturas ya están pagadas y no tienen nada que retener', 409);
 
         await t.commit();
+        await emitirRealtime('compras:cambio', { motivo: 'compras_pagar_lote' });
         return NextResponse.json({
             success: true, retencion, pagos,
             totalUsd: r2(pagos.reduce((a, p) => a + p.montoUsd, 0)), totalBs: r2(pagos.reduce((a, p) => a + p.montoBs, 0)),

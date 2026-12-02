@@ -5,6 +5,7 @@ import { recalcularCobro } from '../../../../_lib/retencionesVenta';
 import { ErrorCxc, FECHA } from '../../../../_lib/cxc';
 import { tasaDelDia } from '../../../../_lib/tasaBcv';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { Abono, Venta, CuentaPorCobrar, MovimientoFinanciero, RetencionIva, sequelize } = db;
@@ -58,6 +59,7 @@ export async function PUT(request, { params }) {
         }
         await recalcularCobro(venta, t);
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'abono_modificado' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         if (!t.finished) await t.rollback();
@@ -81,6 +83,7 @@ export async function DELETE(request, { params }) {
         await abono.destroy({ transaction: t });
         await recalcularCobro(venta, t);
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'abono_modificado' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         if (!t.finished) await t.rollback();

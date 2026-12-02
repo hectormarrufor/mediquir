@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Abono, Cliente, CuentaPorCobrar, SalidaInventario, Venta, sequelize } from '@/models';
 import { notificarTodos } from '@/app/handlers/notificar';
 import { requerirCliente } from '../../../../_lib/acceso';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -32,6 +33,7 @@ export async function POST(request, { params }) {
         await venta.save({ transaction: t });
         await SalidaInventario.update({ estado: 'Cancelada' }, { where: { ventaId: venta.id }, transaction: t });
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'b2b_cancelado', ventaId: venta.id, afectaCxc: true });
 
         try {
             const cliente = await Cliente.findByPk(acceso.clienteId, { attributes: ['nombre'] });

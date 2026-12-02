@@ -4,6 +4,7 @@ import { requerirNoVendedor } from '../../../_lib/acceso';
 import { tasaVigente, tasaDelDia } from '../../../_lib/tasaBcv';
 import { pagarCuenta, metodoValido, referenciaDePago, fechaDePago, ErrorPago } from '../../../_lib/pagosCompra';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const { sequelize, FacturaCompra, CuentaPorPagar } = db;
 
@@ -39,6 +40,7 @@ export async function POST(request, { params }) {
         const r = await pagarCuenta({ factura, cxp, monto, moneda, metodoPago, referencia, tasa, fecha }, t);
 
         await t.commit();
+        await emitirRealtime('compras:cambio', { motivo: 'compra_pago', compraId: factura.id });
         return NextResponse.json({ success: true, liquidada: r.liquidada, saldoRestante: r.saldoRestante, moneda: cxp.moneda });
     } catch (error) {
         if (!t.finished) await t.rollback();

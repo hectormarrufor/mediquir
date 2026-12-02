@@ -3,6 +3,7 @@ import { Presupuesto, Cliente, Producto, Marca } from '@/models';
 import { requerirStaff } from '../../inventario/_lib';
 import { numeroDe } from '../_lib';
 import { armarPresupuesto } from '../_armar';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const idDe = (id) => {
     const n = Number(String(id).replace(/^P-/i, ''));
@@ -47,6 +48,7 @@ export async function PUT(request, { params }) {
         const { error, datos } = await armarPresupuesto(await request.json());
         if (error) return NextResponse.json({ error }, { status: 400 });
         await presupuesto.update(datos);
+        await emitirRealtime('presupuestos:cambio', { motivo: 'editado' });
         return NextResponse.json({ ...presupuesto.toJSON(), numero: numeroDe(presupuesto.id) });
     } catch (error) {
         console.error('Presupuesto (modificar):', error);

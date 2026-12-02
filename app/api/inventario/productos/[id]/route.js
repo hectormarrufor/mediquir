@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requerirStaff, puedeEditarInventario } from '../../_lib';
 import { aplicarLote } from '../_lote';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // PATCH /api/inventario/productos/:id   { cambios: { stockAlmacen: 40 }, esperado: { stockAlmacen: 42 } }
 // Edición de una celda (o varias del mismo producto). `esperado.stockAlmacen` activa el control de concurrencia.
@@ -26,6 +27,7 @@ export async function PATCH(request, { params }) {
                 { status: 409 }
             );
         }
+        await emitirRealtime('inventario:cambio', { motivo: 'producto_celda', productoId: id });
         return NextResponse.json({ row: fila, grupos: r.grupos });
     } catch (err) {
         console.error('Error actualizando producto:', err);

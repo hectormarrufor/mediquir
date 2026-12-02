@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../../../../_lib/acceso';
 import { ErrorCxc } from '../../../../../_lib/cxc';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +28,7 @@ export async function PUT(request, { params }) {
         }
         if (quitar.length) await sequelize.query(`DELETE FROM "GrupoCobranzaClientes" WHERE "grupoId" = :id AND "clienteId" IN (:quitar)`, { replacements: { id, quitar }, transaction: t });
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'grupo_clientes' });
         return NextResponse.json({ ok: true, agregados: agregar.length, quitados: quitar.length });
     } catch (error) {
         if (!t.finished) await t.rollback();

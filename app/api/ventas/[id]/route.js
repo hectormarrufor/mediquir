@@ -262,10 +262,12 @@ export async function PUT(request, { params }) {
             if (accion === 'CONFIRMAR_PAGO') {
                 await confirmarPagoManual({ venta, referencia: body.referencia, transaction: t });
                 await t.commit();
+                await emitirRealtime('ventas:cambio', { motivo: 'pago_tienda', ventaId: venta.id, afectaCxc: true });
                 return NextResponse.json({ success: true, message: 'Pago confirmado: el pedido quedó pagado y el ingreso asentado' });
             }
             await cancelarPedidoTienda({ venta, estado: 'RECHAZADO', nota: String(body.nota || 'Pago no encontrado en el banco: pedido cancelado').slice(0, 300), transaction: t });
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'pago_tienda_rechazado', ventaId: venta.id, afectaCxc: true });
             return NextResponse.json({ success: true, message: 'Pedido cancelado: el pago no existía y el stock volvió al inventario' });
         }
 
@@ -289,6 +291,7 @@ export async function PUT(request, { params }) {
                 r = await convertirAFactura({ venta, transaction: t, ...datosCopia });
             }
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'convertida_factura', ventaId: venta.id, afectaCxc: true });
             return NextResponse.json({ success: true, ...r });
         }
 
@@ -506,6 +509,7 @@ export async function PUT(request, { params }) {
                 ).catch(() => null);
             }
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'datos_envio', ventaId: venta.id, afectaCxc: true });
             // El cliente se entera cuando ya hay empresa de transporte (o cambia)
             if (venta.quienRetira && venta.quienRetira !== transporteAntes && venta.tipoVenta === 'MAYOR') await avisarCliente(venta, 'TRANSPORTE');
             return NextResponse.json({ success: true, totalFinal: venta.totalFinal, quienRetira: venta.quienRetira });
@@ -671,6 +675,7 @@ export async function PUT(request, { params }) {
             await venta.save({ transaction: t });
             await asentarCobroTienda({ venta, referencia: String(body.referencia || '').trim().slice(0, 60) || null, metodoPago, detalle: 'cobrado en tienda', transaction: t });
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'cobro_tienda', ventaId: venta.id, afectaCxc: true });
             return NextResponse.json({ success: true, message: 'Cobro registrado: el pedido quedó pagado' });
         }
 
@@ -701,6 +706,7 @@ export async function PUT(request, { params }) {
                 if (ultimo) await ultimo.update({ notas: [ultimo.notas, MARCA_CIERRE].filter(Boolean).join(' ') }, { transaction: t });
             }
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'abono', ventaId: venta.id, afectaCxc: true });
             if (venta.tipoVenta === 'MAYOR') {
                 await avisarCliente(venta, 'PAGO_RECIBIDO', { abonoUsd: abonoRegistrado.abonoUsd, liquidada: abonoRegistrado.liquidada, saldoRestante: abonoRegistrado.saldoRestante, monedaCuenta: abonoRegistrado.monedaCuenta, tasa: Number(venta.tasaCambio) });
             }
@@ -759,6 +765,7 @@ export async function DELETE(request, { params }) {
         const { archivos, controles, resumen } = await eliminarVenta({ venta: ventaAMatar, transaction: t });
 
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'eliminada', ventaId: ventaAMatar.id, afectaCxc: true });
 
         // Archivos del Blob (comprobantes de retención y fotos de empaque): fuera de la transacción para no retenerla durante la red
         let archivosBorrados = 0;

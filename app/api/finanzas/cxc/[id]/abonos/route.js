@@ -3,6 +3,7 @@ import db from '@/models';
 import { avisarCliente } from '../../../../_lib/avisosCliente';
 import { requerirNoVendedor } from '../../../../_lib/acceso';
 import { aUsd, ErrorCxc, registrarAbonoCxc } from '../../../../_lib/cxc';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { sequelize } = db;
@@ -21,6 +22,11 @@ export async function POST(request, { params }) {
             tipo: b.tipo === 'AJUSTE' ? 'AJUSTE' : 'ABONO', retencion: Boolean(b.retencion), cierraFactura: Boolean(b.cierraFactura), transaction: t,
         });
         await t.commit();
+        await emitirRealtime('cxc:cambio', {
+            motivo: 'abono',
+            ventaId: r.cuenta?.ventaId || undefined,
+            clienteId: r.cuenta?.clienteId || undefined,
+        });
         if (b.tipo !== 'AJUSTE' && Number(b.monto) > 0 && !/retenci|nota de cr/i.test(String(b.metodo || ''))) {
             try {
                 const venta = await db.Venta.findByPk(r.cuenta.ventaId);

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Op } from 'sequelize';
 import { Marca, Producto } from '@/models';
 import { puedeEditarInventario, requerirStaff } from '../_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,6 +80,7 @@ export async function POST(request) {
             if (stockReal === '' || stockReal == null || !Number.isFinite(n) || n < 0) return NextResponse.json({ error: 'Escribe la cantidad contada (0 o más)' }, { status: 400 });
             await producto.update({ stockAlmacen: Math.round(n * 100) / 100, inventarioAuditado: true, inventarioAuditadoAt: new Date(), inventarioAuditadoPorId: Number(sesion.id) });
         }
+        await emitirRealtime('inventario:cambio', { motivo: 'auditoria_stock', productoId: producto.id });
         return NextResponse.json({ success: true, auditado: Boolean(producto.inventarioAuditado), stock: Number(producto.stockAlmacen) });
     } catch (e) {
         console.error('Auditoría de stock (guardar):', e);

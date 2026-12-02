@@ -4,6 +4,7 @@ import db from '@/models/index';
 import { notificarTodos, notificarCabezas } from '@/app/handlers/notificar';
 import { fechaHoraCaracas } from '@/app/constants/hora';
 import { conciliarPendientesConPago } from '@/app/api/_lib/pagoTienda';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { Op } from 'sequelize';
 
 // Helpers de conversión de fecha bancaria (Permanecen idénticos)
@@ -208,6 +209,7 @@ export async function POST(request) {
                 console.error('[Mediquir] No se pudo emparejar el pago con compras por verificar:', errorConciliacion.message);
             }
 
+            await emitirRealtime('pagos:cambio', { motivo: 'pagomovil_recibido' });
             return NextResponse.json({ success: true, message: `Pago registrado con éxito por ${dispositivoOrigen}` });
         } else {
             console.warn(`[Mediquir] No se pudo leer el pago (${bancoIdentificado || 'Desconocido'}): ${mensajeCompleto.slice(0, 200)}`);

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../../../_lib/acceso';
 import { ErrorCxc } from '../../../../_lib/cxc';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,7 @@ export async function PATCH(request, { params }) {
         if (otro.length) throw new ErrorCxc('Ya hay un grupo con ese nombre', 409);
         const [, meta] = await sequelize.query(`UPDATE "GruposCobranza" SET nombre = :nombre, "updatedAt" = now() WHERE id = :id`, { replacements: { nombre, id } });
         if (!meta?.rowCount) throw new ErrorCxc('Grupo no encontrado', 404);
+        await emitirRealtime('cxc:cambio', { motivo: 'grupo_eliminado' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         if (error instanceof ErrorCxc) return NextResponse.json({ error: error.message }, { status: error.status });
@@ -35,6 +37,7 @@ export async function DELETE(request, { params }) {
         const id = await leerId(params);
         const [, meta] = await sequelize.query(`DELETE FROM "GruposCobranza" WHERE id = :id`, { replacements: { id } });
         if (!meta?.rowCount) throw new ErrorCxc('Grupo no encontrado', 404);
+        await emitirRealtime('cxc:cambio', { motivo: 'grupo_eliminado' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         if (error instanceof ErrorCxc) return NextResponse.json({ error: error.message }, { status: error.status });

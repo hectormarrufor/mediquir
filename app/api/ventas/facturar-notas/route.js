@@ -7,6 +7,7 @@ import { tasaVigente, tasaDelDia } from '@/app/api/_lib/tasaBcv';
 import { ErrorConversion } from '@/app/api/_lib/convertirFactura';
 import { planFacturacion, facturarNotas, MAX_RENGLONES } from '@/app/api/_lib/facturarNotas';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { Venta, CuentaPorCobrar, VentaDetalle } = db;
@@ -77,6 +78,7 @@ export async function POST(request) {
         if (!tasa) throw new ErrorConversion(fecha ? `No hay tasa BCV registrada para el ${fecha.split('-').reverse().join('/')}` : 'No hay una tasa BCV vigente registrada', 409);
         const r = await facturarNotas({ ...comun, copias: Array.isArray(b.copias) ? b.copias : [], fecha, tasa, usuarioId: Number(acceso.sesion.id) || null, transaction: t });
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'facturar_notas', afectaCxc: true });
         return NextResponse.json({ success: true, ...r });
     } catch (error) {
         if (t && !t.finished) await t.rollback();

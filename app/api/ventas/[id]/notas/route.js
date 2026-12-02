@@ -7,6 +7,7 @@ import { ErrorNota, emitirNotaVenta, notasDeVenta, calcularDiferencial, emitirNo
 import { tasaVigente } from '@/app/api/_lib/tasaBcv';
 import { avisarCliente } from '@/app/api/_lib/avisosCliente';
 import { asegurarColumnasEmpaqueNotas, notificarCajaRetenidaPorNc } from '@/app/api/_lib/empaqueNotas';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,6 +72,7 @@ export async function POST(request, { params }) {
             : await emitirNotaVenta({ venta, tipo, renglones, motivo, devuelveInventario: Boolean(devuelveInventario), afectaCxc: typeof afectaCxc === 'boolean' ? afectaCxc : true, otrasFacturasIds, usuarioId: Number(acceso.sesion.id) || null, transaction: t, numeroManual: numeroNota || null, numeroControl: numeroControl || null, fecha: fecha || null, diferir, permitirControl: !esVend && huecoControl === true });
         if (diferir) await marcarPorAprobar('NOTA', nota.id, t); // por aprobar en la misma transacción
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'nota', ventaId: venta.id, afectaCxc: true });
         if (nota._avisoPostEmpaque) await notificarCajaRetenidaPorNc(nota._avisoPostEmpaque);
         let porAprobar = false;
         if (esVend) {

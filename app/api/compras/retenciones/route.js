@@ -6,6 +6,7 @@ import { retenerFacturas, proximoComprobante, ErrorRetencion } from '../../_lib/
 import { ErrorNumeracion } from '../../_lib/numeracion';
 import { CONFIG_FISCAL } from '@/app/constants/empresa';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,6 +67,7 @@ export async function POST(request) {
         const body = await request.json();
         const r = await retenerFacturas({ facturaIds: body.facturaIds, porcentaje: body.porcentaje, fecha: body.fecha, registradoPorId: Number(acceso.sesion?.id) || null, comprobanteManual: body.comprobante || null }, t);
         await t.commit();
+        await emitirRealtime('compras:cambio', { motivo: 'compra_retencion' });
         return NextResponse.json({ success: true, ...r });
     } catch (error) {
         if (!t.finished) await t.rollback();
@@ -82,6 +84,7 @@ export async function DELETE(request) {
         const { facturaId } = await request.json();
         const borradas = await RetencionIva.destroy({ where: { facturaCompraId: String(facturaId || ''), tipo: 'COMPRA', estado: 'PENDIENTE', comprobante: null } });
         if (!borradas) return NextResponse.json({ error: 'Esa factura no tiene una retención pendiente' }, { status: 404 });
+        await emitirRealtime('compras:cambio', { motivo: 'compra_retencion_eliminada' });
         return NextResponse.json({ success: true });
     } catch (error) {
         return responderError(error, 'Retenciones (descartar):');

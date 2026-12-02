@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requerirNoVendedor } from '@/app/api/_lib/acceso';
 import { notificarUsuario } from '@/app/handlers/notificar';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { calcularFactura } from '@/app/constants/facturacion';
 import db from '@/models/index';
 
@@ -93,6 +94,7 @@ export async function POST(request, { params }) {
             await recalcular(venta, t);
             await venta.save({ transaction: t });
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'revision_ajuste', ventaId: venta.id, afectaCxc: true });
             return NextResponse.json({ success: true, totalFinal: Number(venta.totalFinal) });
         }
 
@@ -115,6 +117,7 @@ export async function POST(request, { params }) {
             const usuario = await User.findOne({ where: { clienteId: venta.clienteId }, attributes: ['id'], transaction: t });
             aviso = { usuarioId: usuario?.id, numero: venta.numeroDocumento, ventaId: venta.id, nota: venta.revisionNota, total: totalUsd };
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'revision_confirmada', ventaId: venta.id, afectaCxc: true });
         } else {
             throw new ErrorRevision('Acción no válida');
         }

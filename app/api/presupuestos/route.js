@@ -3,6 +3,7 @@ import { Presupuesto, Cliente } from '@/models';
 import { requerirStaff } from '../inventario/_lib';
 import { numeroDe } from './_lib';
 import { armarPresupuesto } from './_armar';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const plano = (p) => ({ ...p.toJSON(), numero: numeroDe(p.id) });
 
@@ -32,6 +33,7 @@ export async function POST(request) {
         if (error) return NextResponse.json({ error }, { status: 400 });
         const presupuesto = await Presupuesto.create({ ...datos, creadoPorId: Number(acceso.sesion.id) || null });
 
+        await emitirRealtime('presupuestos:cambio', { motivo: 'creado' });
         return NextResponse.json(plano(presupuesto), { status: 201 });
     } catch (error) {
         console.error('Presupuestos (crear):', error);

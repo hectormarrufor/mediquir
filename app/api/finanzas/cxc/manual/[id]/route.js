@@ -3,6 +3,7 @@ import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../../../_lib/acceso';
 import { leerManual, r2 } from '../../../../_lib/cxcManual';
 import { ErrorCxc, FECHA } from '../../../../_lib/cxc';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +43,7 @@ export async function PATCH(request, { params }) {
             await sequelize.query(`UPDATE "CuentasManuales" SET ${llaves.map((k) => `"${k}" = :${k}`).join(', ')}, "updatedAt" = now() WHERE id = :id`, { replacements: { ...c, id: Number(id) }, transaction: t });
         }
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'manual_editada' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         if (!t.finished) await t.rollback();
@@ -60,6 +62,7 @@ export async function DELETE(request, { params }) {
         const cuenta = await leerManual(id);
         if (cuenta.abonos.length) throw new ErrorCxc('Esta cuenta ya tiene abonos: no se puede borrar', 409);
         await sequelize.query(`DELETE FROM "CuentasManuales" WHERE id = :id`, { replacements: { id: Number(id) } });
+        await emitirRealtime('cxc:cambio', { motivo: 'manual_eliminada' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         if (error instanceof ErrorCxc) return NextResponse.json({ error: error.message }, { status: error.status });

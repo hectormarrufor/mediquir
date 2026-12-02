@@ -7,6 +7,7 @@ import { INCLUDES, filaProducto, tagsPorProducto, requerirStaff, puedeEditarInve
 import { leerParametros, construirWhere } from './_consulta';
 import { obtenerEntradas, idsDeEntradas, contarProductos } from './_entradas';
 import { aplicarLote } from './_lote';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const TOPE_EXPORTACION = 5000;
 
@@ -80,6 +81,7 @@ export async function PATCH(request) {
         const { items } = await request.json();
         const resultado = await aplicarLote(items);
         if (resultado.error) return NextResponse.json({ error: resultado.error }, { status: resultado.status || 400 });
+        await emitirRealtime('inventario:cambio', { motivo: 'lote_editado' });
         return NextResponse.json(resultado);
     } catch (err) {
         console.error('Error en edición masiva de inventario:', err);

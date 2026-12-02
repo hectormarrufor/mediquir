@@ -3,6 +3,7 @@ import sequelize from '@/sequelize';
 import { CambioPrecio, Producto, User, Empleado } from '@/models';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import { puedeCambiarPrecios, historialDisponible } from '@/app/api/_lib/preciosAcceso';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,6 +72,7 @@ export async function POST(request) {
             const nuevo = await CambioPrecio.create({ productoId: cambio.productoId, campo: cambio.campo, precioAnterior: cambio.precioNuevo, precioNuevo: restaurado, usuarioId, motivo: `Reversión del cambio #${cambio.id}`, revierteId: cambio.id }, { transaction: t });
             await cambio.update({ revertidoAt: new Date(), revertidoPorId: usuarioId }, { transaction: t });
             await t.commit();
+        await emitirRealtime('inventario:cambio', { motivo: 'precio_cambiado' });
             return NextResponse.json({ success: true, revertido: { id: nuevo.id, campo: cambio.campo, precio: restaurado } });
         }
 
@@ -100,6 +102,7 @@ export async function POST(request) {
             guardados.push({ id: f.id, campo: c.campo, anterior: c.anterior, nuevo: c.nuevo });
         }
         await t.commit();
+        await emitirRealtime('inventario:cambio', { motivo: 'precio_cambiado' });
         return NextResponse.json({ success: true, cambios: guardados });
     } catch (error) {
         if (!t.finished) await t.rollback();

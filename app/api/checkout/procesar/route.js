@@ -8,6 +8,7 @@ import { tasaVigente } from '../../_lib/tasaBcv';
 import { calcularFactura, precioVentaWeb, aBolivares } from '@/app/constants/facturacion';
 import { formatearTelefono } from '@/app/constants/identificacion';
 import { presentacionDe } from '@/app/constants/presentaciones';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { inicioDiaCaracas } from '@/app/constants/hora';
 import { conciliarPagoTienda, TOLERANCIA_BS } from '../../_lib/pagoTienda';
 
@@ -299,6 +300,10 @@ export async function POST(req) {
         if (pagoEncontrado) await conciliarPagoTienda({ venta: nuevaVenta, pago: pagoEncontrado, origen: 'CHECKOUT', transaction });
 
         await transaction.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'web_creada', ventaId: nuevaVenta.id, afectaCxc: true });
+        if (pagoEncontrado || porVerificar) {
+            await emitirRealtime('pagos:cambio', { motivo: 'web_pago', ventaId: nuevaVenta.id });
+        }
 
         if (requierePagoOnline) {
             await registrarIntento({

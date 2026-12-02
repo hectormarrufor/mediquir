@@ -6,6 +6,7 @@ import { tasaVigente } from '@/app/api/_lib/tasaBcv';
 import { registrarAbono, ErrorAbono } from '@/app/api/_lib/abonos';
 import { notificarCabezas } from '@/app/handlers/notificar';
 import { avisarCliente } from '../../../../_lib/avisosCliente';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -106,6 +107,8 @@ export async function POST(request, { params }) {
         }
 
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'b2b_pago', ventaId: venta.id, afectaCxc: true });
+        await emitirRealtime('pagos:cambio', { motivo: 'b2b_pago', ventaId: venta.id });
         resultado = r;
         aviso = {
             title: r.liquidada ? '✅ Cliente B2B liquidó una factura' : '💵 Abono de cliente B2B',

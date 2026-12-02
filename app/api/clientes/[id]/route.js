@@ -8,6 +8,7 @@ import { creditoDeCliente, estadoCobro, hoyCaracas, ventasDelCliente } from '../
 import { filtrarCambiosCliente } from '@/app/constants/clienteCampos';
 import { asociarCuentasPendientesDelCliente } from '@/app/api/_lib/comisionesPago';
 import { borrarBlob, borrarSiReemplazado } from '@/app/lib/blob';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 const USD = `(CASE WHEN "moneda" = 'BS' THEN "totalFinal" / NULLIF("tasaCambio", 0) ELSE "totalFinal" END)`;
 
@@ -127,6 +128,7 @@ export async function PUT(req, { params }) {
             await cliente.update(cambios);
         }
         await borrarSiReemplazado(imagenAnterior, cambios.imagen);
+        await emitirRealtime('clientes:cambio', { motivo: 'editado', clienteId: cliente.id });
 
         return NextResponse.json({ message: 'Cliente actualizado exitosamente', cliente, comisionesAsociadas }, { status: 200 });
     } catch (error) {
@@ -157,6 +159,7 @@ export async function DELETE(req, { params }) {
         const imagenCliente = cliente.imagen;
         await cliente.destroy();
         await borrarBlob(imagenCliente);
+        await emitirRealtime('clientes:cambio', { motivo: 'eliminado', clienteId: id });
 
         return NextResponse.json({ message: 'Cliente eliminado exitosamente' }, { status: 200 });
     } catch (error) {

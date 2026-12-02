@@ -3,6 +3,7 @@ import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../../_lib/acceso';
 import { r2, validarFecha } from '../../../_lib/cxcManual';
 import { ErrorCxc } from '../../../_lib/cxc';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,7 @@ export async function POST(request) {
              VALUES (:clienteId, :cliente, :concepto, :monto, :fecha, :vence, :obs, now(), now()) RETURNING id`,
             { replacements: { clienteId, cliente, concepto, monto, fecha, vence, obs: String(b.observacion || '').trim().slice(0, 500) || null } },
         );
+        await emitirRealtime('cxc:cambio', { motivo: 'manual_creada', clienteId: fila.clienteId || undefined });
         return NextResponse.json({ ok: true, id: fila.id, relacionada: Boolean(clienteId) }, { status: 201 });
     } catch (error) {
         if (error instanceof ErrorCxc) return NextResponse.json({ error: error.message }, { status: error.status });

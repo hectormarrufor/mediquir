@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Producto, Categoria, Marca, GrupoEquivalencia, Tag } from '@/models';
 import sequelize from '@/sequelize';
 import { requerirStaff } from '@/app/api/inventario/_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { precioVentaWeb, preciosBase, precioUnitario } from '@/app/constants/facturacion';
 import { rolDe } from '@/app/constants/roles';
 import { resolverEmpaque } from '@/app/constants/inventarioCampos';
@@ -135,6 +136,7 @@ export async function POST(req) {
 
         // 4. Si todo salió perfecto, confirmamos (Commit)
         await t.commit();
+        await emitirRealtime('inventario:cambio', { motivo: 'producto_creado', productoId: nuevoProducto.id });
         
         return NextResponse.json({ 
             message: 'Producto creado exitosamente', 

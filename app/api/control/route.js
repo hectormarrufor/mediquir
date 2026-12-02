@@ -9,6 +9,7 @@ import { Venta, NotaFiscal } from '@/models';
 import { FormaAnulada } from '@/models';
 import { notificarAdmins } from '@/app/handlers/notificar';
 import { nombreDeUsuario } from '@/app/api/_lib/aprobacion';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +49,7 @@ export async function POST(request) {
             if (esVend) throw new ErrorNumeracion('Solo administración puede anotar una forma dañada', 403);
             const texto = await anotarHuecoDanado({ numero, usuarioId: Number(sesion.sesion.id) || null, transaction: t });
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'control_hueco' });
             return NextResponse.json({ success: true, anotado: texto });
         }
         if (esVend) {
@@ -65,6 +67,7 @@ export async function POST(request) {
             await FormaAnulada.findOrCreate({ where: { numero: n }, defaults: { motivo: `Forma dañada antes de imprimir ${String(documento || '').slice(0, 60)}`.trim(), usuarioId: Number(sesion.sesion.id) || null }, transaction: t });
             const [siguiente] = await controlesLibres(1, t);
             await t.commit();
+            await emitirRealtime('ventas:cambio', { motivo: 'control_danado' });
             if (esVend) {
                 const quien = await nombreDeUsuario(sesion.sesion.id).catch(() => null);
                 await notificarAdmins({ title: 'Forma dañada 🧾', body: `${quien || 'Un vendedor'} marcó como dañada la forma con el control ${libre} al imprimir ${String(documento || 'un documento').slice(0, 60)}. Quedó anotada como forma anulada.`, url: '/superuser/ventas/controles', tipo: 'Info' }).catch(() => {});
@@ -75,6 +78,7 @@ export async function POST(request) {
         // Decidir sobre un hueco de control es de administración: un vendedor nunca manda `hueco` ni `ignorarHuecos`
         const r = await asignarControl({ origen, id, reasignar: Boolean(reasignar), hueco: esVend ? null : (hueco || null), ignorarHuecos: esVend ? false : Boolean(ignorarHuecos), transaction: t });
         await t.commit();
+        await emitirRealtime('ventas:cambio', { motivo: 'control_asignado', ventaId: origen === 'VENTA' ? id : undefined });
         if (reasignar && esVend) {
             const quien = await nombreDeUsuario(sesion.sesion.id).catch(() => null);
             await notificarAdmins({ title: 'Forma dañada 🧾', body: `${quien || 'Un vendedor'} reportó forma dañada al imprimir y tomó el siguiente control (${r.control || ''}).`, url: '/superuser/ventas/controles', tipo: 'Info' }).catch(() => {});

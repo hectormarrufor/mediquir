@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { FacturaCompra, NotaFiscal, sequelize } from '@/models';
 import { requerirNoVendedor } from '@/app/api/_lib/acceso';
 import { ErrorNota, registrarNotaCompra } from '@/app/api/_lib/notasFiscales';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +39,7 @@ export async function POST(request, { params }) {
 
         const nota = await registrarNotaCompra({ factura, ...cuerpo, usuarioId: Number(acceso.sesion.id) || null, transaction: t });
         await t.commit();
+        await emitirRealtime('compras:cambio', { motivo: 'compra_nota', compraId: id });
         return NextResponse.json({ success: true, nota }, { status: 201 });
     } catch (error) {
         if (!t.finished) await t.rollback();

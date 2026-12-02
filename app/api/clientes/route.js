@@ -3,6 +3,7 @@ import { Cliente } from '@/models';
 import { rolDe } from '@/app/constants/roles';
 import { filtrarCambiosCliente } from '@/app/constants/clienteCampos';
 import { requerirStaff } from '../inventario/_lib';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 // GET: Listar todos los clientes
 export async function GET() {
@@ -36,6 +37,7 @@ export async function POST(req) {
         }
 
         const nuevoCliente = await Cliente.create(cambios);
+        await emitirRealtime('clientes:cambio', { motivo: 'creado', clienteId: nuevoCliente.id });
         
         return NextResponse.json(nuevoCliente, { status: 201 });
     } catch (error) {

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import db from '@/models';
 import { requerirNoVendedor } from '../../_lib/acceso';
 import { fechaCaracas } from '@/app/constants/hora';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 const { VendedorComision, MovimientoPrestamoVendedor } = db;
@@ -19,12 +20,14 @@ export async function DELETE(request) {
             // Un abono suelto (pago anterior a la comisión) se borra sin más: la deuda vuelve a subir. El que viene de un pago de comisión se revierte con el pago.
             if (mov.pagoComisionId) return NextResponse.json({ error: 'Ese abono viene de un pago de comisión: reviértelo desde «Pagos de comisión»' }, { status: 400 });
             await mov.destroy();
-            return NextResponse.json({ ok: true });
+            await emitirRealtime('cxc:cambio', { motivo: 'comision_prestamo_eliminado' });
+        return NextResponse.json({ ok: true });
         }
         const movs = await MovimientoPrestamoVendedor.findAll({ where: { vendedorId: mov.vendedorId }, raw: true });
         const saldo = movs.reduce((a, m) => a + (m.tipo === 'PRESTAMO' ? 1 : -1) * Number(m.montoUsd), 0) - Number(mov.montoUsd);
         if (saldo < -0.004) return NextResponse.json({ error: 'No se puede borrar: el vendedor ya abonó más de lo que quedaría prestado' }, { status: 409 });
         await mov.destroy();
+        await emitirRealtime('cxc:cambio', { motivo: 'comision_prestamo_eliminado' });
         return NextResponse.json({ ok: true });
     } catch (error) {
         console.error('Borrar préstamo:', error);
@@ -53,6 +56,7 @@ export async function POST(request) {
             vendedorId: vendedor.id, tipo: esAbono ? 'ABONO' : 'PRESTAMO', montoUsd: monto, fecha: FECHA.test(String(b.fecha || '')) ? b.fecha : fechaCaracas(),
             nota: String(b.nota || '').trim().slice(0, 500) || null,
         });
+        await emitirRealtime('cxc:cambio', { motivo: 'comision_prestamo_creado' });
         return NextResponse.json({ ok: true, movimiento: mov }, { status: 201 });
     } catch (error) {
         console.error('Préstamo a vendedor:', error);

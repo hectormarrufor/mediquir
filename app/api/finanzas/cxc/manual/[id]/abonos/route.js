@@ -3,6 +3,7 @@ import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../../../../_lib/acceso';
 import { guardarAbonosManual, leerManual, nuevoAbono, saldoManual } from '../../../../../_lib/cxcManual';
 import { ErrorCxc } from '../../../../../_lib/cxc';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,7 @@ export async function POST(request, { params }) {
         const abonos = [...cuenta.abonos, abono].sort((a, c) => String(a.fecha).localeCompare(String(c.fecha)));
         await guardarAbonosManual(id, abonos, t);
         await t.commit();
+        await emitirRealtime('cxc:cambio', { motivo: 'manual_abono', clienteId: cuenta?.clienteId || undefined });
         return NextResponse.json({ ok: true, abono, saldo: saldoManual({ ...cuenta, abonos }), estado: saldoManual({ ...cuenta, abonos }) <= 0.005 ? 'Pagado' : 'Pendiente' }, { status: 201 });
     } catch (error) {
         if (!t.finished) await t.rollback();

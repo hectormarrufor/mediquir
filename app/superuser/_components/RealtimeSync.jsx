@@ -4,58 +4,210 @@ import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 const CANAL_OPERACION = 'mediquir-operacion';
+const DEBOUNCE_MS = 300;
 
-const KEYS_EMPAQUE = [
-    ['dashboard', 'resumen'],
-    ['vendedor'],
-    ['despachos'],
-    ['ventas'],
-    ['por-imprimir-conteo'],
-    ['por-aprobar-conteo'],
+function construirKeysPorEvento(evento, payload = {}) {
+    const ventaId = payload?.ventaId ? String(payload.ventaId) : null;
+    const clienteId = payload?.clienteId ? String(payload.clienteId) : null;
+    const compraId = payload?.compraId ? String(payload.compraId) : null;
+    const productoId = payload?.productoId ? String(payload.productoId) : null;
+    const tareaId = payload?.tareaId ?? null;
+
+    switch (evento) {
+        case 'ventas:cambio': {
+            const keys = [
+                ['ventas'],
+                ['dashboard'],
+                ['vendedor'],
+                ['por-aprobar'],
+                ['por-aprobar-conteo'],
+                ['por-imprimir'],
+                ['por-imprimir-conteo'],
+                ['ventas-cierre'],
+                ['notas'],
+                ['numeracion'],
+                ['numeros-control'],
+            ];
+            if (ventaId) {
+                keys.push(['pedido-detalle', ventaId], ['notas-venta', ventaId], ['empaque', ventaId]);
+            }
+            if (payload?.afectaCxc) {
+                keys.push(...construirKeysPorEvento('cxc:cambio', payload));
+            }
+            return keys;
+        }
+        case 'empaque:cambio': {
+            const keys = [
+                ['dashboard'],
+                ['vendedor'],
+                ['ventas', 'despachos-pendientes'],
+                ['ventas', 'lista'],
+                ['empaque-errores'],
+                ['delivery-diferencias'],
+            ];
+            if (ventaId) {
+                keys.push(
+                    ['pedido-detalle', ventaId],
+                    ['empaque', ventaId],
+                    ['empaque-resolver-nc', ventaId],
+                );
+            }
+            return keys;
+        }
+        case 'cxc:cambio': {
+            const keys = [
+                ['cxc-libro'],
+                ['cxc-grupos'],
+                ['cxc-seguimiento'],
+                ['cxc-transferencias'],
+                ['cuentas'],
+                ['comisiones'],
+                ['clientes-de-vendedores'],
+                ['recibos'],
+                ['dashboard'],
+                ['movimientos'],
+                ['balance'],
+            ];
+            if (ventaId) {
+                keys.push(['pedido-detalle', ventaId], ['cxc-factura-detalle', ventaId]);
+            }
+            if (clienteId) {
+                keys.push(['cliente', clienteId]);
+            }
+            return keys;
+        }
+        case 'tareas:cambio': {
+            const keys = [['tareas']];
+            if (tareaId !== null && tareaId !== undefined) {
+                const numId = Number(tareaId);
+                const strId = String(tareaId);
+                if (Number.isFinite(numId)) {
+                    keys.push(['tarea', numId], ['tarea-comentarios', numId]);
+                }
+                keys.push(['tarea', strId], ['tarea-comentarios', strId]);
+            }
+            return keys;
+        }
+        case 'pagos:cambio':
+            return [
+                ['pagos-recibidos'],
+                ['pagos-intentos'],
+                ['dashboard'],
+                ['ventas'],
+                ['cxc-libro'],
+            ];
+        case 'compras:cambio': {
+            const keys = [
+                ['historial-compras'],
+                ['compras-pendientes'],
+                ['retenciones-compras'],
+                ['cuentas'],
+                ['compras'],
+                ['dashboard'],
+                ['movimientos'],
+                ['balance'],
+            ];
+            if (compraId) keys.push(['compra-detalle', compraId]);
+            return keys;
+        }
+        case 'clientes:cambio': {
+            const keys = [['clientes'], ['clientes-pos']];
+            if (clienteId) keys.push(['cliente', clienteId]);
+            return keys;
+        }
+        case 'presupuestos:cambio':
+            return [['presupuestos']];
+        case 'inventario:cambio': {
+            const keys = [
+                ['productos'],
+                ['productos-pos'],
+                ['productos-compra'],
+                ['inventario'],
+                ['consultor-precios'],
+                ['auditoria-stock'],
+                ['codigos-barras'],
+                ['salidas-inventario'],
+            ];
+            if (productoId) {
+                keys.push(['producto', productoId], ['cardex-movimientos', productoId]);
+            }
+            return keys;
+        }
+        case 'notificacion:nueva':
+            return [['notificaciones']];
+        default:
+            return [];
+    }
+}
+
+const EVENTOS = [
+    'ventas:cambio',
+    'empaque:cambio',
+    'cxc:cambio',
+    'tareas:cambio',
+    'pagos:cambio',
+    'compras:cambio',
+    'clientes:cambio',
+    'presupuestos:cambio',
+    'inventario:cambio',
+    'notificacion:nueva',
 ];
 
-// Sincronización silenciosa en tiempo real para /superuser:
-// 1. Escucha eventos de Pusher Channels (si NEXT_PUBLIC_PUSHER_KEY está configurado) y reconsulta las queries clave.
-// 2. Respaldo nativo: también reconsulta al recibir un push por Service Worker o al volver a la pestaña tras >15s oculta.
+// Sincronización silenciosa en tiempo real por dominio para /superuser.
+// Invalida únicamente queries activas (refetchType: 'active') de lo que cada usuario tiene en pantalla.
 export default function RealtimeSync() {
     const queryClient = useQueryClient();
     const timersRef = useRef({});
+    const pendingKeysRef = useRef({});
     const ocultoDesdeRef = useRef(0);
 
     useEffect(() => {
         if (typeof window === 'undefined') return undefined;
 
-        const invalidarConDebounce = (grupo, queryKeys) => {
+        const invalidarGrupo = (grupo, queryKeys) => {
+            if (!pendingKeysRef.current[grupo]) {
+                pendingKeysRef.current[grupo] = new Map();
+            }
+            for (const qk of queryKeys) {
+                pendingKeysRef.current[grupo].set(JSON.stringify(qk), qk);
+            }
             if (timersRef.current[grupo]) clearTimeout(timersRef.current[grupo]);
             timersRef.current[grupo] = setTimeout(() => {
                 delete timersRef.current[grupo];
-                queryKeys.forEach((queryKey) => {
-                    queryClient.invalidateQueries({ queryKey });
-                });
-            }, 250);
+                const lista = Array.from(pendingKeysRef.current[grupo]?.values() || []);
+                delete pendingKeysRef.current[grupo];
+                for (const queryKey of lista) {
+                    queryClient.invalidateQueries({ queryKey, refetchType: 'active' });
+                }
+            }, DEBOUNCE_MS);
         };
 
-        const refrescarOperacion = () => invalidarConDebounce('empaque', KEYS_EMPAQUE);
-        const refrescarNotifs = () => invalidarConDebounce('notifs', [['notificaciones']]);
+        const despacharEvento = (evento, payload) => {
+            const keys = construirKeysPorEvento(evento, payload);
+            if (!keys.length) return;
+            invalidarGrupo(evento, keys);
+        };
 
         // Respaldo con mensajes del Service Worker (Web Push existente)
         const alMensajeSw = (event) => {
             if (event.data?.type === 'NUEVA_NOTIFICACION') {
-                refrescarOperacion();
-                refrescarNotifs();
+                despacharEvento('notificacion:nueva');
+                despacharEvento('empaque:cambio');
+                despacharEvento('ventas:cambio');
             }
         };
         const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
         sw?.addEventListener('message', alMensajeSw);
 
-        // Respaldo al regresar a la pestaña después de >15 segundos
+        // Respaldo al regresar a la pestaña después de >15 segundos oculta
         const alCambiarVisibilidad = () => {
             if (document.hidden) {
                 ocultoDesdeRef.current = Date.now();
             } else if (ocultoDesdeRef.current && Date.now() - ocultoDesdeRef.current > 15_000) {
                 ocultoDesdeRef.current = 0;
-                refrescarOperacion();
-                refrescarNotifs();
+                despacharEvento('notificacion:nueva');
+                despacharEvento('ventas:cambio', { afectaCxc: true });
+                despacharEvento('tareas:cambio');
             }
         };
         document.addEventListener('visibilitychange', alCambiarVisibilidad);
@@ -73,8 +225,9 @@ export default function RealtimeSync() {
                     if (!activo) return;
                     pusher = new Pusher(key, { cluster, forceTLS: true });
                     canal = pusher.subscribe(CANAL_OPERACION);
-                    canal.bind('empaque:cambio', refrescarOperacion);
-                    canal.bind('notificacion:nueva', refrescarNotifs);
+                    for (const ev of EVENTOS) {
+                        canal.bind(ev, (payload) => despacharEvento(ev, payload));
+                    }
                 })
                 .catch((err) => {
                     console.error('[realtime] No se pudo iniciar Pusher:', err?.message || err);
@@ -87,6 +240,7 @@ export default function RealtimeSync() {
             document.removeEventListener('visibilitychange', alCambiarVisibilidad);
             Object.values(timersRef.current).forEach((t) => clearTimeout(t));
             timersRef.current = {};
+            pendingKeysRef.current = {};
             if (canal) {
                 canal.unbind_all();
                 pusher?.unsubscribe(CANAL_OPERACION);

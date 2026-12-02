@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { notificarUsuarios } from '@/app/handlers/notificar';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { Tarea, INCLUIR_PERSONAS, anotar, nombreDeUsuario, puedeVer, requerirPersonal } from '../../_lib';
 import db from '@/models';
 
@@ -51,6 +52,7 @@ export async function POST(request, { params }) {
         } catch (e) {
             console.error('No se pudo avisar del comentario:', e.message);
         }
+        await emitirRealtime('tareas:cambio', { motivo: 'comentario', tareaId: id });
         return NextResponse.json({ id: c.id, tipo: c.tipo, texto: c.texto, createdAt: c.createdAt, autorId: ctx.userId, autor: ctx.nombre }, { status: 201 });
     } catch (error) {
         console.error('Comentar tarea:', error);
