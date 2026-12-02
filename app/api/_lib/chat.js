@@ -257,6 +257,12 @@ export async function upsertLectura(salaId, usuarioId, campos) {
     }
 }
 
+export function primerNombreDe(nombre) {
+    const limpio = nombreLimpio(nombre);
+    if (!limpio) return 'Usuario';
+    return limpio.split(/\s+/)[0] || limpio;
+}
+
 export async function marcarSalaLeida(salaId, usuarioId, ultimoMensajeId = null) {
     let targetId = Number(ultimoMensajeId);
     if (!Number.isInteger(targetId) || targetId <= 0) {
@@ -265,13 +271,47 @@ export async function marcarSalaLeida(salaId, usuarioId, ultimoMensajeId = null)
     }
     const existing = await ChatLectura.findOne({ where: { salaId, usuarioId } });
     if (existing) {
-        if (targetId > existing.ultimoMensajeLeidoId) {
+        const previo = Number(existing.ultimoMensajeLeidoId) || 0;
+        if (targetId > previo) {
             await existing.update({ ultimoMensajeLeidoId: targetId });
+            return { ultimoMensajeLeidoId: targetId, cambio: true };
         }
-        return Math.max(existing.ultimoMensajeLeidoId, targetId);
+        return { ultimoMensajeLeidoId: previo, cambio: false };
     }
     await upsertLectura(salaId, usuarioId, { ultimoMensajeLeidoId: targetId });
-    return targetId;
+    return { ultimoMensajeLeidoId: targetId, cambio: targetId > 0 };
+}
+
+export async function obtenerLecturasSala(salaId, { paraClienteB2B = false } = {}) {
+    const lecturas = await ChatLectura.findAll({
+        where: { salaId, ultimoMensajeLeidoId: { [Op.gt]: 0 } },
+        include: [{
+            model: User,
+            as: 'usuario',
+            attributes: ['id', 'user', 'clienteId'],
+            include: [
+                { model: Empleado, as: 'empleado', attributes: ['nombre', 'apellido'] },
+                { model: Cliente, as: 'cliente', attributes: ['id', 'nombre'] },
+            ],
+        }],
+        order: [['updatedAt', 'DESC']],
+    });
+
+    return lecturas.map((l) => {
+        const u = l.usuario;
+        const esCli = Boolean(u?.clienteId || u?.cliente);
+        const nombreBase = esCli
+            ? (nombreLimpio(u?.cliente?.nombre) || u?.user || `Cliente #${u?.clienteId}`)
+            : (nombreLimpio(u?.empleado?.nombre, u?.empleado?.apellido) || u?.user || 'Equipo Mediquir');
+        const nombre = paraClienteB2B && !esCli ? `${nombreBase} (Administración)` : nombreBase;
+        return {
+            usuarioId: l.usuarioId,
+            nombre,
+            primerNombre: primerNombreDe(nombreBase),
+            ultimoMensajeLeidoId: Number(l.ultimoMensajeLeidoId) || 0,
+            leidoAt: l.updatedAt,
+        };
+    });
 }
 
 export async function enviarPushChat({ sala, mensaje, autorNombre, destinatarioIds, menciones = [] }) {

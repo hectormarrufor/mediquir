@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server';
-import { ChatSala } from '@/models';
+import { ChatSala, User, Empleado, Cliente } from '@/models';
 import { getSesion } from '@/app/api/notificaciones/_lib';
-import { puedeAccederSala, marcarSalaLeida, upsertLectura } from '@/app/api/_lib/chat';
+import {
+    puedeAccederSala,
+    marcarSalaLeida,
+    upsertLectura,
+    nombreLimpio,
+    primerNombreDe,
+} from '@/app/api/_lib/chat';
+import { emitirACanales } from '@/app/api/_lib/realtime';
 
 export async function POST(req, { params }) {
     try {
@@ -29,8 +36,34 @@ export async function POST(req, { params }) {
             // Body opcional
         }
 
-        const ultimoLeido = await marcarSalaLeida(salaId, Number(sesion.id), ultimoMensajeId);
-        return NextResponse.json({ success: true, ultimoMensajeLeidoId: ultimoLeido });
+        const uid = Number(sesion.id);
+        const { ultimoMensajeLeidoId, cambio } = await marcarSalaLeida(salaId, uid, ultimoMensajeId);
+
+        if (cambio && ultimoMensajeLeidoId > 0) {
+            const usuario = await User.findByPk(uid, {
+                attributes: ['id', 'user', 'clienteId'],
+                include: [
+                    { model: Empleado, as: 'empleado', attributes: ['nombre', 'apellido'] },
+                    { model: Cliente, as: 'cliente', attributes: ['id', 'nombre'] },
+                ],
+            });
+            const esCli = Boolean(usuario?.clienteId || usuario?.cliente);
+            const nombreBase = esCli
+                ? (nombreLimpio(usuario?.cliente?.nombre) || usuario?.user || `Cliente #${usuario?.clienteId}`)
+                : (nombreLimpio(usuario?.empleado?.nombre, usuario?.empleado?.apellido) || sesion.nombre || usuario?.user || 'Equipo Mediquir');
+            const nombre = sala.tipo === 'CLIENTE_B2B' && !esCli ? `${nombreBase} (Administración)` : nombreBase;
+
+            await emitirACanales([`presence-chat-sala-${salaId}`], 'chat:leido', {
+                salaId,
+                usuarioId: uid,
+                nombre,
+                primerNombre: primerNombreDe(nombreBase),
+                ultimoMensajeLeidoId,
+                leidoAt: new Date().toISOString(),
+            });
+        }
+
+        return NextResponse.json({ success: true, ultimoMensajeLeidoId, cambio });
     } catch (error) {
         console.error('[chat/leer POST] Error:', error);
         return NextResponse.json({ error: 'Error marcando lectura' }, { status: 500 });

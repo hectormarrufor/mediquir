@@ -13,6 +13,7 @@ import {
     puedeAccederSala,
     serializarMensaje,
     marcarSalaLeida,
+    obtenerLecturasSala,
     obtenerDestinatariosSala,
     enviarPushChat,
 } from '@/app/api/_lib/chat';
@@ -82,20 +83,30 @@ export async function GET(req, { params }) {
             where.id = { [Op.lt]: cursor };
         }
 
-        const filas = await ChatMensaje.findAll({
-            where,
-            include: crearIncludeMensaje(),
-            order: [['id', 'DESC']],
-            limit: limit + 1,
-        });
+        const esPrimeraPagina = !Number.isInteger(cursor) || cursor <= 0;
+        const paraClienteB2B = Boolean(sesion.clienteId);
+
+        const [filas, lecturas] = await Promise.all([
+            ChatMensaje.findAll({
+                where,
+                include: crearIncludeMensaje(),
+                order: [['id', 'DESC']],
+                limit: limit + 1,
+            }),
+            esPrimeraPagina ? obtenerLecturasSala(salaId, { paraClienteB2B }) : Promise.resolve(undefined),
+        ]);
 
         const hayMas = filas.length > limit;
         const paginaDesc = hayMas ? filas.slice(0, limit) : filas;
-        const paraClienteB2B = Boolean(sesion.clienteId);
         const mensajes = paginaDesc.reverse().map((m) => serializarMensaje(m, { paraClienteB2B }));
         const nextCursor = hayMas && mensajes.length ? mensajes[0].id : null;
 
-        return NextResponse.json({ mensajes, nextCursor, hayMas });
+        return NextResponse.json({
+            mensajes,
+            nextCursor,
+            hayMas,
+            ...(lecturas !== undefined ? { lecturas } : {}),
+        });
     } catch (error) {
         console.error('[chat/mensajes GET] Error:', error);
         return NextResponse.json({ error: 'Error cargando mensajes' }, { status: 500 });

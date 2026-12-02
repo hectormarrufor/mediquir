@@ -146,11 +146,25 @@ export default function ChatFlotante() {
         }
     }, [queryClient]);
 
-    // Marcar leída al abrir el panel o cambiar de sala
+    // Marcar leída al abrir el panel, cambiar de sala o regresar a la pestaña
     useEffect(() => {
-        if (!abierto || !salaActiva?.id || !salaActiva.noLeidos) return;
-        marcarLeida(salaActiva.id);
+        if (!abierto || !salaActiva?.id) return;
+        if (!document.hidden && salaActiva.noLeidos > 0) {
+            marcarLeida(salaActiva.id);
+        }
     }, [abierto, salaActiva?.id, salaActiva?.noLeidos, marcarLeida]);
+
+    useEffect(() => {
+        const alVisible = () => {
+            const { abierto: ab, salaActivaId: sid } = estadoRef.current;
+            if (!document.hidden && ab && sid) {
+                const actual = queryClient.getQueryData(['chat-salas'])?.salas?.find((s) => Number(s.id) === Number(sid));
+                if (actual?.noLeidos > 0) marcarLeida(sid);
+            }
+        };
+        document.addEventListener('visibilitychange', alVisible);
+        return () => document.removeEventListener('visibilitychange', alVisible);
+    }, [marcarLeida, queryClient]);
 
     const inyectarMensajeEnCache = useCallback((salaId, mensaje, salaResumen = null, desdePusher = false) => {
         const sid = Number(salaId);
@@ -352,6 +366,30 @@ export default function ChatFlotante() {
                 },
             }));
         });
+        canal.bind('chat:leido', (payload) => {
+            const sid = Number(payload?.salaId);
+            const uid = Number(payload?.usuarioId);
+            const mid = Number(payload?.ultimoMensajeLeidoId);
+            if (!sid || !uid || !mid) return;
+            queryClient.setQueryData(['chat-mensajes', sid], (old) => {
+                if (!old?.pages?.length) return old;
+                const primera = old.pages[0];
+                const actuales = Array.isArray(primera.lecturas) ? [...primera.lecturas] : [];
+                const idx = actuales.findIndex((l) => Number(l.usuarioId) === uid);
+                const nuevoItem = {
+                    usuarioId: uid,
+                    nombre: payload.nombre || 'Usuario',
+                    primerNombre: payload.primerNombre || String(payload.nombre || 'Usuario').trim().split(/\s+/)[0] || 'Usuario',
+                    ultimoMensajeLeidoId: idx >= 0 ? Math.max(Number(actuales[idx].ultimoMensajeLeidoId) || 0, mid) : mid,
+                    leidoAt: payload.leidoAt || new Date().toISOString(),
+                };
+                if (idx >= 0) actuales[idx] = nuevoItem;
+                else actuales.unshift(nuevoItem);
+                const nuevas = [...old.pages];
+                nuevas[0] = { ...primera, lecturas: actuales };
+                return { ...old, pages: nuevas };
+            });
+        });
 
         return () => {
             canal.unbind_all();
@@ -502,6 +540,7 @@ export default function ChatFlotante() {
                             contactosInternos={salasData?.contactosInternos || []}
                             silenciado={Boolean(salaActiva?.silenciado)}
                             onToggleSilencio={toggleSilencio}
+                            onMarcarLeida={marcarLeida}
                             onMensajeEnviado={(sid, msg) => inyectarMensajeEnCache(sid, msg, null, false)}
                         />
                     </Box>

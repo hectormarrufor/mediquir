@@ -13,6 +13,7 @@ import {
     Loader,
     Modal,
     Paper,
+    Popover,
     Stack,
     Text,
     Textarea,
@@ -24,6 +25,7 @@ import {
     IconArrowLeft,
     IconBell,
     IconBellOff,
+    IconChecks,
     IconCornerUpLeft,
     IconDownload,
     IconFileText,
@@ -122,6 +124,7 @@ export default function ChatConversacion({
     contactosInternos = [],
     silenciado = false,
     onToggleSilencio,
+    onMarcarLeida,
     onMensajeEnviado,
 }) {
     const queryClient = useQueryClient();
@@ -131,6 +134,7 @@ export default function ChatConversacion({
     const prevScrollRef = useRef(null);
     const prevLastIdRef = useRef(null);
     const ultimoTypingEmitRef = useRef(0);
+    const ultimoMarcadoRef = useRef(null);
 
     const [texto, setTexto] = useState('');
     const [respondeA, setRespondeA] = useState(null);
@@ -166,6 +170,11 @@ export default function ChatConversacion({
         getNextPageParam: (lastPage) => (lastPage?.hayMas ? lastPage.nextCursor : undefined),
     });
 
+    const lecturas = useMemo(
+        () => (Array.isArray(data?.pages?.[0]?.lecturas) ? data.pages[0].lecturas : []),
+        [data]
+    );
+
     const mensajes = useMemo(() => {
         if (!data?.pages?.length) return [];
         const vistos = new Set();
@@ -196,12 +205,24 @@ export default function ChatConversacion({
     useEffect(() => {
         prevLastIdRef.current = null;
         prevScrollRef.current = null;
+        ultimoMarcadoRef.current = null;
         setRespondeA(null);
         setAdjunto(null);
         setMentionMatch(null);
         setMencionesSeleccionadas([]);
         setMostrarBajar(false);
     }, [sala?.id]);
+
+    // Al abrir mensajes nuevos de otro usuario en pantalla visible, asegurar confirmación de lectura
+    useEffect(() => {
+        if (!sala?.id || !mensajes.length || !onMarcarLeida) return;
+        const ultimo = mensajes[mensajes.length - 1];
+        if (!ultimo?.id || Number(ultimo.usuarioId) === Number(miUsuarioId)) return;
+        const clave = `${sala.id}:${ultimo.id}`;
+        if (ultimoMarcadoRef.current === clave || document.hidden) return;
+        ultimoMarcadoRef.current = clave;
+        onMarcarLeida(sala.id, ultimo.id);
+    }, [sala?.id, mensajes, miUsuarioId, onMarcarLeida]);
 
     // Auto-scroll inicial o al llegar un mensaje nuevo (si estaba cerca del fondo o lo envié yo)
     useEffect(() => {
@@ -573,6 +594,10 @@ export default function ChatConversacion({
                         );
                         const puedeEliminar = !msg.eliminado && (esMio || esAdmin);
                         const esImagen = Boolean(msg.adjuntoTipo?.startsWith('image/'));
+                        const lectores = esMio && !msg.eliminado
+                            ? lecturas.filter((l) => Number(l.usuarioId) !== Number(miUsuarioId) && Number(l.ultimoMensajeLeidoId) >= Number(msg.id))
+                            : [];
+                        const esUltimoMensaje = idx === mensajes.length - 1;
 
                         return (
                             <React.Fragment key={msg.id}>
@@ -701,11 +726,57 @@ export default function ChatConversacion({
                                             </Stack>
                                         )}
 
-                                        <Text size="10px" c="dimmed" ta="right" mt={2}>
-                                            {horaMensaje(msg.createdAt)}
-                                        </Text>
+                                        <Group gap={4} justify="flex-end" align="center" mt={2} wrap="nowrap">
+                                            <Text size="10px" c="dimmed">
+                                                {horaMensaje(msg.createdAt)}
+                                            </Text>
+                                            {esMio && !msg.eliminado && (
+                                                <Popover position="top-end" withArrow shadow="md" zIndex={450}>
+                                                    <Popover.Target>
+                                                        <ActionIcon
+                                                            variant="transparent"
+                                                            size={16}
+                                                            title={lectores.length > 0
+                                                                ? `Visto por: ${lectores.map((l) => l.primerNombre).join(', ')}`
+                                                                : 'Enviado · Sin lecturas aún'}
+                                                            aria-label="Ver quién leyó este mensaje"
+                                                            style={{ color: lectores.length > 0 ? '#0284c7' : '#8696a0', minWidth: 16, minHeight: 16 }}
+                                                        >
+                                                            <IconChecks size={14} stroke={2.1} />
+                                                        </ActionIcon>
+                                                    </Popover.Target>
+                                                    <Popover.Dropdown p="xs" maw={240}>
+                                                        <Text size="xs" fw={700} c="navy.9" mb={lectores.length ? 6 : 0}>
+                                                            {lectores.length > 0 ? `Visto por (${lectores.length})` : 'Sin lecturas todavía'}
+                                                        </Text>
+                                                        {lectores.length > 0 && (
+                                                            <Stack gap={4}>
+                                                                {lectores.map((l) => (
+                                                                    <Group key={l.usuarioId} justify="space-between" gap={8} wrap="nowrap">
+                                                                        <Group gap={5} wrap="nowrap" style={{ minWidth: 0 }}>
+                                                                            <IconChecks size={13} color="#0284c7" style={{ flexShrink: 0 }} />
+                                                                            <Text size="xs" fw={600} truncate>{l.primerNombre}</Text>
+                                                                        </Group>
+                                                                        {l.leidoAt && (
+                                                                            <Text size="10px" c="dimmed" style={{ flexShrink: 0 }}>
+                                                                                {horaMensaje(l.leidoAt)}
+                                                                            </Text>
+                                                                        )}
+                                                                    </Group>
+                                                                ))}
+                                                            </Stack>
+                                                        )}
+                                                    </Popover.Dropdown>
+                                                </Popover>
+                                            )}
+                                        </Group>
                                     </Box>
                                 </Box>
+                                {esUltimoMensaje && esMio && !msg.eliminado && lectores.length > 0 && (
+                                    <Text size="10px" c="dimmed" ta="right" mb={6} pr={4}>
+                                        Visto por {lectores.map((l) => l.primerNombre).join(', ')}
+                                    </Text>
+                                )}
                             </React.Fragment>
                         );
                     })
