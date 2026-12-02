@@ -29,6 +29,7 @@ import { numerosAnteriores } from '@/app/constants/documentosAnteriores';
 import { guardarChoferFrecuente } from '../choferes/route';
 import { asegurarColumnasEmpaqueNotas, analizarEmpaqueConNotas, registrarSnapshotEmpaque } from '../../_lib/empaqueNotas';
 import { emitirRealtime } from '../../_lib/realtime';
+import { normalizarAgenciaEnvio } from '@/app/constants/agencias';
 
 // Error de reglas de logística (permisos, estados) con su código HTTP
 class ErrorLogistica extends Error {
@@ -420,7 +421,7 @@ export async function PUT(request, { params }) {
             venta.empaqueVerificado = true;
             venta.bultosEmpaque = bultos;
             if (body.quienRetira && String(body.quienRetira).trim()) {
-                venta.quienRetira = String(body.quienRetira).trim().slice(0, 120);
+                venta.quienRetira = normalizarAgenciaEnvio(body.quienRetira).slice(0, 120);
                 if (venta.clienteId && venta.tipoEntrega === 'delivery') {
                     await Cliente.update(
                         { agenciaEnvioHabitual: venta.quienRetira },
@@ -533,7 +534,7 @@ export async function PUT(request, { params }) {
             if (venta.tipoEntrega === 'pickup' || venta.tipoEntrega === 'sitio') throw new ErrorLogistica('Este pedido es retiro en tienda: no lleva transporte ni flete', 409);
             if (venta.tipoVenta === 'ONLINE' && venta.tipoEntrega === 'flete') throw new ErrorLogistica('Envío nacional por Zoom con cobro a destino: el flete no forma parte de esta venta', 409);
 
-            const nuevaAgencia = String(body.quienRetira ?? '').trim().slice(0, 120) || null;
+            const nuevaAgencia = normalizarAgenciaEnvio(body.quienRetira).slice(0, 120) || null;
 
             if (rol === 'vendedor') {
                 if (![venta.vendedorId, venta.empacadorId, venta.etiquetadorId].some((x) => Number(x) === yo)) {

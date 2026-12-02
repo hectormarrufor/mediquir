@@ -14,7 +14,7 @@ import {
 } from '@tabler/icons-react';
 import EscanerCodigo, { escanerDisponible } from '../../_components/EscanerCodigo';
 import PresentacionesForm from '../../_components/PresentacionesForm';
-import { AGENCIAS_ENVIO_CON_OTRA as AGENCIAS_ENVIO } from '@/app/constants/agencias';
+import { AGENCIAS_ENVIO, AGENCIAS_ENVIO_CON_OTRA, normalizarAgenciaEnvio } from '@/app/constants/agencias';
 
 // La foto del teléfono pesa varios MB y el servidor acepta ~4 MB: se reduce y se comprime antes de subirla
 async function comprimirFoto(archivo, maxLado = 1600, calidad = 0.8) {
@@ -179,7 +179,10 @@ export default function EmpacarPage() {
 
     const confirmarEmpaque = async () => {
         const esDelivery = venta?.tipoEntrega === 'delivery';
-        const agenciaFinal = agencia === 'Otra agencia / chofer' ? agenciaOtra.trim() : (agencia || venta?.quienRetira || '').trim();
+        const prefNorm = normalizarAgenciaEnvio(venta?.quienRetira);
+        const agenciaFinal = agencia === 'Otra agencia / chofer'
+            ? normalizarAgenciaEnvio(agenciaOtra)
+            : normalizarAgenciaEnvio(agencia || prefNorm);
         if (esDelivery && !agenciaFinal) {
             return notifications.show({ title: 'Falta la agencia de envíos', message: 'Selecciona la agencia o transporte que va a retirar este pedido.', color: 'red' });
         }
@@ -400,28 +403,37 @@ export default function EmpacarPage() {
                                 <Stack gap={2}>
                                     {items.map((i) => <Text key={i.detalleId} size="sm">✓ {i.entregaTexto || `${i.cantidadEmpacada} unidades`} · {i.nombre}</Text>)}
                                 </Stack>
-                                {venta.tipoEntrega === 'delivery' && (
-                                    <Stack gap="xs">
-                                        <Select
-                                            label="Agencia de envíos que retira el pedido"
-                                            placeholder="Selecciona la agencia…"
-                                            withAsterisk
-                                            allowDeselect={false}
-                                            data={AGENCIAS_ENVIO}
-                                            value={agencia || (AGENCIAS_ENVIO.includes(venta.quienRetira) ? venta.quienRetira : (venta.quienRetira ? 'Otra agencia / chofer' : null))}
-                                            onChange={(v) => setAgencia(v || '')}
-                                        />
-                                        {agencia === 'Otra agencia / chofer' && (
-                                            <TextInput
-                                                label="Nombre de la agencia o transporte"
-                                                placeholder="Ej: MRW, Tealca, transporte propio…"
+                                {venta.tipoEntrega === 'delivery' && (() => {
+                                    const prefNorm = normalizarAgenciaEnvio(venta.quienRetira);
+                                    const valorSel = agencia || (AGENCIAS_ENVIO.includes(prefNorm) ? prefNorm : (prefNorm ? 'Otra agencia / chofer' : null));
+                                    return (
+                                        <Stack gap="xs">
+                                            <Select
+                                                label="Agencia de envíos que retira el pedido"
+                                                placeholder="Selecciona la agencia…"
                                                 withAsterisk
-                                                value={agenciaOtra}
-                                                onChange={(e) => setAgenciaOtra(e.currentTarget.value)}
+                                                allowDeselect={false}
+                                                data={AGENCIAS_ENVIO_CON_OTRA}
+                                                value={valorSel}
+                                                onChange={(v) => {
+                                                    setAgencia(v || '');
+                                                    if (v === 'Otra agencia / chofer' && !agenciaOtra && prefNorm && !AGENCIAS_ENVIO.includes(prefNorm)) {
+                                                        setAgenciaOtra(prefNorm);
+                                                    }
+                                                }}
                                             />
-                                        )}
-                                    </Stack>
-                                )}
+                                            {valorSel === 'Otra agencia / chofer' && (
+                                                <TextInput
+                                                    label="Nombre de la agencia o transporte"
+                                                    placeholder="Ej: MRW, Tealca, transporte propio…"
+                                                    withAsterisk
+                                                    value={agenciaOtra || (!agencia && prefNorm && !AGENCIAS_ENVIO.includes(prefNorm) ? prefNorm : '')}
+                                                    onChange={(e) => setAgenciaOtra(e.currentTarget.value)}
+                                                />
+                                            )}
+                                        </Stack>
+                                    );
+                                })()}
                                 <NumberInput
                                     label="¿En cuántos bultos quedó toda la mercancía?"
                                     description="Este número saldrá impreso en la etiqueta de envío."

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import sequelize from '@/sequelize';
 import { requerirStaff } from '../../inventario/_lib';
 import { emitirRealtime } from '../../_lib/realtime';
+import { normalizarAgenciaEnvio } from '@/app/constants/agencias';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function guardarChoferFrecuente({ nombre, cedula, empresa, telefono
     await asegurarTablaChoferes(transaction);
     const n = String(nombre ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
     const c = String(cedula ?? '').trim().toUpperCase().replace(/\s+/g, '').slice(0, 30);
-    const emp = String(empresa ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
+    const emp = normalizarAgenciaEnvio(empresa).slice(0, 120);
     const tel = telefono ? String(telefono).trim().slice(0, 40) : null;
     if (n.length < 3 || c.length < 5 || emp.length < 2) return null;
 

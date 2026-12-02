@@ -5,7 +5,7 @@ import { Badge, Button, Group, NumberInput, Paper, Select, Text, TextInput, Them
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { IconTruckDelivery } from '@tabler/icons-react';
-import { AGENCIAS_ENVIO, AGENCIAS_ENVIO_CON_OTRA } from '@/app/constants/agencias';
+import { AGENCIAS_ENVIO, AGENCIAS_ENVIO_CON_OTRA, normalizarAgenciaEnvio } from '@/app/constants/agencias';
 
 async function pedirJson(url, opciones) {
     const res = await fetch(url, opciones);
@@ -15,7 +15,7 @@ async function pedirJson(url, opciones) {
 }
 
 function dividirAgencia(valor) {
-    const limpio = String(valor || '').trim();
+    const limpio = normalizarAgenciaEnvio(valor);
     if (!limpio) return { sel: '', otra: '' };
     if (AGENCIAS_ENVIO.includes(limpio)) return { sel: limpio, otra: '' };
     return { sel: 'Otra agencia / chofer', otra: limpio };

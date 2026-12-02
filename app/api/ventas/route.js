@@ -13,6 +13,7 @@ import { rolDe } from '@/app/constants/roles';
 import { CONFIG_FISCAL } from '@/app/constants/empresa';
 import { fechaCaracas } from '@/app/constants/hora';
 import { presentacionDe } from '@/app/constants/presentaciones';
+import { normalizarAgenciaEnvio } from '@/app/constants/agencias';
 import { emitirRealtime } from '../_lib/realtime';
 
 // Presentación que se pidió ("2 cajas") validada contra la ficha del producto y contra la cantidad en unidades;
@@ -292,6 +293,9 @@ export async function POST(request) {
                 : (tipoVenta === 'DETAL' ? 'sitio' : 'pickup'));
         const entregaInmediata = tipoEntregaFinal === 'sitio' || tipoDocumento === 'VENTA_RAPIDA';
         const ahoraEntrega = momentoDoc || new Date();
+        const quienRetiraNorm = tipoEntregaFinal === 'delivery' && quienRetira && String(quienRetira).trim()
+            ? normalizarAgenciaEnvio(quienRetira).slice(0, 120)
+            : quienRetira;
         const nuevaVenta = await Venta.create({
             clienteId: clienteId || null,
             vendedorId: esVend ? Number(acceso.sesion.id) : (vendedorId || null),
@@ -303,15 +307,15 @@ export async function POST(request) {
             ...(entregaInmediata ? { empacadoAt: ahoraEntrega, etiquetadoAt: ahoraEntrega, fechaHoraRetiro: ahoraEntrega } : {}),
             moneda, tasaCambio,
             condicionPago, statusPago: condicionPago === 'Contado' ? 'Pagado' : 'Pendiente',
-            fechaVencimiento, quienRetira: quienRetira || (entregaInmediata ? 'Entregado en el momento (Cliente en sitio)' : null),
+            fechaVencimiento, quienRetira: quienRetiraNorm || (entregaInmediata ? 'Entregado en el momento (Cliente en sitio)' : null),
             costoFlete: factura.flete,
             subtotal: factura.subtotal, montoIva: factura.montoIva, totalFinal: factura.totalFinal,
             ...(momentoDoc ? { createdAt: momentoDoc, fechaEmision: momentoDoc } : {}),
         }, { transaction: t });
 
-        if (clienteId && tipoEntregaFinal === 'delivery' && quienRetira && String(quienRetira).trim()) {
+        if (clienteId && tipoEntregaFinal === 'delivery' && quienRetiraNorm) {
             await Cliente.update(
-                { agenciaEnvioHabitual: String(quienRetira).trim().slice(0, 120) },
+                { agenciaEnvioHabitual: quienRetiraNorm },
                 { where: { id: Number(clienteId) }, transaction: t }
             ).catch(() => null);
         }

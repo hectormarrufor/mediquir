@@ -12,6 +12,7 @@ import {
     analizarEmpaquesBatch,
     sqlExcluirDesarmado,
 } from '../../_lib/empaqueNotas';
+import { normalizarAgenciaEnvio } from '@/app/constants/agencias';
 
 export const dynamic = 'force-dynamic';
 
@@ -134,7 +135,7 @@ export async function PUT(request) {
     try {
         const body = await request.json();
         const ventaId = body.ventaId;
-        const agencia = String(body.agencia ?? '').trim().slice(0, 120);
+        const agencia = normalizarAgenciaEnvio(body.agencia).slice(0, 120);
         const tipoEntrega = ['delivery', 'pickup', 'flete'].includes(body.tipoEntrega) ? body.tipoEntrega : null;
 
         if (!ventaId) return NextResponse.json({ error: 'Falta el pedido' }, { status: 400 });
@@ -200,8 +201,8 @@ export async function POST(request) {
     const limpia = (x, max) => String(x ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
     const choferNombre = limpia(body.choferNombre, 120);
     const choferCedula = limpia(body.choferCedula, 30).toUpperCase();
-    const choferEmpresa = limpia(body.choferEmpresa || body.agencia, 120);
-    const agencia = limpia(body.agencia || choferEmpresa, 120);
+    const choferEmpresa = normalizarAgenciaEnvio(limpia(body.choferEmpresa || body.agencia, 120)).slice(0, 120);
+    const agencia = normalizarAgenciaEnvio(limpia(body.agencia || choferEmpresa, 120)).slice(0, 120);
     const observacion = limpia(body.observacion || '', 400) || null;
 
     if (choferNombre.length < 3) return NextResponse.json({ error: 'Escribe el nombre completo del chofer' }, { status: 400 });
