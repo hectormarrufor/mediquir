@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
 import db from '@/models/index';
 import { requerirStaff } from '../../inventario/_lib';
@@ -58,8 +58,7 @@ export async function GET() {
     if (acceso.error) return acceso.error;
 
     try {
-        await asegurarTablaDespachos();
-        await asegurarColumnasEmpaqueNotas();
+        await Promise.all([asegurarTablaDespachos(), asegurarColumnasEmpaqueNotas()]);
         const [puedeEditar, pendientes, actas] = await Promise.all([
             puedeCambiarAgencia(acceso.sesion),
             sequelize.query(
@@ -185,40 +184,52 @@ export async function POST(request) {
     if (acceso.error) return acceso.error;
     const yo = Number(acceso.sesion.id);
 
-    await asegurarColumnasEmpaqueNotas();
+    const body = await request.json().catch(() => null);
+    if (!body) {
+        return NextResponse.json({ error: 'Solicitud inválida' }, { status: 400 });
+    }
+
+    const ventaIds = Array.isArray(body.ventaIds) ? [...new Set(body.ventaIds.filter(Boolean))] : [];
+    if (!ventaIds.length) {
+        return NextResponse.json({ error: 'Selecciona al menos un pedido para despachar' }, { status: 400 });
+    }
+    if (body.facturasConfirmadas !== true) {
+        return NextResponse.json({ error: 'Debes confirmar que tienes en la mano las facturas impresas de todos los pedidos' }, { status: 400 });
+    }
+
+    const limpia = (x, max) => String(x ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
+    const choferNombre = limpia(body.choferNombre, 120);
+    const choferCedula = limpia(body.choferCedula, 30).toUpperCase();
+    const choferEmpresa = limpia(body.choferEmpresa || body.agencia, 120);
+    const agencia = limpia(body.agencia || choferEmpresa, 120);
+    const observacion = limpia(body.observacion || '', 400) || null;
+
+    if (choferNombre.length < 3) return NextResponse.json({ error: 'Escribe el nombre completo del chofer' }, { status: 400 });
+    if (choferCedula.length < 5) return NextResponse.json({ error: 'Escribe la cédula del chofer' }, { status: 400 });
+    if (choferEmpresa.length < 2) return NextResponse.json({ error: 'Indica la agencia de envíos' }, { status: 400 });
+
+    const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.firma || ''));
+    if (!m) return NextResponse.json({ error: 'Falta la firma del chofer' }, { status: 400 });
+    const bytes = Buffer.from(m[1], 'base64');
+    if (bytes.length < 200) return NextResponse.json({ error: 'La firma está en blanco' }, { status: 400 });
+    if (bytes.length > 1024 * 1024) return NextResponse.json({ error: 'La firma es demasiado grande' }, { status: 400 });
+
+    // Preparar tablas/columnas y subir la firma fuera de la transacción para no retener bloqueos de BD durante la red
+    const [, , blob] = await Promise.all([
+        asegurarColumnasEmpaqueNotas(),
+        asegurarTablaDespachos(),
+        put(`entregas/lotes/firma-chofer-${Date.now()}.png`, bytes, {
+            access: 'public',
+            contentType: 'image/png',
+            addRandomSuffix: true,
+        }),
+    ]);
+
     const t = await sequelize.transaction();
     try {
-        await asegurarTablaDespachos(t);
-        const body = await request.json();
-        const ventaIds = Array.isArray(body.ventaIds) ? [...new Set(body.ventaIds.filter(Boolean))] : [];
-        if (!ventaIds.length) {
-            await t.rollback();
-            return NextResponse.json({ error: 'Selecciona al menos un pedido para despachar' }, { status: 400 });
-        }
-        if (body.facturasConfirmadas !== true) {
-            await t.rollback();
-            return NextResponse.json({ error: 'Debes confirmar que tienes en la mano las facturas impresas de todos los pedidos' }, { status: 400 });
-        }
-
-        const limpia = (x, max) => String(x ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
-        const choferNombre = limpia(body.choferNombre, 120);
-        const choferCedula = limpia(body.choferCedula, 30).toUpperCase();
-        const choferEmpresa = limpia(body.choferEmpresa || body.agencia, 120);
-        const agencia = limpia(body.agencia || choferEmpresa, 120);
-        const observacion = limpia(body.observacion || '', 400) || null;
-
-        if (choferNombre.length < 3) { await t.rollback(); return NextResponse.json({ error: 'Escribe el nombre completo del chofer' }, { status: 400 }); }
-        if (choferCedula.length < 5) { await t.rollback(); return NextResponse.json({ error: 'Escribe la cédula del chofer' }, { status: 400 }); }
-        if (choferEmpresa.length < 2) { await t.rollback(); return NextResponse.json({ error: 'Indica la agencia de envíos' }, { status: 400 }); }
-
-        const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.firma || ''));
-        if (!m) { await t.rollback(); return NextResponse.json({ error: 'Falta la firma del chofer' }, { status: 400 }); }
-        const bytes = Buffer.from(m[1], 'base64');
-        if (bytes.length < 200) { await t.rollback(); return NextResponse.json({ error: 'La firma está en blanco' }, { status: 400 }); }
-        if (bytes.length > 1024 * 1024) { await t.rollback(); return NextResponse.json({ error: 'La firma es demasiado grande' }, { status: 400 }); }
-
         const ventas = await Venta.findAll({
             where: { id: ventaIds },
+            attributes: ['id', 'numeroDocumento', 'statusDespacho', 'empacadoAt', 'tipoVenta', 'clienteId'],
             transaction: t,
             lock: t.LOCK.UPDATE,
         });
@@ -250,18 +261,27 @@ export async function POST(request) {
             }
         }
 
-        const detallesResumenRaw = await sequelize.query(
-            `SELECT v."id", v."numeroDocumento", v."tipoDocumento"::text AS "tipoDocumento",
-                    COALESCE(c."nombre", 'Cliente al detal') AS cliente,
-                    COALESCE(c."identificacion", '') AS identificacion,
-                    (SELECT COUNT(*)::int FROM "VentaDetalles" d WHERE d."ventaId" = v."id") AS renglones,
-                    (SELECT COALESCE(SUM(d."cantidad"), 0)::int FROM "VentaDetalles" d WHERE d."ventaId" = v."id") AS articulos
-             FROM "Ventas" v
-             LEFT JOIN "Clientes" c ON c."id" = v."clienteId"
-             WHERE v."id" IN (:ids)
-             ORDER BY v."numeroDocumento" ASC`,
-            { replacements: { ids: ventaIds }, type: sequelize.QueryTypes.SELECT, transaction: t }
-        );
+        const [detallesResumenRaw, usuario, maxRows] = await Promise.all([
+            sequelize.query(
+                `SELECT v."id", v."numeroDocumento", v."tipoDocumento"::text AS "tipoDocumento",
+                        COALESCE(c."nombre", 'Cliente al detal') AS cliente,
+                        COALESCE(c."identificacion", '') AS identificacion,
+                        (SELECT COUNT(*)::int FROM "VentaDetalles" d WHERE d."ventaId" = v."id") AS renglones,
+                        (SELECT COALESCE(SUM(d."cantidad"), 0)::int FROM "VentaDetalles" d WHERE d."ventaId" = v."id") AS articulos
+                 FROM "Ventas" v
+                 LEFT JOIN "Clientes" c ON c."id" = v."clienteId"
+                 WHERE v."id" IN (:ids)
+                 ORDER BY v."numeroDocumento" ASC`,
+                { replacements: { ids: ventaIds }, type: sequelize.QueryTypes.SELECT, transaction: t }
+            ),
+            User.findByPk(yo, { include: [{ model: Empleado, as: 'empleado', attributes: ['nombre', 'apellido'] }], transaction: t }),
+            sequelize.query(`SELECT COALESCE(MAX("id"), 0)::int AS "maxId" FROM "DespachosAgencia"`, {
+                type: sequelize.QueryTypes.SELECT,
+                transaction: t,
+            }),
+            guardarChoferFrecuente({ nombre: choferNombre, cedula: choferCedula, empresa: choferEmpresa }, t).catch(() => null),
+        ]);
+
         const detallesResumen = detallesResumenRaw.map((d) => {
             const nc = analisisMapa.get(String(d.id));
             if (nc && (nc.modificaEmpaque || nc.esAnulacionTotal)) {
@@ -270,91 +290,97 @@ export async function POST(request) {
             return d;
         });
 
-        const usuario = await User.findByPk(yo, { include: [{ model: Empleado, as: 'empleado', attributes: ['nombre', 'apellido'] }], transaction: t });
         const entregadoPorNombre = (usuario?.empleado
             ? `${usuario.empleado.nombre || ''} ${usuario.empleado.apellido || ''}`.trim()
             : (usuario?.user || [acceso.sesion.nombre, acceso.sesion.apellido].filter(Boolean).join(' '))
         ).slice(0, 120) || 'Personal Mediquir';
 
-        const blob = await put(`entregas/lotes/firma-chofer-${Date.now()}.png`, bytes, {
-            access: 'public',
-            contentType: 'image/png',
-            addRandomSuffix: true,
-        });
-
-        await guardarChoferFrecuente({ nombre: choferNombre, cedula: choferCedula, empresa: choferEmpresa }, t).catch(() => null);
-
-        const [{ maxId }] = await sequelize.query(`SELECT COALESCE(MAX("id"), 0)::int AS "maxId" FROM "DespachosAgencia"`, {
-            type: sequelize.QueryTypes.SELECT,
-            transaction: t,
-        });
+        const maxId = maxRows?.[0]?.maxId || 0;
         const numeroActa = `DA-${String(maxId + 1).padStart(5, '0')}`;
-
-        const [acta] = await sequelize.query(
-            `INSERT INTO "DespachosAgencia"
-                ("numero", "agencia", "choferNombre", "choferCedula", "choferEmpresa", "firmaChoferUrl",
-                 "facturasConfirmadas", "entregadoPorId", "entregadoPorNombre", "observacion", "ventas", "createdAt", "updatedAt")
-             VALUES
-                (:numero, :agencia, :choferNombre, :choferCedula, :choferEmpresa, :firmaChoferUrl,
-                 true, :entregadoPorId, :entregadoPorNombre, :observacion, :ventas::jsonb, NOW(), NOW())
-             RETURNING "id", "numero", "agencia", "choferNombre", "choferCedula", "choferEmpresa",
-                       "firmaChoferUrl", "facturasConfirmadas", "entregadoPorNombre", "observacion", "ventas", "createdAt"`,
-            {
-                replacements: {
-                    numero: numeroActa,
-                    agencia,
-                    choferNombre,
-                    choferCedula,
-                    choferEmpresa,
-                    firmaChoferUrl: blob.url,
-                    entregadoPorId: yo,
-                    entregadoPorNombre,
-                    observacion,
-                    ventas: JSON.stringify(detallesResumen),
-                },
-                type: sequelize.QueryTypes.SELECT,
-                transaction: t,
-            }
-        );
-
         const ahora = new Date();
         const quienRetiraTexto = `${choferNombre} (C.I. ${choferCedula}) · ${choferEmpresa}`.slice(0, 255);
-        for (const v of ventas) {
-            v.statusDespacho = 'Completado';
-            v.etiquetadoAt = v.etiquetadoAt || ahora;
-            v.choferNombre = choferNombre;
-            v.choferCedula = choferCedula;
-            v.choferEmpresa = choferEmpresa;
-            v.firmaChoferUrl = blob.url;
-            v.facturaEntregadaChofer = true;
-            v.entregadoPorId = yo;
-            v.entregadoPorNombre = entregadoPorNombre;
-            v.quienRetira = quienRetiraTexto;
-            v.fechaHoraRetiro = ahora;
-            await v.save({ transaction: t });
-        }
 
-        await SalidaInventario.update(
-            { estado: 'Entregada' },
-            { where: { ventaId: ventaIds }, transaction: t }
-        );
+        const [[acta]] = await Promise.all([
+            sequelize.query(
+                `INSERT INTO "DespachosAgencia"
+                    ("numero", "agencia", "choferNombre", "choferCedula", "choferEmpresa", "firmaChoferUrl",
+                     "facturasConfirmadas", "entregadoPorId", "entregadoPorNombre", "observacion", "ventas", "createdAt", "updatedAt")
+                 VALUES
+                    (:numero, :agencia, :choferNombre, :choferCedula, :choferEmpresa, :firmaChoferUrl,
+                     true, :entregadoPorId, :entregadoPorNombre, :observacion, :ventas::jsonb, NOW(), NOW())
+                 RETURNING "id", "numero", "agencia", "choferNombre", "choferCedula", "choferEmpresa",
+                           "firmaChoferUrl", "facturasConfirmadas", "entregadoPorNombre", "observacion", "ventas", "createdAt"`,
+                {
+                    replacements: {
+                        numero: numeroActa,
+                        agencia,
+                        choferNombre,
+                        choferCedula,
+                        choferEmpresa,
+                        firmaChoferUrl: blob.url,
+                        entregadoPorId: yo,
+                        entregadoPorNombre,
+                        observacion,
+                        ventas: JSON.stringify(detallesResumen),
+                    },
+                    type: sequelize.QueryTypes.SELECT,
+                    transaction: t,
+                }
+            ),
+            sequelize.query(
+                `UPDATE "Ventas"
+                 SET "statusDespacho" = 'Completado',
+                     "etiquetadoAt" = COALESCE("etiquetadoAt", :ahora),
+                     "choferNombre" = :choferNombre,
+                     "choferCedula" = :choferCedula,
+                     "choferEmpresa" = :choferEmpresa,
+                     "firmaChoferUrl" = :firmaChoferUrl,
+                     "facturaEntregadaChofer" = true,
+                     "entregadoPorId" = :yo,
+                     "entregadoPorNombre" = :entregadoPorNombre,
+                     "quienRetira" = :quienRetira,
+                     "fechaHoraRetiro" = :ahora,
+                     "updatedAt" = NOW()
+                 WHERE "id" IN (:ids)`,
+                {
+                    replacements: {
+                        ahora,
+                        choferNombre,
+                        choferCedula,
+                        choferEmpresa,
+                        firmaChoferUrl: blob.url,
+                        yo,
+                        entregadoPorNombre,
+                        quienRetira: quienRetiraTexto,
+                        ids: ventaIds,
+                    },
+                    transaction: t,
+                }
+            ),
+            SalidaInventario.update(
+                { estado: 'Entregada' },
+                { where: { ventaId: ventaIds }, transaction: t }
+            ),
+        ]);
 
         await t.commit();
-        await emitirRealtime('empaque:cambio', { motivo: 'despachado' });
 
-        try {
-            await notificarCabezas({
-                title: `Despacho entregado a ${agencia} 🚚✅`,
-                body: `${entregadoPorNombre} entregó ${ventas.length} pedido(s) a ${choferNombre} (C.I. ${choferCedula}) — Acta ${acta.numero}.`,
-                url: `/superuser/ventas/despachos/${acta.id}/imprimir`,
-                tipo: 'Info',
-            });
-            for (const v of ventas) {
-                if (v.tipoVenta === 'MAYOR') await avisarCliente(v, 'DESPACHADO').catch(() => null);
-            }
-        } catch (e) {
-            console.error('No se pudo notificar despacho en lote:', e.message);
-        }
+        const ventasAviso = ventas
+            .filter((v) => v.tipoVenta === 'MAYOR')
+            .map((v) => ({ id: v.id, numeroDocumento: v.numeroDocumento, clienteId: v.clienteId, tipoVenta: v.tipoVenta }));
+
+        after(async () => {
+            await Promise.allSettled([
+                emitirRealtime('empaque:cambio', { motivo: 'despachado' }),
+                notificarCabezas({
+                    title: `Despacho entregado a ${agencia} 🚚✅`,
+                    body: `${entregadoPorNombre} entregó ${ventas.length} pedido(s) a ${choferNombre} (C.I. ${choferCedula}) — Acta ${acta.numero}.`,
+                    url: `/superuser/ventas/despachos/${acta.id}/imprimir`,
+                    tipo: 'Info',
+                }).catch((e) => console.error('No se pudo notificar despacho en lote:', e?.message)),
+                ...ventasAviso.map((v) => avisarCliente(v, 'DESPACHADO').catch(() => null)),
+            ]);
+        });
 
         return NextResponse.json({ success: true, acta });
     } catch (error) {

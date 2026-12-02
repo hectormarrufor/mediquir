@@ -1,9 +1,9 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import db, { PagoSms } from '@/models/index';
 const { 
     sequelize, Venta, VentaDetalle, Producto, SalidaInventario, 
     MovimientoFinanciero, CategoriaFinanciera, Cliente, Marca, 
-    Correlativo, Abono, CuentaPorCobrar, User, Empleado, GrupoEquivalencia
+    Correlativo, Abono, CuentaPorCobrar, User, Empleado, GrupoEquivalencia, NotaFiscal
 } = db;
 
 import { aBolivares, aDolares } from '@/app/constants/facturacion';
@@ -43,29 +43,43 @@ const ACCIONES_VENDEDOR = ['TOMAR_EMPAQUE', 'FIRMAR_EMPAQUE', 'ACTUALIZAR_BULTOS
 async function ejecutarEmpaque(venta, t, empacadorId, analisis = null) {
     const cambioPorDet = new Map((analisis?.cambios || []).map((c) => [c.detalleId, c]));
     if (venta.tipoVenta !== 'ONLINE' && venta.tipoEntrega !== 'sitio') {
+        const cantPorProducto = new Map();
         for (const item of venta.detalles) {
-            if (item.isFicticio || item.afectaInventario === false) continue;
+            if (item.isFicticio || item.afectaInventario === false || !item.productoId) continue;
             const cantEfectiva = cambioPorDet.has(item.id) ? cambioPorDet.get(item.id).restante : Number(item.cantidad);
             if (cantEfectiva <= 0) continue;
-            const productoDB = await Producto.findByPk(item.productoId, { transaction: t, lock: t.LOCK.UPDATE });
-            if (!productoDB) continue;
-            // Producto sin auditar (naranja): su stock aún no es confiable, así que NO se mueve ni se exige existencia; solo se suma lo vendido.
-            // Cuando se audita (verde), el stock ya corregido sí se descuenta al empacar.
-            if (!productoDB.inventarioAuditado) {
-                productoDB.nroVentas = (Number(productoDB.nroVentas) || 0) + cantEfectiva;
-                await productoDB.save({ transaction: t });
-                continue;
-            }
-            const stock = Number(productoDB.stockAlmacen) || 0;
-            // Pedido confirmado tras la revisión de existencias: administración aseguró que consigue lo que falta por fuera, así que solo se
-            // descuenta lo que sí hay en almacén (el stock nunca queda negativo y lo de afuera no pasa por el inventario)
+            cantPorProducto.set(item.productoId, (cantPorProducto.get(item.productoId) || 0) + cantEfectiva);
+        }
+
+        if (cantPorProducto.size > 0) {
+            const productos = await Producto.findAll({
+                where: { id: [...cantPorProducto.keys()] },
+                transaction: t,
+                lock: t.LOCK.UPDATE,
+            });
+            const prodMap = new Map(productos.map((p) => [p.id, p]));
             const conseguidoAfuera = venta.revisionStock === 'RESUELTA';
-            if (stock < cantEfectiva && !conseguidoAfuera) {
-                throw new ErrorLogistica(`Sin existencia suficiente de "${productoDB.nombre}" (hay ${stock}, se necesitan ${cantEfectiva})`, 409);
+            const guardados = [];
+
+            for (const [productoId, cantTotal] of cantPorProducto.entries()) {
+                const productoDB = prodMap.get(productoId);
+                if (!productoDB) continue;
+                // Producto sin auditar (naranja): su stock aún no es confiable, así que NO se mueve ni se exige existencia; solo se suma lo vendido.
+                // Cuando se audita (verde), el stock ya corregido sí se descuenta al empacar.
+                if (!productoDB.inventarioAuditado) {
+                    productoDB.nroVentas = (Number(productoDB.nroVentas) || 0) + cantTotal;
+                    guardados.push(productoDB.save({ fields: ['nroVentas'], transaction: t }));
+                    continue;
+                }
+                const stock = Number(productoDB.stockAlmacen) || 0;
+                if (stock < cantTotal && !conseguidoAfuera) {
+                    throw new ErrorLogistica(`Sin existencia suficiente de "${productoDB.nombre}" (hay ${stock}, se necesitan ${cantTotal})`, 409);
+                }
+                productoDB.stockAlmacen = stock - Math.min(stock, cantTotal);
+                productoDB.nroVentas = (Number(productoDB.nroVentas) || 0) + cantTotal;
+                guardados.push(productoDB.save({ fields: ['stockAlmacen', 'nroVentas'], transaction: t }));
             }
-            productoDB.stockAlmacen = stock - Math.min(stock, cantEfectiva);
-            productoDB.nroVentas = (Number(productoDB.nroVentas) || 0) + cantEfectiva;
-            await productoDB.save({ transaction: t });
+            if (guardados.length) await Promise.all(guardados);
         }
     }
     await SalidaInventario.update(
@@ -76,9 +90,15 @@ async function ejecutarEmpaque(venta, t, empacadorId, analisis = null) {
 
 // Usuarios que pueden ser asignados a logística: deben existir y ser personal (no clientes)
 async function validarPersonal(ids, t) {
-    for (const id of ids.filter(Boolean)) {
-        const u = await User.findByPk(Number(id), { attributes: ['id', 'empleadoId', 'clienteId'], transaction: t });
-        if (!u || !u.empleadoId || u.clienteId) throw new ErrorLogistica('El empacador y el etiquetador deben ser personal de la empresa');
+    const unicos = [...new Set(ids.filter(Boolean).map(Number))];
+    if (!unicos.length) return;
+    const usuarios = await User.findAll({
+        where: { id: unicos },
+        attributes: ['id', 'empleadoId', 'clienteId'],
+        transaction: t,
+    });
+    if (usuarios.length !== unicos.length || usuarios.some((u) => !u.empleadoId || u.clienteId)) {
+        throw new ErrorLogistica('El empacador y el etiquetador deben ser personal de la empresa');
     }
 }
 
@@ -317,20 +337,23 @@ export async function PUT(request, { params }) {
             const usuario = await User.findByPk(yo, { include: [{ model: Empleado, as: 'empleado', attributes: ['nombre'] }], transaction: t });
             const nombreEmpleado = usuario?.empleado?.nombre || usuario?.nombre || 'Un vendedor';
             await t.commit();
-            await emitirRealtime('empaque:cambio', { motivo: 'tomado', ventaId: vLock.id });
 
-            if (recienTomado) {
-                try {
-                    await notificarCabezas({
-                        title: 'Empaque iniciado 📦',
-                        body: `${nombreEmpleado} empezó a empacar y etiquetar el pedido ${vLock.numeroDocumento}.`,
-                        url: `/superuser/ventas/${vLock.id}`,
-                        tipo: 'Info',
-                    });
-                } catch (e) {
-                    console.error('No se pudo avisar a administración al tomar empaque:', e.message);
+            const ventaIdRef = vLock.id;
+            const numDocRef = vLock.numeroDocumento;
+            after(async () => {
+                const tareas = [emitirRealtime('empaque:cambio', { motivo: 'tomado', ventaId: ventaIdRef })];
+                if (recienTomado) {
+                    tareas.push(
+                        notificarCabezas({
+                            title: 'Empaque iniciado 📦',
+                            body: `${nombreEmpleado} empezó a empacar y etiquetar el pedido ${numDocRef}.`,
+                            url: `/superuser/ventas/${ventaIdRef}`,
+                            tipo: 'Info',
+                        }).catch((e) => console.error('No se pudo avisar a administración al tomar empaque:', e?.message))
+                    );
                 }
-            }
+                await Promise.allSettled(tareas);
+            });
             return NextResponse.json({ success: true, id: vLock.id, message: 'Pedido asignado a ti para empacar y etiquetar' });
         }
 
@@ -374,10 +397,16 @@ export async function PUT(request, { params }) {
             if (Number(venta.empacadorId) !== yo) throw new ErrorLogistica('Este empaque no está asignado a ti', 403);
             if (venta.empacadoAt) throw new ErrorLogistica('Ya firmaste este empaque', 409);
             if (cerrada) throw new ErrorLogistica('Este pedido ya está cerrado', 409);
-            const analisis = await analizarEmpaqueConNotas(venta.id, t);
+            const ncCount = await NotaFiscal.count({
+                where: { ventaId: venta.id, origen: 'VENTA', tipo: 'CREDITO', estado: 'EMITIDA' },
+                transaction: t,
+            });
+            const analisis = ncCount > 0
+                ? await analizarEmpaqueConNotas(venta.id, t)
+                : { cambios: [], notas: [], anuladaTotalParaEmpaque: false };
             if (analisis?.anuladaTotalParaEmpaque) throw new ErrorLogistica('Esta factura fue anulada totalmente por nota de crédito y ya no se empaca', 409);
 
-            const faltantes = await faltantesDeEmpaque(venta, t);
+            const faltantes = await faltantesDeEmpaque(venta, t, analisis);
             if (faltantes.length) throw new ErrorLogistica(faltantes[0], 409);
 
             const bultos = Number(body.bultosEmpaque);
@@ -399,35 +428,41 @@ export async function PUT(request, { params }) {
                     ).catch(() => null);
                 }
             }
-            await venta.save({ transaction: t });
-            await registrarSnapshotEmpaque(venta, t);
             const empacador = await User.findByPk(yo, { include: [{ model: Empleado, as: 'empleado', attributes: ['nombre'] }], transaction: t });
             const nombreEmpacador = empacador?.empleado?.nombre || empacador?.nombre || 'Un vendedor';
+            await Promise.all([
+                venta.save({ transaction: t }),
+                registrarSnapshotEmpaque(venta, t, analisis),
+            ]);
             await t.commit();
-            await emitirRealtime('empaque:cambio', { motivo: 'empacado', ventaId: venta.id });
 
-            // Solo quedan las dos fotos definitivas: las repetidas se borran del Blob (si falla, el cron lo reintenta al vencer el plazo)
-            try {
-                await borrarFotosSobrantes(venta);
-            } catch (e) {
-                console.error('No se pudieron borrar las fotos repetidas:', e.message);
-            }
-            await avisosDeEmpaque(venta);
-            try {
-                await notificarCabezas({
-                    title: 'Empaque culminado 📦✅',
-                    body: `${nombreEmpacador} terminó de empacar el pedido ${venta.numeroDocumento}.`,
-                    url: `/superuser/ventas/${venta.id}`,
-                    tipo: 'Info',
-                });
-            } catch (e) {
-                console.error('No se pudo avisar a administración al culminar empaque:', e.message);
-            }
+            const snapshotVenta = {
+                id: venta.id,
+                numeroDocumento: venta.numeroDocumento,
+                tipoVenta: venta.tipoVenta,
+                clienteId: venta.clienteId,
+                etiquetadorId: venta.etiquetadorId,
+                fotoCajaAbiertaUrl: venta.fotoCajaAbiertaUrl,
+                fotoCajaSelladaUrl: venta.fotoCajaSelladaUrl,
+            };
+            after(async () => {
+                await Promise.allSettled([
+                    emitirRealtime('empaque:cambio', { motivo: 'empacado', ventaId: snapshotVenta.id }),
+                    borrarFotosSobrantes(snapshotVenta).catch((e) => console.error('No se pudieron borrar las fotos repetidas:', e?.message)),
+                    avisosDeEmpaque(snapshotVenta),
+                    notificarCabezas({
+                        title: 'Empaque culminado 📦✅',
+                        body: `${nombreEmpacador} terminó de empacar el pedido ${snapshotVenta.numeroDocumento}.`,
+                        url: `/superuser/ventas/${snapshotVenta.id}`,
+                        tipo: 'Info',
+                    }).catch((e) => console.error('No se pudo avisar a administración al culminar empaque:', e?.message)),
+                ]);
+            });
             return NextResponse.json({ success: true, message: 'Empaque firmado' });
         }
 
         if (accion === 'ACTUALIZAR_BULTOS') {
-            const puedeEditar = !esVendedor || [venta.empacadorId, venta.etiquetadorId].map(Number).includes(yo);
+            const puedeEditar = rol !== 'vendedor' || [venta.empacadorId, venta.etiquetadorId].map(Number).includes(yo);
             if (!puedeEditar) throw new ErrorLogistica('No tienes permiso para editar los bultos de este pedido', 403);
             if (!venta.empacadoAt) throw new ErrorLogistica('El pedido aún no ha sido empacado', 409);
             const bultos = Number(body.bultosEmpaque);
@@ -674,8 +709,20 @@ export async function PUT(request, { params }) {
             }
 
             await t.commit();
-            await emitirRealtime('empaque:cambio', { motivo: 'despachado', ventaId: venta.id });
-            if (venta.tipoVenta === 'MAYOR') await avisarCliente(venta, 'DESPACHADO');
+            const snapshotDesp = {
+                id: venta.id,
+                numeroDocumento: venta.numeroDocumento,
+                tipoVenta: venta.tipoVenta,
+                clienteId: venta.clienteId,
+                tipoEntrega: venta.tipoEntrega,
+            };
+            after(async () => {
+                const tareas = [emitirRealtime('empaque:cambio', { motivo: 'despachado', ventaId: snapshotDesp.id })];
+                if (snapshotDesp.tipoVenta === 'MAYOR') {
+                    tareas.push(avisarCliente(snapshotDesp, 'DESPACHADO').catch(() => null));
+                }
+                await Promise.allSettled(tareas);
+            });
             return NextResponse.json({ success: true, message: esTienda ? 'Despacho registrado' : 'Despacho registrado y gasto de flete asentado' });
         }
 

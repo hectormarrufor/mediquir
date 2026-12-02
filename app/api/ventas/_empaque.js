@@ -26,6 +26,35 @@ export function buscarVentaParaEmpaque(id, opciones = {}) {
     });
 }
 
+// Venta con un único renglón (para COMPROBAR_CODIGO y VERIFICAR_ITEM sin hacer JOIN a todos los productos del pedido)
+export async function buscarDetalleParaEmpaque(id, detalleId, opciones = {}) {
+    const venta = await Venta.findOne({
+        where: UUID_REGEX.test(id) ? { id } : { numeroDocumento: id },
+        attributes: [
+            'id', 'numeroDocumento', 'statusDespacho', 'tipoEntrega', 'tipoDocumento', 'tipoVenta',
+            'empacadorId', 'empacadoAt', 'empaqueIniciadoAt', 'empaqueVerificado',
+            'fotoCajaAbiertaUrl', 'fotoCajaSelladaUrl', 'totalFinal',
+        ],
+        ...opciones,
+    });
+    if (!venta) return { venta: null, detalle: null };
+    const detalle = await VentaDetalle.findOne({
+        where: { id: detalleId, ventaId: venta.id },
+        include: [{
+            model: Producto,
+            as: 'producto',
+            attributes: [
+                'id', 'nombre', 'codigo', 'codigoBarras', 'codigoBarrasCaja', 'codigoBarrasBulto',
+                'presentacion', 'unidadesPorCaja', 'cajasPorBulto', 'unidadesPorBulto',
+                'imagen', 'inventarioAuditado', 'presentacionesVerificadasAt',
+            ],
+            include: [{ model: Marca, as: 'marca', attributes: ['id', 'nombre'] }],
+        }],
+        ...opciones,
+    });
+    return { venta, detalle };
+}
+
 // Las imágenes se guardan como nombre de archivo ("0899_1786496446230.jpg"): el navegador necesita la URL completa del Blob
 const BLOB = process.env.NEXT_PUBLIC_IMG_BASE || '';
 const aUrl = (ruta) => (!ruta ? null : (/^(https?:)?\/\//.test(ruta) || ruta.startsWith('data:')) ? ruta : `${BLOB}/${ruta}`);
@@ -158,10 +187,14 @@ export function modoVerificacion(detalle) {
 }
 
 // Cuatro marcas para elegir (la correcta y tres distintas), en un orden estable por renglón para que no cambie al recargar
-export async function opcionesDeMarca(detalle) {
+export async function opcionesDeMarca(detalle, nombresMarcas = null) {
     const correcta = detalle.producto.marca.nombre;
-    const otras = await Marca.findAll({ attributes: ['nombre'], limit: 40 });
-    const nombres = [...new Set(otras.map((m) => m.nombre).filter((n) => n && n !== correcta))];
+    let listaNombres = nombresMarcas;
+    if (!Array.isArray(listaNombres)) {
+        const otras = await Marca.findAll({ attributes: ['nombre'], limit: 40, raw: true });
+        listaNombres = otras.map((m) => m.nombre);
+    }
+    const nombres = [...new Set(listaNombres.filter((n) => n && n !== correcta))];
     const orden = (n) => crypto.createHash('md5').update(`${detalle.id}:${n}`).digest('hex');
     const distractores = nombres.sort((a, b) => orden(a).localeCompare(orden(b))).slice(0, 3);
     return [correcta, ...distractores].sort((a, b) => orden(a).localeCompare(orden(b)));
@@ -178,15 +211,22 @@ export function faltanPresentaciones(detalle) {
 }
 
 // Lo que falta para poder firmar el empaque (vacío = todo comprobado)
-export async function faltantesDeEmpaque(venta, transaction) {
-    const analisis = await analizarEmpaqueConNotas(venta.id, transaction);
+export async function faltantesDeEmpaque(venta, transaction, analisisPrecalculado = null) {
+    const analisis = analisisPrecalculado !== undefined && analisisPrecalculado !== null
+        ? analisisPrecalculado
+        : await analizarEmpaqueConNotas(venta.id, transaction);
     if (analisis?.anuladaTotalParaEmpaque) return ['Esta factura fue anulada totalmente con nota de crédito'];
     const cambioPorDet = new Map((analisis?.cambios || []).map((c) => [c.detalleId, c]));
     const detallesActivos = venta.detalles.filter((d) => {
         const c = cambioPorDet.get(d.id);
         return c ? c.restante > 0 : Number(d.cantidad) > 0;
     });
-    const items = await VentaEmpaqueItem.findAll({ where: { ventaId: venta.id }, transaction });
+    const items = await VentaEmpaqueItem.findAll({
+        where: { ventaId: venta.id },
+        attributes: ['ventaDetalleId', 'estado'],
+        raw: true,
+        transaction,
+    });
     const porDetalle = new Map(items.map((i) => [i.ventaDetalleId, i]));
     const faltantes = [];
     const sinVerificar = detallesActivos.filter((d) => porDetalle.get(d.id)?.estado !== 'OK');

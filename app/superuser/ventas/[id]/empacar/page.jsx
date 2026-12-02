@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     Container, Stack, Paper, Title, Text, Badge, Button, Group, Progress, Image, TextInput, NumberInput,
     Textarea, Alert, Center, Loader, ActionIcon, Radio, Select, SimpleGrid, ThemeIcon,
 } from '@mantine/core';
 import { useParams, useRouter } from 'next/navigation';
 import { useVolver } from '@/app/helpers/useVolver';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import {
     IconPackage, IconScan, IconPhotoOff, IconCamera, IconCheck, IconAlertTriangle, IconArrowLeft, IconLock,
@@ -42,6 +42,7 @@ function Aviso({ titulo, texto, volver }) {
 export default function EmpacarPage() {
     const { id } = useParams();
     const router = useRouter();
+    const queryClient = useQueryClient();
     const volver = useVolver(`/superuser/ventas/${id}`);
     const inputFoto = useRef(null);
 
@@ -70,6 +71,14 @@ export default function EmpacarPage() {
         },
     });
 
+    // Precarga en segundo plano la foto del próximo producto pendiente para que el avance sea instantáneo
+    const siguientesPendientes = (data?.items || []).filter((i) => i.estado !== 'OK');
+    const siguienteImagen = siguientesPendientes[1]?.imagen || null;
+    useEffect(() => {
+        if (!siguienteImagen || typeof window === 'undefined') return;
+        const img = new window.Image();
+        img.src = siguienteImagen;
+    }, [siguienteImagen]);
 
     if (isLoading) return <Center h="60vh"><Loader /></Center>;
     if (!data) return <Aviso titulo="No se pudo cargar" texto="Revisa tu conexión e intenta de nuevo." volver={volver} />;
@@ -114,7 +123,25 @@ export default function EmpacarPage() {
             if (!res.ok) { if (r.alerta) { setAviso(r.alerta); setErrorItem(null); } else setErrorItem(r.error || 'No se pudo verificar'); return; }
             if (r.estado === 'NOVEDAD') notifications.show({ title: 'Novedad reportada', message: 'Avisamos a administración.', color: 'orange' });
             limpiar();
-            await refetch();
+            if (r.itemActualizado) {
+                queryClient.setQueryData(['empaque', id], (prev) => {
+                    if (!prev) return prev;
+                    return {
+                        ...prev,
+                        venta: {
+                            ...prev.venta,
+                            empaqueIniciadoAt: r.empaqueIniciadoAt || prev.venta.empaqueIniciadoAt,
+                        },
+                        items: (prev.items || []).map((it) =>
+                            it.detalleId === r.itemActualizado.detalleId
+                                ? { ...it, ...r.itemActualizado }
+                                : it
+                        ),
+                    };
+                });
+            } else {
+                await refetch();
+            }
         } catch {
             setErrorItem('Sin conexión. Intenta de nuevo.');
         } finally {
@@ -124,13 +151,21 @@ export default function EmpacarPage() {
 
     const subirFoto = async (archivo) => {
         if (!archivo || !tipoFoto) return;
+        const tipoActual = tipoFoto;
         setEnviando(true);
         try {
-            const blob = await comprimirFoto(archivo);
-            const res = await fetch(`/api/ventas/${id}/empaque/foto?tipo=${tipoFoto}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+            const blob = await comprimirFoto(archivo, 1280, 0.72);
+            const res = await fetch(`/api/ventas/${id}/empaque/foto?tipo=${tipoActual}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
             const r = await res.json();
             if (!res.ok) throw new Error(r.error || 'No se pudo guardar la foto');
-            await refetch();
+            if (r.url) {
+                const campo = tipoActual === 'abierta' ? 'fotoCajaAbiertaUrl' : 'fotoCajaSelladaUrl';
+                queryClient.setQueryData(['empaque', id], (prev) => (
+                    prev ? { ...prev, venta: { ...prev.venta, [campo]: r.url } } : prev
+                ));
+            } else {
+                await refetch();
+            }
         } catch (e) {
             notifications.show({ title: 'Error con la foto', message: e.message, color: 'red' });
         } finally {

@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import { rolDe } from '@/app/constants/roles';
 import { notificarCabezas } from '@/app/handlers/notificar';
@@ -7,12 +7,13 @@ import { leerEfectosPendientes } from '@/app/api/_lib/aprobacion';
 import { aplicarLote } from '@/app/api/inventario/productos/_lote';
 import { nivelMayor, textoEntrega } from '@/app/constants/presentaciones';
 import {
-    buscarVentaParaEmpaque, codigosDelRenglon, faltanPresentaciones, entregaDeDetalle, evaluarCodigo, imagenDe, nombreDe, modoVerificacion, opcionesDeMarca, registrarError,
+    buscarVentaParaEmpaque, buscarDetalleParaEmpaque, codigosDelRenglon, faltanPresentaciones,
+    entregaDeDetalle, evaluarCodigo, imagenDe, nombreDe, modoVerificacion, opcionesDeMarca, registrarError,
 } from '../../_empaque';
 import { asegurarColumnasEmpaqueNotas, analizarEmpaqueConNotas, detalleEfectivo } from '@/app/api/_lib/empaqueNotas';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
 
-const { sequelize, Venta, VentaEmpaqueItem, Producto } = db;
+const { sequelize, Venta, VentaEmpaqueItem, Producto, NotaFiscal, Marca } = db;
 
 export const dynamic = 'force-dynamic';
 
@@ -41,10 +42,12 @@ export async function GET(request, { params }) {
             return NextResponse.json({ error: 'Documento no encontrado' }, { status: 404 });
         }
 
-        const [registros, analisis] = await Promise.all([
+        const [registros, analisis, marcasRows] = await Promise.all([
             VentaEmpaqueItem.findAll({ where: { ventaId: venta.id } }),
             analizarEmpaqueConNotas(venta.id),
+            Marca.findAll({ attributes: ['nombre'], limit: 40, raw: true }),
         ]);
+        const marcasNombres = marcasRows.map((m) => m.nombre);
         const porDetalle = new Map(registros.map((r) => [r.ventaDetalleId, r]));
         const cambioPorDet = new Map((analisis?.cambios || []).map((c) => [c.detalleId, c]));
 
@@ -107,7 +110,7 @@ export async function GET(request, { params }) {
                 nivelesCodigo: modo === 'codigo' ? codigosDelRenglon(dEf).map((x) => x.nivel) : [],
                 modo,
                 // No se envía el código esperado: se valida en el servidor
-                opcionesMarca: modo === 'marca' && r?.estado !== 'OK' ? await opcionesDeMarca(d) : null,
+                opcionesMarca: modo === 'marca' && r?.estado !== 'OK' ? await opcionesDeMarca(d, marcasNombres) : null,
                 estado: r?.estado || 'PENDIENTE',
                 cantidadEmpacada: r?.cantidadEmpacada != null ? Number(r.cantidadEmpacada) : null,
                 bultosEmpacados: r?.bultosEmpacados ?? null, cajasEmpacadas: r?.cajasEmpacadas ?? null, sueltasEmpacadas: r?.sueltasEmpacadas ?? null,
@@ -143,27 +146,75 @@ export async function POST(request, { params }) {
     const esVendedor = rolDe(acceso.sesion) === 'vendedor';
 
     await asegurarColumnasEmpaqueNotas();
+    const { id } = await params;
+    const body = await request.json().catch(() => null);
+    if (!body) return NextResponse.json({ error: 'Solicitud inválida' }, { status: 400 });
+    const { accion, detalleId, codigo, escaneado, marcaElegida, cantidad, empacado, observacion } = body;
+
+    // Fast-path sin transacción ni bloqueo para COMPROBAR_CODIGO: carga solo 1 renglón y valida en el acto
+    if (accion === 'COMPROBAR_CODIGO') {
+        try {
+            const { venta, detalle } = await buscarDetalleParaEmpaque(id, detalleId);
+            if (!venta) return NextResponse.json({ error: 'Documento no encontrado' }, { status: 404 });
+            if (!detalle) return NextResponse.json({ error: 'Ese producto no pertenece a este pedido' }, { status: 404 });
+            if (['Cancelado', 'Completado'].includes(venta.statusDespacho)) return NextResponse.json({ error: 'Este pedido ya está cerrado' }, { status: 409 });
+            if (venta.empacadoAt) return NextResponse.json({ error: 'El empaque ya fue firmado: la evidencia no se puede modificar' }, { status: 409 });
+            if (Number(venta.empacadorId) !== yo) return NextResponse.json({ error: 'Este empaque no está asignado a ti' }, { status: 403 });
+
+            const ncCount = await NotaFiscal.count({
+                where: { ventaId: venta.id, origen: 'VENTA', tipo: 'CREDITO', estado: 'EMITIDA' },
+            });
+            let detalleEf = detalle;
+            let cantEfectiva = Number(detalle.cantidad);
+            if (ncCount > 0) {
+                const analisis = await analizarEmpaqueConNotas(venta.id);
+                if (analisis?.anuladaTotalParaEmpaque) {
+                    return NextResponse.json({ error: 'Esta factura fue anulada totalmente con nota de crédito y ya no se empaca' }, { status: 409 });
+                }
+                const cambioDet = analisis?.cambios?.find((c) => c.detalleId === detalle.id);
+                cantEfectiva = cambioDet ? cambioDet.restante : cantEfectiva;
+                detalleEf = detalleEfectivo(detalle, cantEfectiva);
+            }
+            if (cantEfectiva <= 0) {
+                return NextResponse.json({ error: 'Este producto fue retirado del pedido por una nota de crédito' }, { status: 409 });
+            }
+
+            const ev = evaluarCodigo(detalleEf, codigo, Boolean(escaneado));
+            if (!ev.productoOk) await registrarError({ venta, detalle: detalleEf, empacadorId: yo, tipo: 'PRODUCTO', codigo });
+            else if (ev.alerta?.tipo === 'error') await registrarError({ venta, detalle: detalleEf, empacadorId: yo, tipo: 'PRESENTACION', codigo });
+            return NextResponse.json({ aceptado: ev.aceptado, productoOk: ev.productoOk, alerta: ev.alerta });
+        } catch (error) {
+            console.error('Error comprobando código:', error);
+            return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
+        }
+    }
+
     const t = await sequelize.transaction();
     let novedad = null;
     try {
-        const { id } = await params;
-        const body = await request.json();
-        const { accion, detalleId, codigo, escaneado, marcaElegida, cantidad, empacado, observacion } = body;
-
-        const venta = await buscarVentaParaEmpaque(id, { transaction: t });
+        const { venta, detalle } = await buscarDetalleParaEmpaque(id, detalleId, { transaction: t });
         if (!venta) throw new ErrorEmpaque('Documento no encontrado', 404);
-        // Bloqueo de la fila (no se puede con los joins): dos toques seguidos no verifican el mismo renglón dos veces
-        await Venta.findByPk(venta.id, { attributes: ['id'], transaction: t, lock: t.LOCK.UPDATE });
-        const detalle = venta.detalles.find((d) => d.id === detalleId);
         if (!detalle) throw new ErrorEmpaque('Ese producto no pertenece a este pedido', 404);
         if (['Cancelado', 'Completado'].includes(venta.statusDespacho)) throw new ErrorEmpaque('Este pedido ya está cerrado', 409);
-        if (await leerEfectosPendientes('VENTA', venta.id, t)) throw new ErrorEmpaque('Este pedido está por aprobar: se podrá empacar cuando administración apruebe la factura', 409);
         if (venta.empacadoAt) throw new ErrorEmpaque('El empaque ya fue firmado: la evidencia no se puede modificar', 409);
-        const analisis = await analizarEmpaqueConNotas(venta.id, t);
-        if (analisis?.anuladaTotalParaEmpaque) throw new ErrorEmpaque('Esta factura fue anulada totalmente con nota de crédito y ya no se empaca', 409);
-        const cambioDet = analisis?.cambios?.find((c) => c.detalleId === detalle.id);
-        const cantEfectiva = cambioDet ? cambioDet.restante : Number(detalle.cantidad);
-        const detalleEf = detalleEfectivo(detalle, cantEfectiva);
+
+        // Bloqueo de la fila (no se puede con joins) + verificación de aprobación pendiente y existencia de NCs en paralelo
+        const [, pendienteAprobar, ncCount] = await Promise.all([
+            Venta.findByPk(venta.id, { attributes: ['id'], transaction: t, lock: t.LOCK.UPDATE }),
+            leerEfectosPendientes('VENTA', venta.id, t),
+            NotaFiscal.count({ where: { ventaId: venta.id, origen: 'VENTA', tipo: 'CREDITO', estado: 'EMITIDA' }, transaction: t }),
+        ]);
+        if (pendienteAprobar) throw new ErrorEmpaque('Este pedido está por aprobar: se podrá empacar cuando administración apruebe la factura', 409);
+
+        let cantEfectiva = Number(detalle.cantidad);
+        let detalleEf = detalle;
+        if (ncCount > 0) {
+            const analisis = await analizarEmpaqueConNotas(venta.id, t);
+            if (analisis?.anuladaTotalParaEmpaque) throw new ErrorEmpaque('Esta factura fue anulada totalmente con nota de crédito y ya no se empaca', 409);
+            const cambioDet = analisis?.cambios?.find((c) => c.detalleId === detalle.id);
+            cantEfectiva = cambioDet ? cambioDet.restante : cantEfectiva;
+            detalleEf = detalleEfectivo(detalle, cantEfectiva);
+        }
 
         // ---- Administración libera un renglón con novedad para que el empacador lo vuelva a verificar ----
         if (accion === 'LIBERAR_ITEM') {
@@ -179,25 +230,22 @@ export async function POST(request, { params }) {
             return NextResponse.json({ success: true });
         }
 
-        if (!['VERIFICAR_ITEM', 'COMPROBAR_CODIGO', 'GUARDAR_PRESENTACIONES'].includes(accion)) throw new ErrorEmpaque('Acción no válida');
+        if (!['VERIFICAR_ITEM', 'GUARDAR_PRESENTACIONES'].includes(accion)) throw new ErrorEmpaque('Acción no válida');
         if (Number(venta.empacadorId) !== yo) throw new ErrorEmpaque('Este empaque no está asignado a ti', 403);
 
-        // El empacador, con el producto en la mano, dice en qué presentaciones viene (caja, bulto) y escanea sus códigos de barras.
-        // Cada nivel puede ser 'SI' (con sus datos), 'NO_APLICA' o 'NO_SE'. Si ninguno queda en «no sé», el producto queda confirmado y
-        // el empaque no vuelve a preguntarlo; con algún «no sé» se le vuelve a preguntar al siguiente que lo empaque.
         if (accion === 'GUARDAR_PRESENTACIONES') {
             if (!detalle.producto) throw new ErrorEmpaque('Este renglón no es un producto del inventario');
-            const { confirmaProducto, unidad, caja, bulto } = await Promise.resolve(body);
+            const { confirmaProducto, unidad, caja, bulto } = body;
             if (confirmaProducto !== true) throw new ErrorEmpaque('Confirma que el producto que tienes en la mano es exactamente el que dice la pantalla (marca y código)');
             const estados = ['SI', 'NO_APLICA', 'NO_SE'];
             if (!estados.includes(caja?.estado) || !estados.includes(bulto?.estado)) throw new ErrorEmpaque('Responde por la caja y por el bulto: sí, no aplica o no sé');
             const cambios = {};
             const entero = (v, que) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new ErrorEmpaque(`Escribe ${que} (número entero de 1 en adelante)`); return n; };
-            const codigo = (v) => String(v ?? '').replace(/s+/g, '').slice(0, 64);
-            if (codigo(unidad?.codigo)) cambios.codigoBarras = codigo(unidad.codigo);
+            const limpiarCod = (v) => String(v ?? '').replace(/\s+/g, '').slice(0, 64);
+            if (limpiarCod(unidad?.codigo)) cambios.codigoBarras = limpiarCod(unidad.codigo);
             if (caja.estado === 'SI') {
                 cambios.unidadesPorCaja = entero(caja.unidades, 'cuántas unidades trae la caja');
-                if (codigo(caja.codigo)) cambios.codigoBarrasCaja = codigo(caja.codigo);
+                if (limpiarCod(caja.codigo)) cambios.codigoBarrasCaja = limpiarCod(caja.codigo);
             }
             if (bulto.estado === 'SI') {
                 if (caja.estado === 'SI' || detalle.producto.unidadesPorCaja) {
@@ -205,7 +253,7 @@ export async function POST(request, { params }) {
                 } else {
                     cambios.unidadesPorBulto = entero(bulto.unidades, 'cuántas unidades trae el bulto');
                 }
-                if (codigo(bulto.codigo)) cambios.codigoBarrasBulto = codigo(bulto.codigo);
+                if (limpiarCod(bulto.codigo)) cambios.codigoBarrasBulto = limpiarCod(bulto.codigo);
             }
             await t.commit(); // la validación y el guardado del producto usan su propia transacción
             if (Object.keys(cambios).length) {
@@ -219,17 +267,6 @@ export async function POST(request, { params }) {
                 { where: { id: detalle.producto.id } },
             );
             return NextResponse.json({ success: true, confirmado: completo });
-        }
-
-        // Evalúa el código (no cambia el renglón): el wizard lo usa al escanear para avisar de inmediato qué se tiene en la mano.
-        // Si el producto o la presentación son equivocados queda constancia a nombre del empacador (reporte de errores).
-        if (accion === 'COMPROBAR_CODIGO') {
-            if (cantEfectiva <= 0) throw new ErrorEmpaque('Este producto fue retirado del pedido por una nota de crédito', 409);
-            const ev = evaluarCodigo(detalleEf, codigo, Boolean(escaneado));
-            if (!ev.productoOk) await registrarError({ venta, detalle: detalleEf, empacadorId: yo, tipo: 'PRODUCTO', codigo }, t);
-            else if (ev.alerta?.tipo === 'error') await registrarError({ venta, detalle: detalleEf, empacadorId: yo, tipo: 'PRESENTACION', codigo }, t);
-            await t.commit();
-            return NextResponse.json({ aceptado: ev.aceptado, productoOk: ev.productoOk, alerta: ev.alerta });
         }
 
         if (cantEfectiva <= 0) throw new ErrorEmpaque('Este producto fue retirado del pedido por una nota de crédito', 409);
@@ -252,7 +289,6 @@ export async function POST(request, { params }) {
         if (modo === 'codigo') {
             const ev = evaluarCodigo(detalleEf, codigo, Boolean(escaneado));
             alerta = ev.alerta;
-            // Aunque se acepte (el nivel exigido no tiene código), tomar otra presentación es un error del empacador
             if (!ev.productoOk) await registrarError({ venta, detalle: detalleEf, empacadorId: yo, tipo: 'PRODUCTO', codigo }, t);
             else if (ev.alerta?.tipo === 'error') await registrarError({ venta, detalle: detalleEf, empacadorId: yo, tipo: 'PRESENTACION', codigo }, t);
             coincide = ev.aceptado;
@@ -264,7 +300,6 @@ export async function POST(request, { params }) {
             if (!coincide) await registrarError({ venta, detalle: detalleEf, empacadorId: yo, tipo: 'MARCA' }, t);
         }
         if (!coincide) {
-            // Se guarda el intento fallido (es un error que el sistema evitó) y se responde sin revertirlo
             reg.intentosFallidos += 1;
             await reg.save({ transaction: t });
             await t.commit();
@@ -274,7 +309,7 @@ export async function POST(request, { params }) {
             return NextResponse.json({ error: msg, alerta, intentosFallidos: reg.intentosFallidos }, { status: 422 });
         }
 
-        // 2) ¿Lo que se metió coincide con lo pedido? El empacador cuenta por nivel (bultos, cajas, sueltas); sin desglose (clientes viejos) se compara el total
+        // 2) ¿Lo que se metió coincide con lo pedido?
         const pedida = cantEfectiva;
         let cant;
         let coincideCantidad;
@@ -286,7 +321,6 @@ export async function POST(request, { params }) {
                 conteo[nivel] = n;
             }
             const factor = (n) => entrega.find((e) => e.nivel === n)?.unidadesCada || (n === 'UNIDAD' ? 1 : null);
-            // Si se contó un nivel que el pedido no tiene, se convierte con lo que trae la ficha del producto
             const porNivel = { BULTO: factor('BULTO') || detalle.producto?.unidadesPorBulto || 0, CAJA: factor('CAJA') || detalle.producto?.unidadesPorCaja || 0, UNIDAD: 1 };
             cant = conteo.BULTO * porNivel.BULTO + conteo.CAJA * porNivel.CAJA + conteo.UNIDAD;
             const esperado = { BULTO: 0, CAJA: 0, UNIDAD: 0 };
@@ -301,7 +335,8 @@ export async function POST(request, { params }) {
             coincideCantidad = cant === pedida;
         }
 
-        if (!venta.empaqueIniciadoAt) venta.empaqueIniciadoAt = new Date();
+        const inicioNuevo = !venta.empaqueIniciadoAt;
+        if (inicioNuevo) venta.empaqueIniciadoAt = new Date();
         reg.metodo = metodo;
         reg.nivelVerificado = nivelVerificado;
         reg.cantidadEmpacada = cant;
@@ -316,23 +351,53 @@ export async function POST(request, { params }) {
         } else {
             reg.estado = 'OK';
         }
-        await reg.save({ transaction: t });
-        await venta.save({ transaction: t });
-        await t.commit();
-        await emitirRealtime('empaque:cambio', { motivo: novedad ? 'novedad_empaque' : 'avance_empaque', ventaId: venta.id });
 
-        if (novedad) {
-            try {
-                await notificarCabezas({
-                    title: 'Novedad en un empaque ⚠️',
-                    body: `Pedido ${novedad.numero}: "${novedad.nombre}" pedido ${novedad.entrega || novedad.pedida + ' und'} (${novedad.pedida} unidades), el empacador reporta ${novedad.cant} unidades. Motivo: ${novedad.motivo}`,
-                    url: `/superuser/ventas/${novedad.ventaId}`, tipo: 'Alerta',
-                });
-            } catch (e) {
-                console.error('No se pudo avisar la novedad de empaque:', e.message);
-            }
+        if (inicioNuevo) {
+            await Promise.all([
+                reg.save({ transaction: t }),
+                venta.save({ fields: ['empaqueIniciadoAt'], transaction: t }),
+            ]);
+        } else {
+            await reg.save({ transaction: t });
         }
-        return NextResponse.json({ success: true, estado: reg.estado });
+        await t.commit();
+
+        const ventaIdRef = venta.id;
+        const novedadCopy = novedad;
+        after(async () => {
+            const tareas = [
+                emitirRealtime('empaque:cambio', { motivo: novedadCopy ? 'novedad_empaque' : 'avance_empaque', ventaId: ventaIdRef }),
+            ];
+            if (novedadCopy) {
+                tareas.push(
+                    notificarCabezas({
+                        title: 'Novedad en un empaque ⚠️',
+                        body: `Pedido ${novedadCopy.numero}: "${novedadCopy.nombre}" pedido ${novedadCopy.entrega || novedadCopy.pedida + ' und'} (${novedadCopy.pedida} unidades), el empacador reporta ${novedadCopy.cant} unidades. Motivo: ${novedadCopy.motivo}`,
+                        url: `/superuser/ventas/${novedadCopy.ventaId}`,
+                        tipo: 'Alerta',
+                    }).catch((e) => console.error('No se pudo avisar la novedad de empaque:', e?.message))
+                );
+            }
+            await Promise.allSettled(tareas);
+        });
+
+        return NextResponse.json({
+            success: true,
+            estado: reg.estado,
+            empaqueIniciadoAt: venta.empaqueIniciadoAt,
+            itemActualizado: {
+                detalleId: detalle.id,
+                estado: reg.estado,
+                cantidadEmpacada: Number(reg.cantidadEmpacada),
+                bultosEmpacados: reg.bultosEmpacados ?? null,
+                cajasEmpacadas: reg.cajasEmpacadas ?? null,
+                sueltasEmpacadas: reg.sueltasEmpacadas ?? null,
+                nivelVerificado: reg.nivelVerificado || null,
+                metodo: reg.metodo || null,
+                observacion: reg.observacion || null,
+                verificadoAt: reg.verificadoAt,
+            },
+        });
     } catch (error) {
         if (!t.finished) await t.rollback();
         if (error instanceof ErrorEmpaque) return NextResponse.json({ error: error.message, ...error.extra }, { status: error.status });

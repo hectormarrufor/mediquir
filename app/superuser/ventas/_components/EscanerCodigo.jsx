@@ -44,7 +44,10 @@ export default function EscanerCodigo({ opened, onClose, onDetectar, titulo = 'A
                 if ('BarcodeDetector' in window) {
                     try {
                         const detector = new window.BarcodeDetector({ formats: FORMATOS_NATIVOS });
-                        flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+                        flujo = await navigator.mediaDevices.getUserMedia({
+                            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                            audio: false,
+                        });
                         if (!activo) return flujo.getTracks().forEach((t) => t.stop());
                         video.srcObject = flujo;
                         await video.play();
@@ -54,7 +57,7 @@ export default function EscanerCodigo({ opened, onClose, onDetectar, titulo = 'A
                                 const [codigo] = await detector.detect(video);
                                 if (codigo?.rawValue) return detectado(codigo.rawValue);
                             } catch { /* un fotograma sin lectura no es un error */ }
-                            setTimeout(leer, 200);
+                            setTimeout(leer, 100);
                         };
                         return leer();
                     } catch (e) {

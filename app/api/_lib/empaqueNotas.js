@@ -603,9 +603,11 @@ export async function reconciliarLogisticaTrasAnularNota({ venta, notaAnulada, t
 }
 
 /** Guarda el snapshot de NCs existentes al firmar el empaque para distinguir futuras NCs post-empaque. */
-export async function registrarSnapshotEmpaque(venta, transaction) {
+export async function registrarSnapshotEmpaque(venta, transaction, analisisPrecalculado = undefined) {
     await asegurarColumnasEmpaqueNotas();
-    const analisis = await analizarEmpaqueConNotas(venta.id, transaction);
+    const analisis = analisisPrecalculado !== undefined
+        ? analisisPrecalculado
+        : await analizarEmpaqueConNotas(venta.id, transaction);
     const notaIds = analisis?.notas?.map((n) => n.id) || [];
     await sequelize.query(
         `UPDATE "Ventas"

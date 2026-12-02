@@ -3,14 +3,14 @@
 import React, { useMemo, useState } from 'react';
 import {
     Alert, Badge, Box, Button, Card, Center, Checkbox, Divider, Group, Loader, Modal, Paper,
-    Select, SimpleGrid, Stack, Stepper, Table, Tabs, Text, Textarea, TextInput, ThemeIcon, Title, UnstyledButton,
+    Select, SimpleGrid, Stack, Table, Tabs, Text, Textarea, TextInput, ThemeIcon, Title, UnstyledButton,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
-    IconAlertTriangle, IconArrowLeft, IconBuildingStore, IconCheck, IconCircleCheck, IconDeviceFloppy,
+    IconAlertTriangle, IconArrowLeft, IconBuildingStore, IconCheck, IconCircleCheck,
     IconEdit, IconFileInvoice, IconHistory, IconPackage, IconPrinter, IconTag, IconTruckDelivery, IconUserCheck,
 } from '@tabler/icons-react';
 import { AGENCIAS_ENVIO, AGENCIAS_ENVIO_CON_OTRA } from '@/app/constants/agencias';
@@ -51,16 +51,15 @@ export default function DespachosPendientesPage() {
     const [despachandoPickupId, setDespachandoPickupId] = useState(null);
     const [gestionandoNc, setGestionandoNc] = useState(null);
 
-    // Wizard de entrega en lote a la agencia
+    // Modal ágil de entrega en lote a la agencia (facturas + chofer + firma en una sola vista)
     const [wizardAbierto, setWizardAbierto] = useState(false);
-    const [pasoWizard, setPasoWizard] = useState(0); // 0 = facturas en mano, 1 = chofer + firma, 2 = acta generada
     const [facturasMarcadas, setFacturasMarcadas] = useState({});
-    const [confirmaTodasFacturas, setConfirmaTodasFacturas] = useState(false);
     const [choferId, setChoferId] = useState(null);
     const [chofer, setChofer] = useState({ choferNombre: '', choferCedula: '', choferEmpresa: '', observacion: '' });
+    const [editandoChofer, setEditandoChofer] = useState(false);
+    const [verObservacion, setVerObservacion] = useState(false);
     const [firma, setFirma] = useState(null);
     const [erroresWizard, setErroresWizard] = useState({});
-    const [guardandoChofer, setGuardandoChofer] = useState(false);
     const [enviandoDespacho, setEnviandoDespacho] = useState(false);
     const [actaCreada, setActaCreada] = useState(null);
 
@@ -203,25 +202,30 @@ export default function DespachosPendientesPage() {
             return notifications.show({ color: 'orange', title: 'Selecciona pedidos', message: 'Marca al menos un pedido para entregar a esta agencia.' });
         }
         const agenciaNombre = grupoActivo?.esSinAgencia ? '' : (grupoActivo?.etiqueta || '');
-        setPasoWizard(0);
         setFacturasMarcadas({});
-        setConfirmaTodasFacturas(false);
         setChoferId(null);
         setChofer({ choferNombre: '', choferCedula: '', choferEmpresa: agenciaNombre, observacion: '' });
+        setEditandoChofer(false);
+        setVerObservacion(false);
         setFirma(null);
         setErroresWizard({});
         setActaCreada(null);
         setWizardAbierto(true);
     };
 
-    const todasFacturasIndivOk = pedidosSeleccionados.length > 0 && pedidosSeleccionados.every((p) => Boolean(facturasMarcadas[p.id]));
-    const paso1Listo = todasFacturasIndivOk && confirmaTodasFacturas;
+    const cantidadFacturasMarcadas = pedidosSeleccionados.filter((p) => Boolean(facturasMarcadas[p.id])).length;
+    const todasFacturasIndivOk = pedidosSeleccionados.length > 0 && cantidadFacturasMarcadas === pedidosSeleccionados.length;
+
+    const toggleFactura = (pedidoId) => {
+        setFacturasMarcadas((prev) => ({ ...prev, [pedidoId]: !prev[pedidoId] }));
+        setErroresWizard((e) => (e.facturas ? { ...e, facturas: null } : e));
+    };
 
     const marcarTodasFacturas = () => {
         const next = {};
         pedidosSeleccionados.forEach((p) => { next[p.id] = true; });
         setFacturasMarcadas(next);
-        setConfirmaTodasFacturas(true);
+        setErroresWizard((e) => (e.facturas ? { ...e, facturas: null } : e));
     };
 
     // Choferes ordenados priorizando los de la agencia seleccionada
@@ -242,7 +246,10 @@ export default function DespachosPendientesPage() {
 
     const seleccionarChofer = (idStr) => {
         setChoferId(idStr);
-        if (!idStr) return;
+        if (!idStr) {
+            setEditandoChofer(true);
+            return;
+        }
         const ch = listaChoferes.find((c) => String(c.id) === String(idStr));
         if (ch) {
             setChofer((p) => ({
@@ -251,37 +258,25 @@ export default function DespachosPendientesPage() {
                 choferCedula: ch.cedula || '',
                 choferEmpresa: ch.empresa || p.choferEmpresa || '',
             }));
+            setEditandoChofer(false);
             setErroresWizard((e) => ({ ...e, choferNombre: null, choferCedula: null, choferEmpresa: null }));
-        }
-    };
-
-    const guardarChoferActual = async () => {
-        if (chofer.choferNombre.trim().length < 3 || chofer.choferCedula.trim().length < 5 || chofer.choferEmpresa.trim().length < 2) {
-            return notifications.show({ color: 'orange', title: 'Faltan datos', message: 'Completa nombre, cédula y agencia del chofer antes de guardarlo.' });
-        }
-        setGuardandoChofer(true);
-        try {
-            const res = await pedirJson('/api/ventas/choferes', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ nombre: chofer.choferNombre, cedula: chofer.choferCedula, empresa: chofer.choferEmpresa }),
-            });
-            await queryClient.invalidateQueries({ queryKey: ['choferes-frecuentes'] });
-            if (res?.chofer?.id) setChoferId(String(res.chofer.id));
-            notifications.show({ color: 'teal', title: 'Chofer guardado', message: `${chofer.choferNombre} quedó en el directorio de choferes habituales.` });
-        } catch (e) {
-            notifications.show({ color: 'red', title: 'Error', message: e.message });
-        } finally {
-            setGuardandoChofer(false);
         }
     };
 
     const confirmarEntregaAgencia = async () => {
         const err = {};
+        if (!todasFacturasIndivOk) {
+            const faltantes = pedidosSeleccionados.length - cantidadFacturasMarcadas;
+            err.facturas = `Falta confirmar ${faltantes} factura(s)/nota(s) en mano antes de entregar.`;
+        }
         if (chofer.choferNombre.trim().length < 3) err.choferNombre = 'Escribe el nombre completo del chofer';
         if (chofer.choferCedula.trim().length < 5) err.choferCedula = 'Escribe la cédula del chofer';
         if (chofer.choferEmpresa.trim().length < 2) err.choferEmpresa = 'Indica la agencia de envíos';
         if (!firma) err.firma = 'Falta la firma del chofer';
+
+        if (err.choferNombre || err.choferCedula || err.choferEmpresa) {
+            setEditandoChofer(true);
+        }
         setErroresWizard(err);
         if (Object.keys(err).length) return;
 
@@ -302,7 +297,6 @@ export default function DespachosPendientesPage() {
                 }),
             });
             setActaCreada(resp.acta);
-            setPasoWizard(2);
             notifications.show({
                 color: 'teal',
                 title: `Despacho completado (${resp.acta.numero})`,
@@ -416,6 +410,7 @@ export default function DespachosPendientesPage() {
                                     <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="sm" mt="sm">
                                         {gruposAgencias.map((g) => {
                                             const n = g.pedidos.length;
+                                            const bultosTotal = g.pedidos.reduce((acc, p) => acc + (Number(p.bultosEmpaque) >= 1 ? Number(p.bultosEmpaque) : 1), 0);
                                             return (
                                                 <UnstyledButton key={g.clave} onClick={() => elegirAgencia(g.clave)}>
                                                     <Card
@@ -439,7 +434,7 @@ export default function DespachosPendientesPage() {
                                                                 <Text size="xs" c="dimmed" mt={2}>
                                                                     {n === 0
                                                                         ? 'Sin paquetes pendientes'
-                                                                        : (n === 1 ? '1 pedido empacado esperando retiro' : `${n} pedidos empacados esperando retiro`)}
+                                                                        : `${n} pedido(s) · ${bultosTotal} bulto(s) esperando retiro`}
                                                                 </Text>
                                                             </Box>
                                                             <Badge
@@ -822,7 +817,7 @@ export default function DespachosPendientesPage() {
                 </Stack>
             </Modal>
 
-            {/* WIZARD DE ENTREGA DE LOTE A LA AGENCIA */}
+            {/* MODAL ÁGIL DE ENTREGA DE LOTE A LA AGENCIA */}
             <Modal
                 opened={wizardAbierto}
                 onClose={() => { if (!enviandoDespacho) setWizardAbierto(false); }}
@@ -839,131 +834,159 @@ export default function DespachosPendientesPage() {
                     </Group>
                 }
             >
-                <Stack gap="md">
-                    <Stepper active={pasoWizard} color="grape" size="sm">
-                        <Stepper.Step label="Facturas en mano" description="Verifica los documentos" />
-                        <Stepper.Step label="Chofer y firma" description="Datos y conformidad" />
-                        <Stepper.Completed>
-                            <Stack align="center" gap="md" py="md">
-                                <ThemeIcon size={64} radius="xl" color="teal" variant="light">
-                                    <IconCircleCheck size={40} />
-                                </ThemeIcon>
-                                <Box ta="center">
-                                    <Title order={3} c="navy.9">¡Despacho entregado y firmado!</Title>
-                                    <Text size="sm" c="dimmed" mt={4}>
-                                        Acta <b>{actaCreada?.numero}</b> · Agencia <b>{actaCreada?.agencia}</b> · Chofer <b>{actaCreada?.choferNombre}</b>
+                {actaCreada ? (
+                    <Stack align="center" gap="md" py="md">
+                        <ThemeIcon size={64} radius="xl" color="teal" variant="light">
+                            <IconCircleCheck size={40} />
+                        </ThemeIcon>
+                        <Box ta="center">
+                            <Title order={3} c="navy.9">¡Despacho entregado y firmado!</Title>
+                            <Text size="sm" c="dimmed" mt={4}>
+                                Acta <b>{actaCreada.numero}</b> · Agencia <b>{actaCreada.agencia}</b> · Chofer <b>{actaCreada.choferNombre}</b>
+                            </Text>
+                        </Box>
+                        <Group justify="center" gap="sm" w="100%">
+                            <Button
+                                size="md"
+                                color="navy.9"
+                                leftSection={<IconPrinter size={18} />}
+                                onClick={() => window.open(`/superuser/ventas/despachos/${actaCreada.id}/imprimir`, '_blank')}
+                            >
+                                Imprimir / Descargar PDF ({actaCreada.numero})
+                            </Button>
+                            <Button
+                                size="md"
+                                variant="default"
+                                onClick={() => { setWizardAbierto(false); setAgenciaElegida(null); }}
+                            >
+                                Volver a despachos
+                            </Button>
+                        </Group>
+                    </Stack>
+                ) : (
+                    <Stack gap="sm">
+                        {/* BLOQUE 1: FACTURAS EN MANO */}
+                        <Paper withBorder radius="md" p="xs" bg={todasFacturasIndivOk ? 'teal.0' : 'orange.0'}>
+                            <Group justify="space-between" align="center" mb={6} wrap="wrap" gap={6}>
+                                <Group gap={6}>
+                                    <IconFileInvoice size={17} color={todasFacturasIndivOk ? 'var(--mantine-color-teal-7)' : 'var(--mantine-color-orange-7)'} />
+                                    <Text size="xs" fw={800} c="navy.9">
+                                        1. Facturas impresas en mano ({cantidadFacturasMarcadas}/{pedidosSeleccionados.length})
                                     </Text>
-                                </Box>
-                                <Group justify="center" gap="sm" w="100%">
-                                    <Button
-                                        size="md"
-                                        color="navy.9"
-                                        leftSection={<IconPrinter size={18} />}
-                                        onClick={() => window.open(`/superuser/ventas/despachos/${actaCreada?.id}/imprimir`, '_blank')}
-                                    >
-                                        Imprimir / Descargar PDF ({actaCreada?.numero})
-                                    </Button>
-                                    <Button
-                                        size="md"
-                                        variant="default"
-                                        onClick={() => { setWizardAbierto(false); setAgenciaElegida(null); }}
-                                    >
-                                        Volver a despachos
-                                    </Button>
                                 </Group>
-                            </Stack>
-                        </Stepper.Completed>
-                    </Stepper>
-
-                    {/* PASO 1: VERIFICAR FACTURAS DE TODOS LOS PEDIDOS */}
-                    {pasoWizard === 0 && (
-                        <Stack gap="sm">
-                            <Alert color="orange" variant="light" icon={<IconFileInvoice size={20} />} title="Verifica las facturas impresas antes de entregar">
-                                Marca cada pedido para confirmar que tienes en la mano su factura o nota impresa lista para entregársela al chofer.
-                            </Alert>
-
-                            <Group justify="space-between" align="center">
-                                <Text size="xs" fw={700} c="dimmed" tt="uppercase">
-                                    Pedidos incluidos en este despacho ({pedidosSeleccionados.length})
-                                </Text>
-                                <Button size="compact-xs" variant="light" color="teal" onClick={marcarTodasFacturas}>
-                                    Confirmar todas
-                                </Button>
+                                {todasFacturasIndivOk ? (
+                                    <Badge size="sm" color="teal" variant="filled">✓ Todas verificadas</Badge>
+                                ) : (
+                                    <Button size="compact-xs" variant="filled" color="teal" onClick={marcarTodasFacturas}>
+                                        Confirmar todas
+                                    </Button>
+                                )}
                             </Group>
 
-                            <Stack gap={6}>
-                                {pedidosSeleccionados.map((p) => (
-                                    <Paper
-                                        key={p.id}
-                                        withBorder
-                                        radius="md"
-                                        p="xs"
-                                        style={{
-                                            borderColor: facturasMarcadas[p.id] ? 'var(--mantine-color-teal-5)' : undefined,
-                                            background: facturasMarcadas[p.id] ? 'var(--mantine-color-teal-0)' : 'white',
+                            <Stack gap={5} mah={190} style={{ overflowY: 'auto' }}>
+                                {pedidosSeleccionados.map((p) => {
+                                    const marcada = Boolean(facturasMarcadas[p.id]);
+                                    return (
+                                        <Paper
+                                            key={p.id}
+                                            withBorder
+                                            radius="sm"
+                                            px="xs"
+                                            py={6}
+                                            onClick={() => toggleFactura(p.id)}
+                                            style={{
+                                                cursor: 'pointer',
+                                                borderColor: marcada ? 'var(--mantine-color-teal-5)' : undefined,
+                                                background: marcada ? '#ffffff' : 'rgba(255,255,255,0.85)',
+                                            }}
+                                        >
+                                            <Group justify="space-between" wrap="nowrap" gap="xs">
+                                                <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                                                    <Checkbox
+                                                        color="teal"
+                                                        size="sm"
+                                                        checked={marcada}
+                                                        onChange={() => {}}
+                                                        tabIndex={-1}
+                                                        style={{ pointerEvents: 'none' }}
+                                                    />
+                                                    <Box style={{ minWidth: 0 }}>
+                                                        <Group gap={5} wrap="wrap">
+                                                            <Text fw={800} size="xs" c="navy.9">{p.numero}</Text>
+                                                            <Badge size="xs" variant="light" color={p.tipoDocumento === 'FACTURA' ? 'red' : 'blue'}>
+                                                                {p.tipoDocumento === 'FACTURA' ? 'Factura' : 'Nota'}
+                                                            </Badge>
+                                                            <Text size="xs" c="dimmed">
+                                                                {p.bultosEmpaque ? `${p.bultosEmpaque} bulto(s)` : `${p.articulos} uds.`}
+                                                            </Text>
+                                                        </Group>
+                                                        <Text size="xs" c="dark.7" truncate>{p.cliente}</Text>
+                                                    </Box>
+                                                </Group>
+                                            </Group>
+                                        </Paper>
+                                    );
+                                })}
+                            </Stack>
+
+                            {erroresWizard.facturas && (
+                                <Text size="xs" c="red.7" fw={700} mt={6}>{erroresWizard.facturas}</Text>
+                            )}
+                        </Paper>
+
+                        {/* BLOQUE 2: CHOFER Y FIRMA */}
+                        <Paper withBorder radius="md" p="xs" bg="gray.0">
+                            <Group justify="space-between" mb={6} wrap="wrap" gap={4}>
+                                <Group gap={6}>
+                                    <IconUserCheck size={16} color="var(--mantine-color-grape-7)" />
+                                    <Text size="xs" fw={800} c="navy.9">2. Chofer que retira</Text>
+                                </Group>
+                                <Badge size="xs" variant="light" color="grape">{choferesOrdenados.length} habitual(es)</Badge>
+                            </Group>
+
+                            {choferesOrdenados.length > 0 && (
+                                <Group gap={6} wrap="wrap" mb={8}>
+                                    {choferesOrdenados.slice(0, 4).map((c) => {
+                                        const activo = String(choferId) === String(c.id);
+                                        return (
+                                            <Button
+                                                key={c.id}
+                                                size="compact-xs"
+                                                radius="xl"
+                                                variant={activo ? 'filled' : 'light'}
+                                                color="grape"
+                                                onClick={() => seleccionarChofer(String(c.id))}
+                                            >
+                                                {activo ? `✓ ${c.nombre}` : `${c.nombre} (${c.empresa})`}
+                                            </Button>
+                                        );
+                                    })}
+                                    <Button
+                                        size="compact-xs"
+                                        radius="xl"
+                                        variant={!choferId ? 'filled' : 'default'}
+                                        color="gray"
+                                        onClick={() => {
+                                            setChoferId(null);
+                                            setChofer((p) => ({
+                                                ...p,
+                                                choferNombre: '',
+                                                choferCedula: '',
+                                                choferEmpresa: grupoActivo?.esSinAgencia ? '' : (grupoActivo?.etiqueta || ''),
+                                            }));
+                                            setEditandoChofer(true);
                                         }}
                                     >
-                                        <Checkbox
-                                            color="teal"
-                                            size="md"
-                                            checked={Boolean(facturasMarcadas[p.id])}
-                                            onChange={(e) => {
-                                                const marcado = e.currentTarget.checked;
-                                                setFacturasMarcadas((prev) => ({ ...prev, [p.id]: marcado }));
-                                            }}
-                                            label={
-                                                <Box>
-                                                    <Group gap={6}>
-                                                        <Text fw={800} size="sm" c="navy.9">{p.numero}</Text>
-                                                        <Badge size="xs" variant="light" color={p.tipoDocumento === 'FACTURA' ? 'red' : 'blue'}>
-                                                            {p.tipoDocumento === 'FACTURA' ? 'Factura' : 'Nota de entrega'}
-                                                        </Badge>
-                                                        <Text size="xs" c="dimmed">{p.articulos} uds.</Text>
-                                                    </Group>
-                                                    <Text size="xs" c="dark.7">{p.cliente}</Text>
-                                                </Box>
-                                            }
-                                        />
-                                    </Paper>
-                                ))}
-                            </Stack>
-
-                            <Divider />
-
-                            <Checkbox
-                                color="grape"
-                                size="md"
-                                checked={confirmaTodasFacturas}
-                                onChange={(e) => setConfirmaTodasFacturas(e.currentTarget.checked)}
-                                label={
-                                    <Text size="sm" fw={700}>
-                                        ¿Tienes a la mano las facturas/notas de TODOS estos {pedidosSeleccionados.length} pedido(s) para entregarlas al chofer junto con los paquetes?
-                                    </Text>
-                                }
-                            />
-
-                            <Group justify="flex-end" mt="xs">
-                                <Button variant="default" onClick={() => setWizardAbierto(false)}>Cancelar</Button>
-                                <Button color="grape" size="md" disabled={!paso1Listo} onClick={() => setPasoWizard(1)}>
-                                    Siguiente: Datos del chofer y firma →
-                                </Button>
-                            </Group>
-                        </Stack>
-                    )}
-
-                    {/* PASO 2: DATOS DEL CHOFER + FIRMA */}
-                    {pasoWizard === 1 && (
-                        <Stack gap="sm">
-                            <Paper withBorder radius="md" p="xs" bg="gray.0">
-                                <Group justify="space-between" mb={4} wrap="wrap" gap={4}>
-                                    <Group gap={6}>
-                                        <IconUserCheck size={16} color="var(--mantine-color-grape-7)" />
-                                        <Text size="xs" fw={800} c="navy.9">Choferes habituales de Mediquir</Text>
-                                    </Group>
-                                    <Badge size="xs" variant="light" color="grape">{choferesOrdenados.length} registrado(s)</Badge>
+                                        Otro chofer
+                                    </Button>
                                 </Group>
+                            )}
+
+                            {choferesOrdenados.length > 4 && (
                                 <Select
-                                    placeholder={choferesOrdenados.length ? 'Seleccionar chofer habitual (o escribir nuevo abajo)…' : 'Aún no hay choferes guardados'}
+                                    mb={8}
+                                    size="xs"
+                                    placeholder="Buscar otro chofer registrado…"
                                     searchable
                                     clearable
                                     value={choferId}
@@ -972,75 +995,97 @@ export default function DespachosPendientesPage() {
                                         value: String(c.id),
                                         label: `${c.nombre} · C.I. ${c.cedula} · ${c.empresa}`,
                                     }))}
-                                    nothingFoundMessage="No está registrado: llena los datos abajo y quedará guardado"
                                 />
-                            </Paper>
+                            )}
 
-                            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
-                                <TextInput
-                                    label="Nombre completo del chofer"
-                                    withAsterisk
-                                    placeholder="Nombre y apellido"
-                                    value={chofer.choferNombre}
-                                    onChange={setCampoChofer('choferNombre')}
-                                    error={erroresWizard.choferNombre}
-                                    maxLength={120}
-                                />
-                                <TextInput
-                                    label="Cédula del chofer"
-                                    withAsterisk
-                                    placeholder="V-12345678"
-                                    value={chofer.choferCedula}
-                                    onChange={setCampoChofer('choferCedula')}
-                                    error={erroresWizard.choferCedula}
-                                    maxLength={30}
-                                />
-                            </SimpleGrid>
-
-                            <Group align="flex-end" gap="xs" wrap="wrap">
-                                <Box style={{ flex: '1 1 220px' }}>
+                            {choferId && !editandoChofer ? (
+                                <Paper withBorder radius="sm" p="xs" bg="white">
+                                    <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+                                        <Box>
+                                            <Text size="sm" fw={800} c="navy.9">{chofer.choferNombre}</Text>
+                                            <Text size="xs" c="dimmed">C.I. {chofer.choferCedula} · {chofer.choferEmpresa}</Text>
+                                        </Box>
+                                        <Button size="compact-xs" variant="subtle" color="grape" leftSection={<IconEdit size={13} />} onClick={() => setEditandoChofer(true)}>
+                                            Editar datos
+                                        </Button>
+                                    </Group>
+                                </Paper>
+                            ) : (
+                                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="xs">
                                     <TextInput
-                                        label="Agencia de envíos / transporte"
+                                        size="xs"
+                                        label="Nombre completo del chofer"
+                                        withAsterisk
+                                        placeholder="Nombre y apellido"
+                                        value={chofer.choferNombre}
+                                        onChange={setCampoChofer('choferNombre')}
+                                        error={erroresWizard.choferNombre}
+                                        maxLength={120}
+                                    />
+                                    <TextInput
+                                        size="xs"
+                                        label="Cédula del chofer"
+                                        withAsterisk
+                                        placeholder="V-12345678"
+                                        value={chofer.choferCedula}
+                                        onChange={setCampoChofer('choferCedula')}
+                                        error={erroresWizard.choferCedula}
+                                        maxLength={30}
+                                    />
+                                    <TextInput
+                                        size="xs"
+                                        label="Agencia / transporte"
                                         withAsterisk
                                         value={chofer.choferEmpresa}
                                         onChange={setCampoChofer('choferEmpresa')}
                                         error={erroresWizard.choferEmpresa}
                                         maxLength={120}
                                     />
-                                </Box>
-                                <Button variant="light" color="grape" size="sm" loading={guardandoChofer} leftSection={<IconDeviceFloppy size={16} />} onClick={guardarChoferActual}>
-                                    Guardar chofer
+                                </SimpleGrid>
+                            )}
+
+                            {verObservacion || chofer.observacion ? (
+                                <Textarea
+                                    mt={8}
+                                    size="xs"
+                                    label="Observación (opcional)"
+                                    placeholder="Ej: Placa del vehículo, cantidad total de cajas selladas…"
+                                    autosize
+                                    minRows={1}
+                                    maxRows={2}
+                                    value={chofer.observacion}
+                                    onChange={setCampoChofer('observacion')}
+                                />
+                            ) : (
+                                <Button size="compact-xs" variant="subtle" color="gray" mt={6} onClick={() => setVerObservacion(true)}>
+                                    + Agregar observación
                                 </Button>
-                            </Group>
+                            )}
+                        </Paper>
 
-                            <Textarea
-                                label="Observación (opcional)"
-                                placeholder="Ej: Placa del vehículo, cantidad total de cajas selladas…"
-                                autosize
-                                minRows={1}
-                                maxRows={3}
-                                value={chofer.observacion}
-                                onChange={setCampoChofer('observacion')}
-                            />
-
-                            <Text size="sm" fw={700}>Firma del chofer recibiendo los {pedidosSeleccionados.length} paquete(s) y sus facturas *</Text>
+                        <Box>
+                            <Text size="xs" fw={800} c="navy.9" mb={4}>
+                                3. Firma del chofer recibiendo los {pedidosSeleccionados.length} pedido(s) y sus facturas *
+                            </Text>
                             <FirmaPad onChange={setFirma} error={erroresWizard.firma} />
+                        </Box>
 
-                            <Group justify="space-between" mt="xs" wrap="wrap">
-                                <Button variant="default" disabled={enviandoDespacho} onClick={() => setPasoWizard(0)}>← Volver a facturas</Button>
-                                <Button
-                                    color="grape"
-                                    size="md"
-                                    loading={enviandoDespacho}
-                                    leftSection={<IconPackage size={18} />}
-                                    onClick={confirmarEntregaAgencia}
-                                >
-                                    Confirmar entrega y generar PDF
-                                </Button>
-                            </Group>
-                        </Stack>
-                    )}
-                </Stack>
+                        <Group justify="space-between" mt={4} wrap="wrap" gap="xs">
+                            <Button variant="default" disabled={enviandoDespacho} onClick={() => setWizardAbierto(false)}>
+                                Cancelar
+                            </Button>
+                            <Button
+                                color="grape"
+                                size="md"
+                                loading={enviandoDespacho}
+                                leftSection={<IconPackage size={18} />}
+                                onClick={confirmarEntregaAgencia}
+                            >
+                                Confirmar entrega y generar PDF
+                            </Button>
+                        </Group>
+                    </Stack>
+                )}
             </Modal>
 
             {gestionandoNc && (
