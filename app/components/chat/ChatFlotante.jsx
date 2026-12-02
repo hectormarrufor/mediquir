@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, Tooltip } from '@mantine/core';
+import { Avatar, Box, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconBuildingStore, IconUsersGroup } from '@tabler/icons-react';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { rolDe } from '@/app/constants/roles';
@@ -583,37 +583,77 @@ export default function ChatFlotante() {
             {/* En "/" y "/productos/*" el botón WhatsApp lo renderiza FlotantesTienda para alinearse con el carrito */}
             {pathname !== '/' && !pathname?.startsWith('/productos') && !(abierto && pantallaCompleta) && (
                 <Box className={classes.fabWrap}>
-                    <Tooltip
-                        label={esCliente
-                            ? 'Chat con Administración'
-                            : (onlineUsuarios.length > 0
-                                ? `Chat interno · En línea: ${onlineUsuarios.map((u) => u.primerNombre).join(', ')}`
-                                : 'Chat interno Mediquir')}
-                        position="left"
-                        withArrow
-                    >
-                        <button
-                            type="button"
-                            className={classes.fabBtn}
-                            onClick={() => {
-                                if (!abierto) {
-                                    setVistaMovilLista(false);
-                                    if (!salaActivaId && salasData?.salaPredeterminadaId) {
-                                        setSalaActivaId(salasData.salaPredeterminadaId);
-                                    }
-                                }
-                                setAbierto((v) => !v);
-                            }}
-                            aria-label={esCliente ? 'Abrir chat con administración' : 'Abrir chat interno'}
-                        >
-                            <IconBrandWhatsapp size={28} stroke={1.9} />
-                            {totalNoLeidos > 0 && (
-                                <span className={classes.fabBadge}>
-                                    {totalNoLeidos > 99 ? '99+' : totalNoLeidos}
-                                </span>
-                            )}
-                        </button>
-                    </Tooltip>
+                    {(salas.length > 0 ? salas.slice(0, 7) : [{ id: 'default', tipo: esCliente ? 'CLIENTE_B2B' : 'GENERAL', nombre: esCliente ? 'Administración' : 'Equipo Mediquir', noLeidos: totalNoLeidos }]).map((s) => {
+                        const esPrincipal = s.tipo === 'GENERAL' || (esCliente && s.tipo === 'CLIENTE_B2B');
+                        const esGrupo = s.tipo === 'GRUPO';
+                        const esDirecto = s.tipo === 'DIRECTO';
+                        const esB2BStaff = !esCliente && s.tipo === 'CLIENTE_B2B';
+                        const estaActiva = abierto && Number(salaActiva?.id) === Number(s.id);
+                        const estaOnline = esDirecto && s.otroUsuarioId && onlineUserIds.has(Number(s.otroUsuarioId));
+                        const tooltipTexto = s.tipo === 'GENERAL'
+                            ? (onlineUsuarios.length > 0
+                                ? `${s.nombre} · En línea: ${onlineUsuarios.map((u) => u.primerNombre).join(', ')}`
+                                : s.nombre)
+                            : (s.subtitulo ? `${s.nombre} · ${s.subtitulo}` : s.nombre);
+
+                        return (
+                            <Tooltip key={s.id} label={tooltipTexto} position="top" withArrow>
+                                <button
+                                    type="button"
+                                    className={[
+                                        classes.fabBtn,
+                                        !esPrincipal ? classes.fabBtnSecundario : '',
+                                        esGrupo ? classes.fabBtnGrupo : '',
+                                        estaActiva ? classes.fabBtnActivo : '',
+                                    ].filter(Boolean).join(' ')}
+                                    onClick={() => {
+                                        if (s.id === 'default') {
+                                            setVistaMovilLista(false);
+                                            setAbierto((v) => !v);
+                                            return;
+                                        }
+                                        if (estaActiva) {
+                                            setAbierto(false);
+                                            return;
+                                        }
+                                        setSalaActivaId(s.id);
+                                        setVistaMovilLista(false);
+                                        setAbierto(true);
+                                    }}
+                                    aria-label={`Abrir chat ${s.nombre}`}
+                                >
+                                    {esPrincipal && <IconBrandWhatsapp size={27} stroke={1.9} />}
+                                    {esGrupo && <IconUsersGroup size={22} stroke={1.9} />}
+                                    {esDirecto && (
+                                        <Avatar
+                                            src={s.imagen || undefined}
+                                            size={42}
+                                            radius="xl"
+                                            color="cyan"
+                                        >
+                                            {String(s.nombre || '?').slice(0, 2).toUpperCase()}
+                                        </Avatar>
+                                    )}
+                                    {esB2BStaff && (
+                                        <Avatar
+                                            src={s.imagen || undefined}
+                                            size={42}
+                                            radius="xl"
+                                            color="indigo"
+                                        >
+                                            <IconBuildingStore size={20} />
+                                        </Avatar>
+                                    )}
+                                    {estaOnline && <span className={classes.fabOnlineDot} />}
+                                    {Number(s.noLeidos) > 0 && (
+                                        <span className={classes.fabBadge}>
+                                            {s.noLeidos > 99 ? '99+' : s.noLeidos}
+                                        </span>
+                                    )}
+                                </button>
+                            </Tooltip>
+                        );
+                    })}
                 </Box>
             )}
         </>
