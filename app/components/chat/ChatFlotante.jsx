@@ -481,17 +481,17 @@ export default function ChatFlotante() {
         }
     };
 
+    const cerrarChat = useCallback(() => {
+        setAbierto(false);
+        setPantallaCompleta(false);
+    }, []);
+
     if (!habilitado) return null;
 
     const mostrarSidebar = !esCliente && sidebarAbierta;
     const typingActivosSala = salaActiva
         ? Object.values(typingPorSala[salaActiva.id] || {})
         : [];
-
-    const cerrarChat = useCallback(() => {
-        setAbierto(false);
-        setPantallaCompleta(false);
-    }, []);
 
     return (
         <>
