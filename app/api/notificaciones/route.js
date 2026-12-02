@@ -4,7 +4,7 @@ import { Notificacion, sequelize } from '@/models';
 import { getSesion, getVisibilidadSql, leidaSql } from './_lib';
 
 const LIMITE_POR_DEFECTO = 15;
-const LIMITE_MAXIMO = 50;
+const LIMITE_MAXIMO = 100;
 
 // GET /api/notificaciones
 //   ?soloConteo=1            -> { unreadCount } (barato: lo usa la campana para el contador)
@@ -31,16 +31,21 @@ export async function GET(request) {
         const limit = Math.min(Math.max(parseInt(params.get('limit'), 10) || LIMITE_POR_DEFECTO, 1), LIMITE_MAXIMO);
         const cursor = parseInt(params.get('cursor'), 10);
         const soloNoLeidas = params.get('filtro') === 'no-leidas';
+        const priorizarNoLeidas = params.get('priorizarNoLeidas') === '1';
 
         const condiciones = [sequelize.literal(visibilidad)];
         if (Number.isInteger(cursor)) condiciones.push({ id: { [Op.lt]: cursor } });
         if (soloNoLeidas) condiciones.push(sequelize.literal(noLeidasSql));
 
+        const orden = priorizarNoLeidas && !soloNoLeidas && !Number.isInteger(cursor)
+            ? [[sequelize.literal(noLeidasSql), 'DESC'], ['id', 'DESC']]
+            : [['id', 'DESC']];
+
         // Se pide una fila de más para saber si existe otra página sin hacer un COUNT
         const filas = await Notificacion.findAll({
             attributes: { include: [[sequelize.literal(leidaSql(sesion.id)), 'leida']] },
             where: { [Op.and]: condiciones },
-            order: [['id', 'DESC']],
+            order: orden,
             limit: limit + 1,
         });
 

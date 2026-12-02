@@ -10,29 +10,13 @@ import { useAuth } from '@/hooks/useAuth';
 import { rolDe } from '@/app/constants/roles';
 import ChatSidebar from './ChatSidebar';
 import ChatConversacion from './ChatConversacion';
+import {
+    guardarPreferenciaSonido,
+    inicializarAudioChat,
+    obtenerPreferenciaSonido,
+    reproducirSonidoChat,
+} from './sonidoChat';
 import classes from './chat.module.css';
-
-function tocarSonidoSutil() {
-    try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(660, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.09);
-        gain.gain.setValueAtTime(0.05, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.17);
-        setTimeout(() => ctx.close().catch(() => {}), 250);
-    } catch {
-        // Bloqueado antes de interacción del usuario
-    }
-}
 
 export default function ChatFlotante() {
     const pathname = usePathname();
@@ -54,9 +38,49 @@ export default function ChatFlotante() {
     const [miembrosEnSala, setMiembrosEnSala] = useState([]);
     const [typingPorSala, setTypingPorSala] = useState({}); // { [salaId]: { [uid]: { usuarioId, nombre, expira } } }
     const [pusherInst, setPusherInst] = useState(null);
+    const [modoSonido, setModoSonido] = useState('zumbido');
+    const [zumbandoSalaId, setZumbandoSalaId] = useState(null);
 
     const estadoRef = useRef({ abierto: false, salaActivaId: null, userId: null });
     estadoRef.current = { abierto, salaActivaId, userId: user?.id };
+    const modoSonidoRef = useRef('zumbido');
+    modoSonidoRef.current = modoSonido;
+    const zumbidoTimerRef = useRef(null);
+
+    useEffect(() => {
+        setModoSonido(obtenerPreferenciaSonido());
+    }, []);
+
+    useEffect(() => {
+        if (habilitado) inicializarAudioChat();
+    }, [habilitado]);
+
+    useEffect(() => () => {
+        if (zumbidoTimerRef.current) clearTimeout(zumbidoTimerRef.current);
+    }, []);
+
+    const dispararAlertaSonora = useCallback((salaId, mensajeId, { forzar = false, modoOverride } = {}) => {
+        const modoEfectivo = modoOverride ?? modoSonidoRef.current;
+        reproducirSonidoChat({ modo: modoEfectivo, mensajeId, forzar });
+        if (modoEfectivo === 'zumbido') {
+            setZumbandoSalaId(salaId || 'panel');
+            if (zumbidoTimerRef.current) clearTimeout(zumbidoTimerRef.current);
+            zumbidoTimerRef.current = setTimeout(() => setZumbandoSalaId(null), 560);
+        }
+    }, []);
+
+    const cambiarModoSonido = useCallback((nuevoModo) => {
+        const guardado = guardarPreferenciaSonido(nuevoModo);
+        setModoSonido(guardado);
+        modoSonidoRef.current = guardado;
+        if (guardado !== 'silencio') {
+            dispararAlertaSonora('panel', null, { forzar: true, modoOverride: guardado });
+        }
+    }, [dispararAlertaSonora]);
+
+    const probarSonido = useCallback((modoPrueba) => {
+        dispararAlertaSonora('panel', null, { forzar: true, modoOverride: modoPrueba ?? modoSonidoRef.current });
+    }, [dispararAlertaSonora]);
 
     const { data: salasData } = useQuery({
         queryKey: ['chat-salas'],
@@ -142,6 +166,7 @@ export default function ChatFlotante() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ultimoMensajeId }),
             });
+            queryClient.invalidateQueries({ queryKey: ['notificaciones'] });
         } catch {
             // Silencioso
         }
@@ -227,13 +252,49 @@ export default function ChatFlotante() {
         }
 
         if (desdePusher && !esMio) {
+            queryClient.invalidateQueries({ queryKey: ['notificaciones'] });
             if (estaViendola) {
                 marcarLeida(sid, mensaje.id);
             } else if (!salaSilenciada) {
-                tocarSonidoSutil();
+                dispararAlertaSonora(sid, mensaje.id);
             }
         }
-    }, [queryClient, marcarLeida]);
+    }, [queryClient, marcarLeida, dispararAlertaSonora]);
+
+    // Mensajes desde el Service Worker (push en segundo plano o clic directo en la notificación)
+    useEffect(() => {
+        if (!habilitado || typeof window === 'undefined' || !('serviceWorker' in navigator)) return undefined;
+        const sw = navigator.serviceWorker;
+        const alMensajeSw = (event) => {
+            const tipo = event.data?.type;
+            if (tipo === 'ABRIR_CHAT_DESDE_PUSH') {
+                const sid = Number(event.data?.salaId);
+                if (Number.isInteger(sid) && sid > 0) {
+                    setSalaActivaId(sid);
+                    setVistaMovilLista(false);
+                    setAbierto(true);
+                }
+                return;
+            }
+            if (tipo === 'NUEVA_NOTIFICACION' && event.data?.payload?.data?.tipo === 'chat') {
+                const sid = Number(event.data.payload.data.salaId);
+                const mid = event.data.payload.data.mensajeId;
+                queryClient.invalidateQueries({ queryKey: ['chat-salas'] });
+                const estaViendola = estadoRef.current.abierto
+                    && Number(estadoRef.current.salaActivaId) === sid
+                    && !document.hidden;
+                if (!estaViendola && Number.isInteger(sid) && sid > 0) {
+                    const salasCache = queryClient.getQueryData(['chat-salas'])?.salas || [];
+                    const salaInfo = salasCache.find((s) => Number(s.id) === sid);
+                    if (!salaInfo?.silenciado) {
+                        dispararAlertaSonora(sid, mid);
+                    }
+                }
+            }
+        };
+        sw.addEventListener('message', alMensajeSw);
+        return () => sw.removeEventListener('message', alMensajeSw);
+    }, [habilitado, queryClient, dispararAlertaSonora]);
 
     // Conexión Pusher para private-chat-user-<id> y presence-chat-interno
     const pusherRef = useRef(null);
@@ -518,11 +579,13 @@ export default function ChatFlotante() {
         ? Object.values(typingPorSala[salaActiva.id] || {})
         : [];
 
+    const panelZumbando = zumbandoSalaId === 'panel' || (salaActiva?.id && Number(zumbandoSalaId) === Number(salaActiva.id));
+
     return (
         <>
             {abierto && (
                 <Box
-                    className={`${classes.panel} ${pantallaCompleta ? classes.panelPantallaCompleta : (mostrarSidebar ? classes.panelConSidebar : classes.panelCompacto)}`}
+                    className={`${classes.panel} ${pantallaCompleta ? classes.panelPantallaCompleta : (mostrarSidebar ? classes.panelConSidebar : classes.panelCompacto)} ${panelZumbando ? classes.zumbando : ''}`}
                 >
                     {!esCliente && sidebarAbierta && (
                         <ChatSidebar
@@ -573,6 +636,9 @@ export default function ChatFlotante() {
                             contactosInternos={salasData?.contactosInternos || []}
                             silenciado={Boolean(salaActiva?.silenciado)}
                             onToggleSilencio={toggleSilencio}
+                            modoSonido={modoSonido}
+                            onCambiarSonido={cambiarModoSonido}
+                            onProbarSonido={probarSonido}
                             onMarcarLeida={marcarLeida}
                             onMensajeEnviado={(sid, msg) => inyectarMensajeEnCache(sid, msg, null, false)}
                         />
@@ -605,6 +671,7 @@ export default function ChatFlotante() {
                                         !esPrincipal ? classes.fabBtnSecundario : '',
                                         esGrupo ? classes.fabBtnGrupo : '',
                                         estaActiva ? classes.fabBtnActivo : '',
+                                        Number(zumbandoSalaId) === Number(s.id) ? classes.zumbando : '',
                                     ].filter(Boolean).join(' ')}
                                     onClick={() => {
                                         if (s.id === 'default') {

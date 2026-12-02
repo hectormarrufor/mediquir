@@ -33,6 +33,9 @@ self.addEventListener('push', (event) => {
     },
     requireInteraction: payload.requireInteraction || false,
     tag: payload.tag,
+    renotify: payload.renotify ?? Boolean(payload.tag),
+    silent: false,
+    vibrate: payload.vibrate || [160, 70, 160, 70, 220],
   };
 
   const avisarClientes = self.clients
@@ -65,6 +68,21 @@ self.addEventListener('notificationclick', (event) => {
       });
 
       if (matchingClient) {
+        if (event.notification.data?.tipo === 'chat' && event.notification.data?.salaId) {
+          try {
+            const clientPath = new URL(matchingClient.url).pathname;
+            const targetPath = new URL(targetUrl).pathname;
+            if (clientPath === targetPath) {
+              matchingClient.postMessage({
+                type: 'ABRIR_CHAT_DESDE_PUSH',
+                salaId: event.notification.data.salaId,
+              });
+              return matchingClient.focus();
+            }
+          } catch {
+            // Continuar con navigate normal
+          }
+        }
         return matchingClient.navigate(targetUrl).then((client) => client.focus());
       }
 

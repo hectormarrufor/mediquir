@@ -30,7 +30,7 @@ export function useUnreadCount() {
 }
 
 // Últimas N notificaciones para el tablero principal: se actualiza en tiempo real al llegar push o volver a la pestaña
-export function useUltimasNotificaciones(limit = 3) {
+export function useUltimasNotificaciones(limit = 50, { filtro = 'todas', priorizarNoLeidas = true } = {}) {
     const { isAuthenticated } = useAuth();
     const queryClient = useQueryClient();
 
@@ -57,13 +57,17 @@ export function useUltimasNotificaciones(limit = 3) {
     }, [isAuthenticated, queryClient]);
 
     return useQuery({
-        queryKey: [...KEY_ULTIMAS, limit],
+        queryKey: [...KEY_ULTIMAS, limit, filtro, priorizarNoLeidas],
         enabled: Boolean(isAuthenticated),
         staleTime: 10_000,
         refetchInterval: 20_000,
         refetchIntervalInBackground: false,
         queryFn: async () => {
-            const res = await getJson(`/api/notificaciones?limit=${limit}`);
+            const params = new URLSearchParams({ limit: String(limit) });
+            if (filtro === 'no-leidas') params.set('filtro', 'no-leidas');
+            else if (priorizarNoLeidas) params.set('priorizarNoLeidas', '1');
+
+            const res = await getJson(`/api/notificaciones?${params}`);
             if (typeof res.unreadCount === 'number') {
                 queryClient.setQueryData(KEY_CONTEO, res.unreadCount);
             }
@@ -156,8 +160,11 @@ export function useMarcarLeidas() {
                 old ? { ...old, unreadCount: respuesta.unreadCount } : old
             );
         },
-        // La lista "todas" ya quedó correcta con la actualización optimista; solo "sin leer" necesita refrescarse
-        onSettled: () => queryClient.invalidateQueries({ queryKey: [...KEY_LISTA, 'no-leidas'] }),
+        // Refresca "sin leer" y "últimas" tras marcar lecturas
+        onSettled: () => {
+            queryClient.invalidateQueries({ queryKey: [...KEY_LISTA, 'no-leidas'] });
+            queryClient.invalidateQueries({ queryKey: KEY_ULTIMAS });
+        },
     });
 }
 

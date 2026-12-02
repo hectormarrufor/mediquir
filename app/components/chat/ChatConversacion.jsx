@@ -37,9 +37,12 @@ import {
     IconSend,
     IconTrash,
     IconUsersGroup,
+    IconVolume,
+    IconVolumeOff,
     IconX,
 } from '@tabler/icons-react';
 import { ZONA_CARACAS, fechaCaracas } from '@/app/constants/hora';
+import { OPCIONES_SONIDO_CHAT } from './sonidoChat';
 import classes from './chat.module.css';
 
 const COLORES_AUTOR = [
@@ -134,6 +137,9 @@ export default function ChatConversacion({
     contactosInternos = [],
     silenciado = false,
     onToggleSilencio,
+    modoSonido = 'zumbido',
+    onCambiarSonido,
+    onProbarSonido,
     onMarcarLeida,
     onMensajeEnviado,
 }) {
@@ -568,6 +574,65 @@ export default function ChatConversacion({
                             {silenciado ? <IconBellOff size={18} /> : <IconBell size={18} />}
                         </ActionIcon>
                     </Tooltip>
+                    <Popover position="bottom-end" withArrow shadow="md" zIndex={460} width={270}>
+                        <Popover.Target>
+                            <Tooltip label="Sonido de notificaciones" withArrow>
+                                <ActionIcon
+                                    variant="subtle"
+                                    color="gray.0"
+                                    size="md"
+                                    radius="xl"
+                                    aria-label="Configurar sonido del chat"
+                                >
+                                    {modoSonido === 'silencio' ? <IconVolumeOff size={18} /> : <IconVolume size={18} />}
+                                </ActionIcon>
+                            </Tooltip>
+                        </Popover.Target>
+                        <Popover.Dropdown p="xs">
+                            <Stack gap={6}>
+                                <Group justify="space-between" align="center">
+                                    <Text size="xs" fw={800} c="navy.9">Sonido del chat</Text>
+                                    <Button
+                                        size="compact-xs"
+                                        variant="light"
+                                        color="teal"
+                                        onClick={() => onProbarSonido?.(modoSonido)}
+                                        disabled={modoSonido === 'silencio'}
+                                    >
+                                        Probar
+                                    </Button>
+                                </Group>
+                                {OPCIONES_SONIDO_CHAT.map((op) => {
+                                    const activo = modoSonido === op.value;
+                                    return (
+                                        <Button
+                                            key={op.value}
+                                            variant={activo ? 'light' : 'subtle'}
+                                            color={activo ? 'teal' : 'gray'}
+                                            size="xs"
+                                            fullWidth
+                                            justify="flex-start"
+                                            h="auto"
+                                            py={6}
+                                            onClick={() => onCambiarSonido?.(op.value)}
+                                        >
+                                            <Box ta="left" style={{ whiteSpace: 'normal' }}>
+                                                <Text size="xs" fw={activo ? 800 : 600} lh={1.2}>
+                                                    {activo ? `✓ ${op.label}` : op.label}
+                                                </Text>
+                                                <Text size="10px" c="dimmed" lh={1.25}>
+                                                    {op.descripcion}
+                                                </Text>
+                                            </Box>
+                                        </Button>
+                                    );
+                                })}
+                                <Text size="10px" c="dimmed" lh={1.25} pt={2}>
+                                    El zumbido suena con la app abierta. Con el teléfono bloqueado suena el tono del sistema.
+                                </Text>
+                            </Stack>
+                        </Popover.Dropdown>
+                    </Popover>
                     <ActionIcon
                         variant="subtle"
                         color="gray.0"

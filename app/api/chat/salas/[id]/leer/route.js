@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { ChatSala, User, Empleado, Cliente } from '@/models';
+import { QueryTypes } from 'sequelize';
+import { ChatSala, User, Empleado, Cliente, sequelize } from '@/models';
 import { getSesion } from '@/app/api/notificaciones/_lib';
 import {
     puedeAccederSala,
@@ -38,6 +39,23 @@ export async function POST(req, { params }) {
 
         const uid = Number(sesion.id);
         const { ultimoMensajeLeidoId, cambio } = await marcarSalaLeida(salaId, uid, ultimoMensajeId);
+
+        const urlsSala = [`/superuser?chat=${salaId}`, `/b2b?chat=${salaId}`];
+        await sequelize.query(
+            `INSERT INTO "NotificacionesLeidas" ("notificacionId", "usuarioId", "leidaAt")
+             SELECT n."id", :uid, NOW()
+             FROM "Notificaciones" n
+             WHERE n."usuarioId" = :uid
+               AND n."url" IN (:urls)
+               AND NOT EXISTS (
+                   SELECT 1 FROM "NotificacionesLeidas" l
+                   WHERE l."notificacionId" = n."id" AND l."usuarioId" = :uid
+               )
+             ON CONFLICT ("notificacionId", "usuarioId") DO NOTHING`,
+            { replacements: { uid, urls: urlsSala }, type: QueryTypes.INSERT }
+        ).catch((err) => {
+            console.error('[chat/leer POST] Error marcando NotificacionesLeidas:', err?.message || err);
+        });
 
         if (cambio && ultimoMensajeLeidoId > 0) {
             const usuario = await User.findByPk(uid, {

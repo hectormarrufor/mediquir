@@ -1,19 +1,21 @@
 import webpush from 'web-push';
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import {
     ChatSala,
     ChatMensaje,
     ChatLectura,
+    Notificacion,
     User,
     Empleado,
     Puesto,
     Departamento,
     Cliente,
     PushSubscription,
+    sequelize,
 } from '@/models';
 import { rolDe } from '@/app/constants/roles';
+import { emitirRealtime } from '@/app/api/_lib/realtime';
 
-const COOLDOWN_PUSH_MS = 45_000;
 let vapidConfigurado = false;
 
 function asegurarVapid() {
@@ -316,7 +318,6 @@ export async function obtenerLecturasSala(salaId, { paraClienteB2B = false } = {
 
 export async function enviarPushChat({ sala, mensaje, autorNombre, destinatarioIds, menciones = [] }) {
     try {
-        if (!asegurarVapid()) return;
         const remitenteId = Number(mensaje.usuarioId);
         const receptores = [...new Set((destinatarioIds || []).map(Number))]
             .filter((uid) => Number.isInteger(uid) && uid > 0 && uid !== remitenteId);
@@ -328,15 +329,10 @@ export async function enviarPushChat({ sala, mensaje, autorNombre, destinatarioI
         });
         const lecturaPorUsuario = new Map(lecturas.map((l) => [l.usuarioId, l]));
 
-        const ahoraMs = Date.now();
         const elegibles = receptores.filter((uid) => {
             const fueMencionado = mencionesSet.has(uid);
             const lectura = lecturaPorUsuario.get(uid);
             if (lectura?.silenciado && !fueMencionado) return false;
-            if (!fueMencionado && lectura?.ultimoPushAt) {
-                const diff = ahoraMs - new Date(lectura.ultimoPushAt).getTime();
-                if (diff < COOLDOWN_PUSH_MS) return false;
-            }
             return true;
         });
         if (!elegibles.length) return;
@@ -350,7 +346,6 @@ export async function enviarPushChat({ sala, mensaje, autorNombre, destinatarioI
                 attributes: ['id', 'clienteId'],
             }),
         ]);
-        if (!subscripciones.length) return;
 
         const esClienteMap = new Map(usuariosReceptores.map((u) => [u.id, Boolean(u.clienteId)]));
         const clientId = process.env.NEXT_PUBLIC_CLIENT_ID || 'mediquir';
@@ -361,47 +356,107 @@ export async function enviarPushChat({ sala, mensaje, autorNombre, destinatarioI
             ? (textoRaw.length > 140 ? `${textoRaw.slice(0, 137)}...` : textoRaw)
             : (mensaje.adjuntoNombre ? `📎 ${mensaje.adjuntoNombre}` : 'Nuevo mensaje');
 
-        const notificados = new Set();
+        const construirTitulo = (uid) => {
+            const esCli = esClienteMap.get(uid);
+            const fueMencionado = mencionesSet.has(uid);
+            if (fueMencionado) {
+                return `🔔 ${autorNombre} te mencionó en ${sala.nombre}`;
+            }
+            if (sala.tipo === 'GENERAL' || sala.tipo === 'GRUPO') {
+                return `💬 ${autorNombre} en ${sala.nombre}`;
+            }
+            if (sala.tipo === 'CLIENTE_B2B' && esCli) {
+                return '💬 Administración Mediquir';
+            }
+            if (sala.tipo === 'CLIENTE_B2B') {
+                return `💬 Cliente ${sala.nombre}`;
+            }
+            return `💬 ${autorNombre}`;
+        };
 
-        await Promise.allSettled(
-            subscripciones.map(async (sub) => {
-                const esCli = esClienteMap.get(sub.usuarioId);
-                const fueMencionado = mencionesSet.has(sub.usuarioId);
-                let titulo;
-                if (fueMencionado) {
-                    titulo = `🔔 ${autorNombre} te mencionó en ${sala.nombre}`;
-                } else if (sala.tipo === 'GENERAL') {
-                    titulo = `💬 ${autorNombre} en ${sala.nombre}`;
-                } else if (sala.tipo === 'CLIENTE_B2B' && esCli) {
-                    titulo = '💬 Administración Mediquir';
-                } else if (sala.tipo === 'CLIENTE_B2B') {
-                    titulo = `💬 Cliente ${sala.nombre}`;
-                } else {
-                    titulo = `💬 ${autorNombre}`;
-                }
+        // Guardar en Notificaciones (Últimas notificaciones) limpiando no leídas previas de la misma sala para no apilar duplicados
+        const fechaCaracas = new Date().toLocaleString('es-VE', {
+            timeZone: 'America/Caracas',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+        });
+        const urlsSala = [`/superuser?chat=${sala.id}`, `/b2b?chat=${sala.id}`];
 
-                const payloadPush = JSON.stringify({
-                    title: titulo,
-                    body: cuerpo,
-                    url: esCli ? `/b2b?chat=${sala.id}` : `/superuser?chat=${sala.id}`,
-                    icon: `${basePathIcons}/icon-192x192.png`,
-                    badge: `${basePathIcons}/android-launchericon-96-96.png`,
-                    tag: `chat-sala-${sala.id}`,
-                    data: { tipo: 'chat', salaId: sala.id },
+        const registrarNotificaciones = async () => {
+            try {
+                await sequelize.query(
+                    `DELETE FROM "Notificaciones" n
+                     WHERE n."usuarioId" IN (:usuarioIds)
+                       AND n."url" IN (:urls)
+                       AND NOT EXISTS (
+                           SELECT 1 FROM "NotificacionesLeidas" l
+                           WHERE l."notificacionId" = n."id" AND l."usuarioId" = n."usuarioId"
+                       )`,
+                    { replacements: { usuarioIds: elegibles, urls: urlsSala }, type: QueryTypes.DELETE }
+                );
+
+                const registros = elegibles.map((uid) => {
+                    const esCli = esClienteMap.get(uid);
+                    const fueMencionado = mencionesSet.has(uid);
+                    return {
+                        usuarioId: uid,
+                        titulo: construirTitulo(uid),
+                        mensaje: cuerpo,
+                        url: esCli ? `/b2b?chat=${sala.id}` : `/superuser?chat=${sala.id}`,
+                        tipo: fueMencionado ? 'Alerta' : 'Info',
+                        fechaHoraCaracas: fechaCaracas,
+                    };
                 });
 
-                try {
-                    await webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, payloadPush);
-                    notificados.add(sub.usuarioId);
-                } catch (err) {
-                    if (err?.statusCode === 410 || err?.statusCode === 404) {
-                        await sub.destroy().catch(() => {});
-                    } else {
-                        console.error(`[chat] Error web-push usuario ${sub.usuarioId}:`, err?.message || err);
+                await Notificacion.bulkCreate(registros);
+                await emitirRealtime('notificacion:nueva', { tipo: 'chat', salaId: sala.id });
+            } catch (err) {
+                console.error('[chat] Error guardando notificación de chat:', err?.message || err);
+            }
+        };
+
+        const notificados = new Set();
+        const enviarWebPush = async () => {
+            if (!asegurarVapid() || !subscripciones.length) return;
+
+            await Promise.allSettled(
+                subscripciones.map(async (sub) => {
+                    const esCli = esClienteMap.get(sub.usuarioId);
+                    const payloadPush = JSON.stringify({
+                        title: construirTitulo(sub.usuarioId),
+                        body: cuerpo,
+                        url: esCli ? `/b2b?chat=${sala.id}` : `/superuser?chat=${sala.id}`,
+                        icon: `${basePathIcons}/icon-192x192.png`,
+                        badge: `${basePathIcons}/android-launchericon-96-96.png`,
+                        tag: `chat-sala-${sala.id}`,
+                        renotify: true,
+                        vibrate: [160, 70, 160, 70, 220],
+                        data: { tipo: 'chat', salaId: sala.id, mensajeId: mensaje.id },
+                    });
+
+                    try {
+                        await webpush.sendNotification(
+                            { endpoint: sub.endpoint, keys: sub.keys },
+                            payloadPush,
+                            { urgency: 'high', TTL: 3600 }
+                        );
+                        notificados.add(sub.usuarioId);
+                    } catch (err) {
+                        if (err?.statusCode === 410 || err?.statusCode === 404) {
+                            await sub.destroy().catch(() => {});
+                        } else {
+                            console.error(`[chat] Error web-push usuario ${sub.usuarioId}:`, err?.message || err);
+                        }
                     }
-                }
-            })
-        );
+                })
+            );
+        };
+
+        await Promise.allSettled([registrarNotificaciones(), enviarWebPush()]);
 
         if (notificados.size > 0) {
             const ahora = new Date();

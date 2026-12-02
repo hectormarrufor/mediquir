@@ -211,28 +211,29 @@ export async function POST(req, { params }) {
         const destinatarioIds = await obtenerDestinatariosSala(sala);
         const canales = [...new Set([...destinatarioIds, Number(sesion.id)])].map((uid) => `private-chat-user-${uid}`);
 
-        await emitirACanales(canales, 'chat:nuevo', {
-            salaId,
-            mensaje: mensajeBroadcast,
-            salaResumen: {
-                id: sala.id,
-                tipo: sala.tipo,
-                nombre: sala.nombre,
-                ultimoMensajeAt: nuevo.createdAt,
-                ultimoMensajeTexto: resumenTexto,
-                ultimoMensajeAutor: autorNombre.slice(0, 120),
-            },
-        });
-
         await Promise.race([
-            enviarPushChat({
-                sala,
-                mensaje: nuevo,
-                autorNombre,
-                destinatarioIds,
-                menciones,
-            }),
-            new Promise((resolve) => setTimeout(resolve, 1500)),
+            Promise.allSettled([
+                emitirACanales(canales, 'chat:nuevo', {
+                    salaId,
+                    mensaje: mensajeBroadcast,
+                    salaResumen: {
+                        id: sala.id,
+                        tipo: sala.tipo,
+                        nombre: sala.nombre,
+                        ultimoMensajeAt: nuevo.createdAt,
+                        ultimoMensajeTexto: resumenTexto,
+                        ultimoMensajeAutor: autorNombre.slice(0, 120),
+                    },
+                }),
+                enviarPushChat({
+                    sala,
+                    mensaje: nuevo,
+                    autorNombre,
+                    destinatarioIds,
+                    menciones,
+                }),
+            ]),
+            new Promise((resolve) => setTimeout(resolve, 7000)),
         ]);
 
         return NextResponse.json({ mensaje: mensajeRespuesta }, { status: 201 });

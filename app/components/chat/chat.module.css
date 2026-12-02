@@ -373,6 +373,21 @@
     display: inline-block;
 }
 
+@keyframes zumbidoShake {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    12% { transform: translate3d(-4px, -2px, 0); }
+    24% { transform: translate3d(4px, 2px, 0); }
+    36% { transform: translate3d(-4px, 2px, 0); }
+    48% { transform: translate3d(4px, -2px, 0); }
+    60% { transform: translate3d(-3px, 1px, 0); }
+    72% { transform: translate3d(3px, -1px, 0); }
+    84% { transform: translate3d(-2px, 0, 0); }
+}
+
+.zumbando {
+    animation: zumbidoShake 0.48s ease-in-out;
+}
+
 @media (max-width: 48em) {
     .panel {
         inset: 0;
