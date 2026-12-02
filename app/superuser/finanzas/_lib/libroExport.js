@@ -51,7 +51,6 @@ const COLS = {
     ],
     ventas: [
         { k: 'fecha', t: 'Fecha', v: (f) => fmtFecha(f.fecha), w: 14 },
-        { k: 'corteZ', t: 'No. Corte Z', v: () => '', w: 11 },
         { k: 'documento', t: 'No. Documento', v: documento, w: 21 },
         { k: 'control', t: 'No Control', v: (f) => f.control || '', w: 18 },
         { k: 'tipoDoc', t: 'Tipo de Documento', v: (f) => TIPO_DOC[f.tipo] || f.tipo, w: 15 },
