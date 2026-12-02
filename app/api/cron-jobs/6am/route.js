@@ -84,18 +84,32 @@ export async function GET(request) {
             report.push(`✅ ${docs.length} alertas de CxP enviadas.`);
         }
 
-        // 4. Cuentas Por Cobrar (CxC)
+        // 4. Cuentas Por Cobrar (CxC): resumen único diario en lugar de una notificación por cada factura
         if (cxc.status === 'fulfilled' && cxc.value.length > 0) {
             const docs = cxc.value;
-            for (const doc of docs) {
-                await notificarCabezas({
-                    title: `🟢 CxC: ${doc.estadoTiempo}`,
-                    body: `Cobrar a ${doc.cliente} (Doc: ${doc.documento})\nSaldo: ${doc.monto} ${doc.moneda}`,
-                    url: `/superuser/cxc`,
-                    tag: `cxc-${doc.id}-${Date.now()}`
-                });
-            }
-            report.push(`✅ ${docs.length} alertas de CxC enviadas.`);
+            const vencidas = docs.filter((d) => d.diffDays < 0);
+            const vencenHoy = docs.filter((d) => d.diffDays === 0);
+            const porVencer = docs.filter((d) => d.diffDays > 0);
+            const totalVencidoUsd = vencidas.reduce((acc, d) => {
+                const m = Number(d.monto) || 0;
+                return acc + (d.moneda === 'BS' ? m / (Number(d.tasaCambio) || 1) : m);
+            }, 0);
+
+            const partes = [];
+            if (vencidas.length > 0) partes.push(`${vencidas.length} vencida(s) (~$${totalVencidoUsd.toFixed(2)})`);
+            if (vencenHoy.length > 0) partes.push(`${vencenHoy.length} vence(n) hoy`);
+            if (porVencer.length > 0) partes.push(`${porVencer.length} por vencer en los próximos 3 días`);
+
+            await notificarCabezas({
+                title: vencidas.length > 0
+                    ? `🔴 CxC: ${vencidas.length} cuenta(s) vencida(s)`
+                    : `🟡 CxC: ${docs.length} cuenta(s) por vencer`,
+                body: partes.join(' · '),
+                url: '/superuser/cxc',
+                tipo: vencidas.length > 0 ? 'Alerta' : 'Info',
+                tag: `cxc-resumen-${Date.now()}`,
+            });
+            report.push(`✅ Resumen CxC enviado (${vencidas.length} vencidas, ${vencenHoy.length} hoy, ${porVencer.length} próximas).`);
         }
 
         // 5. Limpieza de Inventario (Ventas abandonadas)

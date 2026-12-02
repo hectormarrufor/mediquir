@@ -34,21 +34,21 @@ async function pedirJson(url) {
     return cuerpo;
 }
 
-function Pulso({ icono: Icono, color, titulo, valor, detalle, cambio, href, cargando }) {
+function Pulso({ icono: Icono, color, titulo, valor, detalle, detalleColor = 'dimmed', detalleBold = false, cambio, href, cargando }) {
     const contenido = (
-        <Card withBorder radius="lg" p={{ base: 'xs', sm: 'md' }} h="100%" style={{ boxShadow: 'var(--mm-shadow-card)', transition: 'transform .15s ease' }}
+        <Card withBorder radius="md" p={{ base: 'xs', sm: 'sm' }} h="100%" style={{ boxShadow: 'var(--mm-shadow-card)', transition: 'transform .15s ease' }}
             onMouseEnter={href ? (e) => { e.currentTarget.style.transform = 'translateY(-2px)'; } : undefined} onMouseLeave={href ? (e) => { e.currentTarget.style.transform = 'none'; } : undefined}>
-            <Group wrap="nowrap" align="flex-start" gap={{ base: 6, sm: 'md' }}>
-                <ThemeIcon size={44} radius="md" variant="light" color={color} visibleFrom="sm"><Icono size={24} /></ThemeIcon>
-                <ThemeIcon size={28} radius="md" variant="light" color={color} hiddenFrom="sm"><Icono size={16} /></ThemeIcon>
+            <Group wrap="nowrap" align="flex-start" gap={{ base: 6, sm: 'sm' }}>
+                <ThemeIcon size={38} radius="md" variant="light" color={color} visibleFrom="sm"><Icono size={20} /></ThemeIcon>
+                <ThemeIcon size={26} radius="md" variant="light" color={color} hiddenFrom="sm"><Icono size={15} /></ThemeIcon>
                 <Box style={{ minWidth: 0 }}>
-                    <Text fz={{ base: 9, sm: 12 }} c="dimmed" fw={700} tt="uppercase" lineClamp={1}>{titulo}</Text>
-                    {cargando ? <Skeleton h={28} w={100} mt={4} /> : <Text fz={{ base: 17, sm: 24 }} fw={800} lh={1.2} c="navy.9">{valor}</Text>}
+                    <Text fz={{ base: 9, sm: 11.5 }} c="dimmed" fw={700} tt="uppercase" lineClamp={1}>{titulo}</Text>
+                    {cargando ? <Skeleton h={24} w={90} mt={4} /> : <Text fz={{ base: 16, sm: 21 }} fw={800} lh={1.2} c="navy.9">{valor}</Text>}
                     {!cargando && (
                         <Group gap={4} wrap="nowrap">
                             {cambio !== undefined && cambio !== null && (cambio >= 0 ? <IconArrowUpRight size={14} color="var(--mantine-color-teal-6)" /> : <IconArrowDownRight size={14} color="var(--mantine-color-red-6)" />)}
                             {cambio !== undefined && cambio !== null && <Text size="xs" fw={700} c={cambio >= 0 ? 'teal.7' : 'red.7'}>{cambio >= 0 ? '+' : ''}{cambio.toFixed(1)}%</Text>}
-                            <Text fz={{ base: 10, sm: 12 }} c="dimmed" lineClamp={1}>{detalle}</Text>
+                            <Text fz={{ base: 10, sm: 11.5 }} c={detalleColor} fw={detalleBold ? 700 : undefined} lineClamp={1}>{detalle}</Text>
                         </Group>
                     )}
                 </Box>
@@ -113,242 +113,289 @@ export default function PanelInicio({ nombre, tasa, onPos, onCompra, onAjustes, 
     if (d?.stockBajo.total > 0) atencion.push({ color: 'orange', icono: IconAlertTriangle, texto: `${d.stockBajo.total} producto(s) por debajo del stock mínimo`, detalle: d.stockBajo.top.slice(0, 2).map((p) => p.nombre).join(' · '), href: '/superuser/inventario/productos' });
 
     return (
-        <Box maw={1500} mx="auto" px={{ base: 6, sm: 'md' }} py={{ base: 6, sm: 'md' }}>
-            <Stack gap={{ base: 'xs', sm: 'lg' }}>
-                {/* Cabecera con degradado de marca */}
-                <Paper radius="xl" p={{ base: 'sm', sm: 'xl' }} style={{ background: 'var(--mm-gradient-brand, linear-gradient(90deg,#0B1B3D,#005AAA))', border: '1px solid rgba(255,255,255,.12)', boxShadow: '0 18px 50px rgba(0,0,0,.35)', position: 'relative', overflow: 'hidden' }}>
+        <Box w="100%" px={{ base: 2, sm: 6 }} py={{ base: 4, sm: 6 }}>
+            <Stack gap={{ base: 6, sm: 10 }}>
+                {/* Cabecera compacta con degradado de marca */}
+                <Paper radius="lg" px={{ base: 'xs', sm: 'md' }} py={{ base: 8, sm: 10 }} style={{ background: 'var(--mm-gradient-brand, linear-gradient(90deg,#0B1B3D,#005AAA))', border: '1px solid rgba(255,255,255,.12)', boxShadow: '0 10px 24px rgba(0,0,0,.22)', position: 'relative', overflow: 'hidden' }}>
                     <Box style={{ position: 'absolute', inset: 0, background: 'radial-gradient(600px 220px at 85% -20%, rgba(249,50,0,.35), transparent 70%)', pointerEvents: 'none' }} />
-                    <Group justify="space-between" align="center" wrap="wrap" style={{ position: 'relative' }} gap={{ base: 'xs', sm: 'lg' }}>
-                        <Box>
-                            <Text fz={{ base: 11, sm: 14 }} c="gray.3" tt="capitalize">{new Date().toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Caracas' })}</Text>
-                            <Title order={1} c="white" fz={{ base: 20, sm: 34 }} lh={1.15}>Hola, {nombre || 'equipo'} 👋</Title>
-                            <Group gap="xs" mt="xs">
-                                <Badge component={Link} href="/superuser/bcv" size="lg" variant="white" color="teal" leftSection={<IconCash size={14} />} tt="none" style={{ cursor: 'pointer' }}>
-                                    BCV Oficial: {tasa ? `${tasa} Bs.` : 'Cargando…'}
-                                </Badge>
-                                {onAjustes && <Tooltip label="Control de accesos"><ActionIcon variant="white" color="gray" radius="xl" onClick={onAjustes}><IconSettings size={18} /></ActionIcon></Tooltip>}
-                            </Group>
-                        </Box>
-                        <Group gap="xs" w={{ base: '100%', sm: 'auto' }} wrap="wrap">
-                            {isAdmin && <Button component={Link} href={`/superuser/notas/vista-previa${tasa ? `?tasa=${tasa}` : ''}`} size="sm" radius="xl" tt="none" variant="white" color="navy.9" leftSection={<IconReceiptTax size={18} />} style={{ flex: '1 1 auto' }}>Vista previa de nota</Button>}
-                            <Button size="sm" radius="xl" tt="none" variant="white" color="teal.8" leftSection={<IconTags size={18} />} onClick={() => setConsultorAbierto(true)} style={{ flex: '1 1 auto' }}>Consultor de precios</Button>
-                            <Button size="sm" radius="xl" tt="none" variant="white" color="indigo.8" leftSection={<IconClipboardList size={18} />} onClick={() => setCardexAbierto(true)} style={{ flex: '1 1 auto' }}>Cardex</Button>
-                            <Button size="sm" radius="xl" tt="none" variant="white" color="navy.9" leftSection={<IconReceipt size={18} />} onClick={onCompra} style={{ flex: '1 1 auto' }}>Registrar compra</Button>
-                            <Button size="sm" radius="xl" tt="none" color="accent.6" leftSection={<IconBuildingStore size={18} />} onClick={onPos} style={{ flex: '1 1 auto' }}>Nueva venta (POS)</Button>
+                    <Group justify="space-between" align="center" wrap="wrap" style={{ position: 'relative' }} gap="xs">
+                        <Group gap="xs" wrap="wrap" align="center">
+                            <Box>
+                                <Title order={2} c="white" fz={{ base: 16, sm: 20 }} lh={1.15}>Hola, {nombre || 'equipo'} 👋</Title>
+                                <Text fz={{ base: 11, sm: 12 }} c="gray.3" tt="capitalize" lh={1.2}>
+                                    {new Date().toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Caracas' })}
+                                </Text>
+                            </Box>
+                            <Badge component={Link} href="/superuser/bcv" size="sm" variant="white" color="teal" leftSection={<IconCash size={13} />} tt="none" style={{ cursor: 'pointer' }}>
+                                BCV: {tasa ? `${tasa} Bs.` : 'Cargando…'}
+                            </Badge>
+                            {onAjustes && (
+                                <Tooltip label="Control de accesos">
+                                    <ActionIcon size="sm" variant="white" color="gray" radius="xl" onClick={onAjustes}>
+                                        <IconSettings size={15} />
+                                    </ActionIcon>
+                                </Tooltip>
+                            )}
+                        </Group>
+                        <Group gap={6} w={{ base: '100%', md: 'auto' }} wrap="wrap">
+                            {isAdmin && <Button component={Link} href={`/superuser/notas/vista-previa${tasa ? `?tasa=${tasa}` : ''}`} size="xs" radius="md" tt="none" variant="white" color="navy.9" leftSection={<IconReceiptTax size={15} />} style={{ flex: '1 1 auto' }}>Vista previa nota</Button>}
+                            <Button size="xs" radius="md" tt="none" variant="white" color="teal.8" leftSection={<IconTags size={15} />} onClick={() => setConsultorAbierto(true)} style={{ flex: '1 1 auto' }}>Consultor</Button>
+                            <Button size="xs" radius="md" tt="none" variant="white" color="indigo.8" leftSection={<IconClipboardList size={15} />} onClick={() => setCardexAbierto(true)} style={{ flex: '1 1 auto' }}>Cardex</Button>
+                            <Button size="xs" radius="md" tt="none" variant="white" color="navy.9" leftSection={<IconReceipt size={15} />} onClick={onCompra} style={{ flex: '1 1 auto' }}>Compra</Button>
+                            <Button size="xs" radius="md" tt="none" color="accent.6" leftSection={<IconBuildingStore size={15} />} onClick={onPos} style={{ flex: '1 1 auto' }}>Nueva venta (POS)</Button>
                         </Group>
                     </Group>
                 </Paper>
 
-                {/* Ventanita en vivo de las últimas 3 notificaciones */}
+                {/* Ventanita en vivo de las últimas notificaciones */}
                 <UltimasNotificacionesCard />
 
-                {/* Indicador principal de ventas por empacar */}
+                {/* Pedidos por empacar + Envíos por despachar en una sola fila */}
                 {!isLoading && (
-                    nPorEmpacar > 0 ? (
-                        <Paper
-                            radius="lg"
-                            p={0}
-                            style={{
-                                overflow: 'hidden',
-                                border: '2px solid rgba(255, 255, 255, 0.4)',
-                                boxShadow: '0 10px 28px rgba(245, 0, 87, 0.28)',
-                            }}
-                        >
-                            <UnstyledButton
-                                onClick={toggleEmpaque}
-                                w="100%"
-                                p={{ base: 'sm', sm: 'md' }}
+                    <SimpleGrid cols={{ base: 1, md: 2 }} spacing={{ base: 6, sm: 10 }} style={{ alignItems: 'start' }}>
+                        {nPorEmpacar > 0 ? (
+                            <Paper
+                                radius="lg"
+                                p={0}
                                 style={{
-                                    background: 'linear-gradient(135deg, #ff6b00 0%, #f50057 52%, #7c3aed 100%)',
-                                    color: 'white',
+                                    overflow: 'hidden',
+                                    border: '2px solid rgba(255, 255, 255, 0.4)',
+                                    boxShadow: '0 8px 22px rgba(245, 0, 87, 0.24)',
                                 }}
                             >
-                                <Group justify="space-between" wrap="nowrap" gap="sm">
-                                    <Group wrap="nowrap" gap="sm" style={{ minWidth: 0 }}>
-                                        <ThemeIcon size={48} radius="md" color="white" variant="white" c="pink.7" style={{ flexShrink: 0 }}>
-                                            <IconPackage size={28} />
-                                        </ThemeIcon>
-                                        <Box style={{ minWidth: 0 }}>
-                                            <Group gap={8} wrap="wrap" align="center">
-                                                <Text fw={900} fz={{ base: 'md', sm: 'lg' }} lh={1.2}>
-                                                    {nPorEmpacar === 1 ? '¡1 venta pendiente por empacar!' : `¡${nPorEmpacar} ventas pendientes por empacar!`}
-                                                </Text>
-                                                <Badge size="lg" radius="xl" color="yellow" variant="filled" c="dark.9" fw={900}>
-                                                    {nPorEmpacar} POR EMPACAR
-                                                </Badge>
-                                                {nSinAsignar > 0 && (
-                                                    <Badge size="md" radius="xl" color="white" variant="white" c="pink.8" fw={800}>
-                                                        {nSinAsignar} sin vendedor asignado
+                                <UnstyledButton
+                                    onClick={toggleEmpaque}
+                                    w="100%"
+                                    p={{ base: 'xs', sm: 'sm' }}
+                                    style={{
+                                        background: 'linear-gradient(135deg, #ff6b00 0%, #f50057 52%, #7c3aed 100%)',
+                                        color: 'white',
+                                    }}
+                                >
+                                    <Group justify="space-between" wrap="nowrap" gap="xs">
+                                        <Group wrap="nowrap" gap="xs" style={{ minWidth: 0 }}>
+                                            <ThemeIcon size={40} radius="md" color="white" variant="white" c="pink.7" style={{ flexShrink: 0 }}>
+                                                <IconPackage size={22} />
+                                            </ThemeIcon>
+                                            <Box style={{ minWidth: 0 }}>
+                                                <Group gap={6} wrap="wrap" align="center">
+                                                    <Text fw={900} fz={{ base: 'sm', sm: 'md' }} lh={1.2}>
+                                                        {nPorEmpacar === 1 ? '1 venta por empacar' : `${nPorEmpacar} ventas por empacar`}
+                                                    </Text>
+                                                    <Badge size="sm" radius="xl" color="yellow" variant="filled" c="dark.9" fw={900}>
+                                                        {nPorEmpacar} POR EMPACAR
                                                     </Badge>
-                                                )}
-                                            </Group>
-                                            <Text size="xs" c="white" opacity={0.92} mt={2}>
-                                                {empaqueAbierto
-                                                    ? 'Toca para ocultar la lista de pedidos por empacar'
-                                                    : 'Toca aquí para desplegar los pedidos pendientes por empacar, ver quién los tomó o abrirlos'}
-                                            </Text>
-                                        </Box>
-                                    </Group>
-                                    <IconChevronDown
-                                        size={24}
-                                        style={{
-                                            flexShrink: 0,
-                                            transform: empaqueAbierto ? 'rotate(180deg)' : 'rotate(0deg)',
-                                            transition: 'transform 180ms ease',
-                                        }}
-                                    />
-                                </Group>
-                            </UnstyledButton>
-
-                            <Collapse in={empaqueAbierto}>
-                                <Stack gap="xs" p={{ base: 'xs', sm: 'md' }} bg="white">
-                                    {listaPorEmpacar.map((pedido) => (
-                                        <Paper key={pedido.id} withBorder radius="md" p="sm" bg="gray.0">
-                                            <Group justify="space-between" align="center" gap="sm" wrap="wrap">
-                                                <Box style={{ minWidth: 0, flex: '1 1 240px' }}>
-                                                    <Group gap={6} wrap="wrap">
-                                                        <Text fw={800} size="sm" c="navy.9">{pedido.numero}</Text>
-                                                        <Badge size="xs" variant="light" color={pedido.tipoEntrega === 'pickup' ? 'teal' : 'violet'}>
-                                                            {pedido.tipoEntrega === 'pickup' ? 'Retiro en tienda' : 'Envío / delivery'}
+                                                    {nSinAsignar > 0 && (
+                                                        <Badge size="xs" radius="xl" color="white" variant="white" c="pink.8" fw={800}>
+                                                            {nSinAsignar} libre(s)
                                                         </Badge>
-                                                        <Badge size="xs" variant="outline" color="orange">
-                                                            {pedido.renglones} prod. · {pedido.articulos} uds.
-                                                        </Badge>
-                                                        {pedido.empacador ? (
-                                                            <Badge size="xs" variant="filled" color="blue">
-                                                                Empacando: {pedido.empacador}
-                                                            </Badge>
-                                                        ) : (
-                                                            <Badge size="xs" variant="filled" color="pink">
-                                                                Sin empacador (libre)
-                                                            </Badge>
-                                                        )}
-                                                        {pedido.modificadoPorNc && (
-                                                            <Badge size="xs" variant="filled" color="orange">
-                                                                Ajustado por NC
-                                                            </Badge>
-                                                        )}
-                                                    </Group>
-                                                    <Text size="sm" fw={600} c="dark.7" truncate mt={2}>{pedido.cliente}</Text>
-                                                    <Text size="xs" c="dimmed">{fmtFechaHora(pedido.fecha)}</Text>
-                                                </Box>
-                                                <Group gap={6} wrap="nowrap">
-                                                    <Button
-                                                        size="xs"
-                                                        variant="default"
-                                                        radius="md"
-                                                        onClick={() => router.push(`/superuser/ventas/${pedido.id}`)}
-                                                    >
-                                                        Ver pedido
-                                                    </Button>
-                                                    {!pedido.empacadorId && (
-                                                        <Button
-                                                            variant="gradient"
-                                                            gradient={{ from: 'orange', to: 'pink', deg: 135 }}
-                                                            size="xs"
-                                                            radius="md"
-                                                            leftSection={<IconPackage size={15} />}
-                                                            loading={tomandoId === pedido.id}
-                                                            disabled={Boolean(tomandoId) && tomandoId !== pedido.id}
-                                                            onClick={() => tomarEmpaque(pedido)}
-                                                        >
-                                                            Empacar
-                                                        </Button>
                                                     )}
                                                 </Group>
-                                            </Group>
-                                        </Paper>
-                                    ))}
-                                </Stack>
-                            </Collapse>
-                        </Paper>
-                    ) : (
-                        <Paper
-                            withBorder
-                            radius="lg"
-                            p={{ base: 'xs', sm: 'sm' }}
-                            style={{
-                                background: 'linear-gradient(90deg, rgba(12, 166, 120, 0.14) 0%, rgba(255, 255, 255, 0.96) 100%)',
-                                borderColor: 'var(--mantine-color-teal-5)',
-                                boxShadow: 'var(--mm-shadow-card)',
-                            }}
-                        >
-                            <Group justify="space-between" wrap="wrap" gap="xs">
-                                <Group gap="sm" wrap="nowrap">
-                                    <ThemeIcon size={38} radius="md" color="teal" variant="filled">
-                                        <IconPackage size={20} />
-                                    </ThemeIcon>
-                                    <Box>
-                                        <Text fw={800} size="sm" c="navy.9">Ventas por empacar: 0 pendientes</Text>
-                                        <Text size="xs" c="dimmed">Todo al día · Cuando se registre un pedido aparecerá aquí en grande para empacarlo.</Text>
-                                    </Box>
-                                </Group>
-                                <Badge color="teal" variant="light" size="md">Al día</Badge>
-                            </Group>
-                        </Paper>
-                    )
-                )}
-
-                {/* Envíos empacados pendientes de despacho (por agencia de envíos o retiro en tienda) */}
-                {!isLoading && (d?.pedidos?.empacadosPorDespachar > 0) && (
-                    <Paper
-                        radius="lg"
-                        p={0}
-                        style={{
-                            overflow: 'hidden',
-                            border: '2px solid rgba(255, 255, 255, 0.35)',
-                            boxShadow: '0 8px 24px rgba(103, 65, 217, 0.28)',
-                        }}
-                    >
-                        <UnstyledButton
-                            component={Link}
-                            href="/superuser/ventas/despachos"
-                            w="100%"
-                            p={{ base: 'sm', sm: 'md' }}
-                            style={{
-                                display: 'block',
-                                background: 'linear-gradient(135deg, #4c6ef5 0%, #7950f2 55%, #ae3ec9 100%)',
-                                color: 'white',
-                            }}
-                        >
-                            <Group justify="space-between" wrap="nowrap" gap="sm">
-                                <Group wrap="nowrap" gap="sm" style={{ minWidth: 0 }}>
-                                    <ThemeIcon size={44} radius="md" color="white" variant="white" c="grape.7" style={{ flexShrink: 0 }}>
-                                        <IconTruckDelivery size={24} />
-                                    </ThemeIcon>
-                                    <Box style={{ minWidth: 0 }}>
-                                        <Group gap={8} wrap="wrap" align="center">
-                                            <Text fw={900} fz={{ base: 'md', sm: 'lg' }} lh={1.2}>
-                                                {d.pedidos.empacadosPorDespachar === 1
-                                                    ? '1 envío empacado pendiente de despacho'
-                                                    : `${d.pedidos.empacadosPorDespachar} envíos empacados pendientes de despacho`}
-                                            </Text>
-                                            <Badge size="md" radius="xl" color="yellow" variant="filled" c="dark.9" fw={900}>
-                                                DESPACHOS POR AGENCIA
-                                            </Badge>
-                                            {d.pedidos.empacadosConNcPendiente > 0 && (
-                                                <Badge size="md" radius="xl" color="red" variant="filled" fw={900}>
-                                                    {d.pedidos.empacadosConNcPendiente} RETENIDO(S) POR NC
-                                                </Badge>
-                                            )}
+                                                <Text size="xs" c="white" opacity={0.92} mt={2} lineClamp={1}>
+                                                    {empaqueAbierto
+                                                        ? 'Toca para ocultar la lista'
+                                                        : 'Toca para desplegar pedidos pendientes y tomarlos'}
+                                                </Text>
+                                            </Box>
                                         </Group>
-                                        <Text size="xs" c="white" opacity={0.92} mt={2}>
-                                            Toca aquí para ver los pedidos por agencia, cambiar la agencia de envío si hace falta, entregar al chofer o imprimir Actas PDF.
-                                        </Text>
-                                    </Box>
+                                        <IconChevronDown
+                                            size={20}
+                                            style={{
+                                                flexShrink: 0,
+                                                transform: empaqueAbierto ? 'rotate(180deg)' : 'rotate(0deg)',
+                                                transition: 'transform 180ms ease',
+                                            }}
+                                        />
+                                    </Group>
+                                </UnstyledButton>
+
+                                <Collapse in={empaqueAbierto}>
+                                    <Stack gap="xs" p={{ base: 'xs', sm: 'sm' }} bg="white">
+                                        {listaPorEmpacar.map((pedido) => (
+                                            <Paper key={pedido.id} withBorder radius="md" p="xs" bg="gray.0">
+                                                <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+                                                    <Box style={{ minWidth: 0, flex: '1 1 200px' }}>
+                                                        <Group gap={5} wrap="wrap">
+                                                            <Text fw={800} size="sm" c="navy.9">{pedido.numero}</Text>
+                                                            <Badge size="xs" variant="light" color={pedido.tipoEntrega === 'pickup' ? 'teal' : 'violet'}>
+                                                                {pedido.tipoEntrega === 'pickup' ? 'Retiro en tienda' : 'Envío / delivery'}
+                                                            </Badge>
+                                                            <Badge size="xs" variant="outline" color="orange">
+                                                                {pedido.renglones} prod. · {pedido.articulos} uds.
+                                                            </Badge>
+                                                            {pedido.empacador ? (
+                                                                <Badge size="xs" variant="filled" color="blue">
+                                                                    Empacando: {pedido.empacador}
+                                                                </Badge>
+                                                            ) : (
+                                                                <Badge size="xs" variant="filled" color="pink">
+                                                                    Libre
+                                                                </Badge>
+                                                            )}
+                                                            {pedido.modificadoPorNc && (
+                                                                <Badge size="xs" variant="filled" color="orange">
+                                                                    Ajustado por NC
+                                                                </Badge>
+                                                            )}
+                                                        </Group>
+                                                        <Text size="xs" fw={600} c="dark.7" truncate mt={2}>{pedido.cliente}</Text>
+                                                        <Text fz={11} c="dimmed">{fmtFechaHora(pedido.fecha)}</Text>
+                                                    </Box>
+                                                    <Group gap={6} wrap="nowrap">
+                                                        <Button
+                                                            size="compact-xs"
+                                                            variant="default"
+                                                            radius="md"
+                                                            onClick={() => router.push(`/superuser/ventas/${pedido.id}`)}
+                                                        >
+                                                            Ver
+                                                        </Button>
+                                                        {!pedido.empacadorId && (
+                                                            <Button
+                                                                variant="gradient"
+                                                                gradient={{ from: 'orange', to: 'pink', deg: 135 }}
+                                                                size="compact-xs"
+                                                                radius="md"
+                                                                leftSection={<IconPackage size={14} />}
+                                                                loading={tomandoId === pedido.id}
+                                                                disabled={Boolean(tomandoId) && tomandoId !== pedido.id}
+                                                                onClick={() => tomarEmpaque(pedido)}
+                                                            >
+                                                                Empacar
+                                                            </Button>
+                                                        )}
+                                                    </Group>
+                                                </Group>
+                                            </Paper>
+                                        ))}
+                                    </Stack>
+                                </Collapse>
+                            </Paper>
+                        ) : (
+                            <Paper
+                                withBorder
+                                radius="lg"
+                                p={{ base: 'xs', sm: 'sm' }}
+                                style={{
+                                    background: 'linear-gradient(90deg, rgba(12, 166, 120, 0.14) 0%, rgba(255, 255, 255, 0.96) 100%)',
+                                    borderColor: 'var(--mantine-color-teal-5)',
+                                    boxShadow: 'var(--mm-shadow-card)',
+                                }}
+                            >
+                                <Group justify="space-between" wrap="nowrap" gap="xs">
+                                    <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                                        <ThemeIcon size={36} radius="md" color="teal" variant="filled" style={{ flexShrink: 0 }}>
+                                            <IconPackage size={18} />
+                                        </ThemeIcon>
+                                        <Box style={{ minWidth: 0 }}>
+                                            <Text fw={800} size="sm" c="navy.9" lh={1.2}>Por empacar: 0 pendientes</Text>
+                                            <Text size="xs" c="dimmed" lineClamp={1}>Todo al día · Los nuevos pedidos aparecerán aquí.</Text>
+                                        </Box>
+                                    </Group>
+                                    <Badge color="teal" variant="light" size="sm" style={{ flexShrink: 0 }}>Al día</Badge>
                                 </Group>
-                                <Badge size="lg" variant="white" color="grape.8" style={{ flexShrink: 0 }}>Abrir →</Badge>
-                            </Group>
-                        </UnstyledButton>
-                    </Paper>
+                            </Paper>
+                        )}
+
+                        {d?.pedidos?.empacadosPorDespachar > 0 ? (
+                            <Paper
+                                radius="lg"
+                                p={0}
+                                style={{
+                                    overflow: 'hidden',
+                                    border: '2px solid rgba(255, 255, 255, 0.35)',
+                                    boxShadow: '0 8px 22px rgba(103, 65, 217, 0.24)',
+                                }}
+                            >
+                                <UnstyledButton
+                                    component={Link}
+                                    href="/superuser/ventas/despachos"
+                                    w="100%"
+                                    p={{ base: 'xs', sm: 'sm' }}
+                                    style={{
+                                        display: 'block',
+                                        background: 'linear-gradient(135deg, #4c6ef5 0%, #7950f2 55%, #ae3ec9 100%)',
+                                        color: 'white',
+                                    }}
+                                >
+                                    <Group justify="space-between" wrap="nowrap" gap="xs">
+                                        <Group wrap="nowrap" gap="xs" style={{ minWidth: 0 }}>
+                                            <ThemeIcon size={40} radius="md" color="white" variant="white" c="grape.7" style={{ flexShrink: 0 }}>
+                                                <IconTruckDelivery size={22} />
+                                            </ThemeIcon>
+                                            <Box style={{ minWidth: 0 }}>
+                                                <Group gap={6} wrap="wrap" align="center">
+                                                    <Text fw={900} fz={{ base: 'sm', sm: 'md' }} lh={1.2}>
+                                                        {d.pedidos.empacadosPorDespachar === 1
+                                                            ? '1 envío por despachar'
+                                                            : `${d.pedidos.empacadosPorDespachar} envíos por despachar`}
+                                                    </Text>
+                                                    <Badge size="sm" radius="xl" color="yellow" variant="filled" c="dark.9" fw={900}>
+                                                        DESPACHOS
+                                                    </Badge>
+                                                    {d.pedidos.empacadosConNcPendiente > 0 && (
+                                                        <Badge size="xs" radius="xl" color="red" variant="filled" fw={900}>
+                                                            {d.pedidos.empacadosConNcPendiente} RETENIDO(S) NC
+                                                        </Badge>
+                                                    )}
+                                                </Group>
+                                                <Text size="xs" c="white" opacity={0.92} mt={2} lineClamp={1}>
+                                                    Ver por agencia, entregar al chofer o imprimir Actas PDF
+                                                </Text>
+                                            </Box>
+                                        </Group>
+                                        <Badge size="sm" variant="white" color="grape.8" style={{ flexShrink: 0 }}>Abrir →</Badge>
+                                    </Group>
+                                </UnstyledButton>
+                            </Paper>
+                        ) : (
+                            <Paper
+                                withBorder
+                                radius="lg"
+                                p={{ base: 'xs', sm: 'sm' }}
+                                style={{
+                                    background: 'linear-gradient(90deg, rgba(12, 166, 120, 0.14) 0%, rgba(255, 255, 255, 0.96) 100%)',
+                                    borderColor: 'var(--mantine-color-teal-5)',
+                                    boxShadow: 'var(--mm-shadow-card)',
+                                }}
+                            >
+                                <UnstyledButton component={Link} href="/superuser/ventas/despachos" w="100%" style={{ display: 'block' }}>
+                                    <Group justify="space-between" wrap="nowrap" gap="xs">
+                                        <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                                            <ThemeIcon size={36} radius="md" color="teal" variant="filled" style={{ flexShrink: 0 }}>
+                                                <IconTruckDelivery size={18} />
+                                            </ThemeIcon>
+                                            <Box style={{ minWidth: 0 }}>
+                                                <Text fw={800} size="sm" c="navy.9" lh={1.2}>Por despachar: 0 pendientes</Text>
+                                                <Text size="xs" c="dimmed" lineClamp={1}>Todo entregado · Toca para ver despachos y actas.</Text>
+                                            </Box>
+                                        </Group>
+                                        <Badge color="teal" variant="light" size="sm" style={{ flexShrink: 0 }}>Al día</Badge>
+                                    </Group>
+                                </UnstyledButton>
+                            </Paper>
+                        )}
+                    </SimpleGrid>
                 )}
 
                 {/* Pulso del negocio */}
-                <SimpleGrid cols={{ base: 2, lg: 4 }} spacing={{ base: 6, sm: 'md' }}>
+                <SimpleGrid cols={{ base: 2, lg: 4 }} spacing={{ base: 6, sm: 8 }}>
                     <Pulso icono={IconCash} color="teal" titulo="Ventas de hoy" cargando={isLoading} valor={fmtUsd(d?.ventas.hoyTotal)} cambio={d?.ventas.cambioVsAyer} detalle={`${d?.ventas.hoyVentas ?? 0} venta(s) · vs ayer`} href="/superuser/ventas" />
                     <Pulso icono={IconReceipt} color="blue" titulo="Ventas del mes" cargando={isLoading} valor={fmtUsd(d?.ventas.mesTotal)} detalle={`${d?.ventas.mesVentas ?? 0} venta(s)`} href="/superuser/ventas" />
-                    <Pulso icono={IconWallet} color="orange" titulo="Por cobrar" cargando={isLoading} valor={fmtUsd(d?.porCobrar.total)} detalle={d?.porCobrar.vencidas ? `${d.porCobrar.vencidas} vencida(s)` : 'Sin vencidas'} href="/superuser/cxc" />
-                    <Pulso icono={IconWallet} color="red" titulo="Por pagar" cargando={isLoading} valor={fmtUsd(d?.porPagar.total)} detalle={d?.porPagar.vencidas ? `${d.porPagar.vencidas} vencida(s)` : 'Sin vencidas'} href="/superuser/cxp" />
+                    <Pulso
+                        icono={IconWallet}
+                        color={d?.porCobrar.vencidas > 0 ? 'red' : 'orange'}
+                        titulo="Por cobrar"
+                        cargando={isLoading}
+                        valor={fmtUsd(d?.porCobrar.total)}
+                        detalle={d?.porCobrar.vencidas
+                            ? `${d.porCobrar.vencidas} vencida(s)${d?.porCobrar.montoVencido > 0 ? ` · ${fmtUsd(d.porCobrar.montoVencido)}` : ''}`
+                            : 'Sin vencidas'}
+                        detalleColor={d?.porCobrar.vencidas > 0 ? 'red.7' : 'dimmed'}
+                        detalleBold={Boolean(d?.porCobrar.vencidas > 0)}
+                        href="/superuser/cxc"
+                    />
+                    <Pulso icono={IconWallet} color="red" titulo="Por pagar" cargando={isLoading} valor={fmtUsd(d?.porPagar.total)} detalle={d?.porPagar.vencidas ? `${d.porPagar.vencidas} vencida(s)` : 'Sin vencidas'} detalleColor={d?.porPagar.vencidas > 0 ? 'red.7' : 'dimmed'} detalleBold={Boolean(d?.porPagar.vencidas > 0)} href="/superuser/cxp" />
                     <Pulso icono={IconTruckDelivery} color="violet" titulo="Por despachar" cargando={isLoading} valor={d?.pedidos.empacadosPorDespachar ?? d?.pedidos.porDespachar ?? 0} detalle="Despachos por agencia y Actas PDF" href="/superuser/ventas/despachos" />
                     <Pulso icono={IconShoppingCart} color="cyan" titulo="Tienda online hoy" cargando={isLoading} valor={fmtUsd(d?.tienda?.hoyTotal)} detalle={`${d?.tienda?.hoyCompras ?? 0} compra(s) · ${d?.tienda?.recibosMes ?? 0} recibo(s) sin factura en el mes`} href="/superuser/ventas" />
                     <Pulso icono={IconReceiptTax} color="grape" titulo="IVA facturado del mes" cargando={isLoading} valor={fmtUsd(d?.ivaMes)} detalle="Solo facturas, por fecha de emisión" href="/superuser/finanzas" />

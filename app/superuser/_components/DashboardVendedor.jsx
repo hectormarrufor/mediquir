@@ -282,8 +282,8 @@ export default function DashboardVendedor() {
     };
 
     return (
-        <Box maw={1400} mx="auto" px={{ base: 6, sm: 'md' }} py={{ base: 6, sm: 'md' }}>
-            <Stack gap={{ base: 'xs', sm: 'lg' }}>
+        <Box w="100%" px={{ base: 2, sm: 6 }} py={{ base: 4, sm: 6 }}>
+            <Stack gap={{ base: 6, sm: 10 }}>
                 <Group justify="space-between" align="flex-end" wrap="wrap">
                     <Box>
                         <Text size="sm" c="gray.4">{new Date().toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Caracas' })}</Text>

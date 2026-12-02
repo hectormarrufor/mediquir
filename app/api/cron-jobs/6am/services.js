@@ -213,7 +213,7 @@ export async function checkCxC() {
         return {
             id: c.id, cliente: c.cliente?.nombre || 'Desconocido',
             documento: c.venta?.numeroDocumento || 'S/N', monto: c.saldoPendiente,
-            moneda: c.moneda, estadoTiempo
+            moneda: c.moneda, tasaCambio: Number(c.tasaCambio) || 1, diffDays, estadoTiempo
         };
     });
 }

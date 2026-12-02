@@ -231,7 +231,7 @@ function PanelAdministrativo() {
 
     return (
         <Box>
-            <Box maw={1600} mx="auto" px={{ base: 0, sm: "md" }} pt={{ base: 0, sm: "sm" }}>
+            <Box w="100%" px={{ base: 2, sm: 6 }} pt={{ base: 2, sm: 4 }}>
 
                 <Modal opened={modalAbierto} onClose={() => setModalAbierto(false)} title={<Text fw={700} size="md">Control de Accesos</Text>} size="xl">
                     <Stack gap="xs">
