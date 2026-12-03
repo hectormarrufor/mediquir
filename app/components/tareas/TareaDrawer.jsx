@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActionIcon, Badge, Box, Button, Checkbox, Divider, Drawer, Group, Loader, Progress, ScrollArea, SegmentedControl, Select, Stack, Text, TextInput, Textarea, ThemeIcon,
 } from '@mantine/core';
@@ -21,25 +21,54 @@ const enviar = (metodo, cuerpo) => ({ method: metodo, headers: { 'Content-Type':
 
 // 'AAAA-MM-DD' <-> Date local (el calendario es de días, sin hora: se arma con el constructor local para no correr un día)
 const aFecha = (iso) => (iso ? new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) : null);
-const aIso = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : null);
+const aIso = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : null);
 
 // Detalle de una tarea: editar, estado, pasos y conversación con su bitácora
-export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClose, onCambio }) {
+export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClose, onActualizar, onEliminar }) {
     const queryClient = useQueryClient();
     const [titulo, setTitulo] = useState('');
     const [descripcion, setDescripcion] = useState('');
     const [nuevoPaso, setNuevoPaso] = useState('');
     const [comentario, setComentario] = useState('');
     const [enviando, setEnviando] = useState(false);
+    const [pasos, setPasos] = useState([]);
+    const pasosRef = useRef([]);
+    const pasosEnVueloRef = useRef(0);
+    const colaPasosRef = useRef(Promise.resolve());
+    const tareaRef = useRef(tarea);
+    tareaRef.current = tarea;
     const finConversacion = useRef(null);
 
-    useEffect(() => { if (tarea) { setTitulo(tarea.titulo); setDescripcion(tarea.descripcion || ''); } }, [tarea?.id, tarea?.titulo, tarea?.descripcion]);
+    useEffect(() => {
+        if (!tarea) return;
+        setTitulo(tarea.titulo);
+        setDescripcion(tarea.descripcion || '');
+    }, [tarea?.id, tarea?.titulo, tarea?.descripcion]);
+
+    useEffect(() => {
+        setNuevoPaso('');
+        setComentario('');
+        pasosEnVueloRef.current = 0;
+        colaPasosRef.current = Promise.resolve();
+    }, [tarea?.id]);
+
+    useEffect(() => {
+        if (!tarea) return;
+        if (pasosEnVueloRef.current === 0) {
+            const lista = Array.isArray(tarea.subtareas) ? tarea.subtareas : [];
+            pasosRef.current = lista;
+            setPasos(lista);
+        }
+    }, [tarea?.id, tarea?.subtareas]);
+
+    const fechaVencimientoDate = useMemo(() => aFecha(tarea?.fechaVencimiento), [tarea?.fechaVencimiento]);
 
     const { data: conversacion, isLoading: cargandoConversacion } = useQuery({
         queryKey: ['tarea-comentarios', tarea?.id],
         enabled: opened && Boolean(tarea?.id),
         queryFn: () => pedir(`/api/tareas/${tarea.id}/comentarios`),
-        refetchInterval: opened ? 60_000 : false,
+        staleTime: 5 * 60_000,
+        refetchOnWindowFocus: false,
     });
     useEffect(() => { finConversacion.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [conversacion?.length]);
 
@@ -51,38 +80,77 @@ export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClos
     const puedeAvanzar = puedeGestionar || esResponsable;
     const abierta = ABIERTA(tarea.estado);
     const venc = etiquetaVencimiento(tarea.fechaVencimiento, tarea.estado, hoy);
-    const progreso = progresoSubtareas(tarea.subtareas);
+    const progreso = progresoSubtareas(pasos);
 
     const guardar = async (cambios, mensaje) => {
         try {
-            await pedir(`/api/tareas/${tarea.id}`, enviar('PATCH', cambios));
+            const res = await pedir(`/api/tareas/${tarea.id}`, enviar('PATCH', cambios));
             if (mensaje) notifications.show({ color: 'teal', message: mensaje });
-            queryClient.invalidateQueries({ queryKey: ['tareas'] });
-            queryClient.invalidateQueries({ queryKey: ['tarea-comentarios', tarea.id] });
-            onCambio?.();
+            if (res?.tarea) {
+                onActualizar?.(res.tarea);
+                queryClient.setQueryData(['tarea', tarea.id], res.tarea);
+            }
+            if (Array.isArray(res?.actividades) && res.actividades.length > 0) {
+                queryClient.setQueryData(['tarea-comentarios', tarea.id], (prev) => {
+                    const actual = Array.isArray(prev) ? prev : [];
+                    const ids = new Set(actual.map((x) => x.id));
+                    return [...actual, ...res.actividades.filter((a) => !ids.has(a.id))];
+                });
+            }
+            return true;
         } catch (e) {
             notifications.show({ color: 'red', title: 'No se pudo guardar', message: e.message });
+            return false;
         }
     };
 
-    const marcarPaso = (id, hecha) => guardar({ subtareas: tarea.subtareas.map((s) => (s.id === id ? { ...s, hecha } : s)) });
-    const quitarPaso = (id) => guardar({ subtareas: tarea.subtareas.filter((s) => s.id !== id) });
-    const agregarPaso = async () => {
+    const encolarPasos = (transformar) => {
+        const siguientes = transformar(pasosRef.current);
+        pasosRef.current = siguientes;
+        setPasos(siguientes);
+        pasosEnVueloRef.current += 1;
+        const tareaId = tarea.id;
+        colaPasosRef.current = colaPasosRef.current
+            .then(async () => {
+                await guardar({ subtareas: siguientes });
+            })
+            .finally(() => {
+                pasosEnVueloRef.current -= 1;
+                if (pasosEnVueloRef.current === 0 && tareaRef.current?.id === tareaId) {
+                    const oficiales = Array.isArray(tareaRef.current.subtareas) ? tareaRef.current.subtareas : [];
+                    pasosRef.current = oficiales;
+                    setPasos(oficiales);
+                }
+            });
+        return colaPasosRef.current;
+    };
+
+    const marcarPaso = (id, hecha) => encolarPasos((prev) => prev.map((s) => (s.id === id ? { ...s, hecha } : s)));
+    const quitarPaso = (id) => encolarPasos((prev) => prev.filter((s) => s.id !== id));
+    const agregarPaso = () => {
         const texto = nuevoPaso.trim();
         if (!texto) return;
         setNuevoPaso('');
-        await guardar({ subtareas: [...tarea.subtareas, { texto, hecha: false }] });
+        const tempId = `tmp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        encolarPasos((prev) => [...prev, { id: tempId, texto, hecha: false }]);
     };
 
     const comentar = async () => {
         const texto = comentario.trim();
-        if (!texto) return;
+        if (!texto || enviando) return;
         setEnviando(true);
         try {
-            await pedir(`/api/tareas/${tarea.id}/comentarios`, enviar('POST', { texto }));
+            const creado = await pedir(`/api/tareas/${tarea.id}/comentarios`, enviar('POST', { texto }));
             setComentario('');
-            queryClient.invalidateQueries({ queryKey: ['tarea-comentarios', tarea.id] });
-            queryClient.invalidateQueries({ queryKey: ['tareas'] });
+            if (creado) {
+                queryClient.setQueryData(['tarea-comentarios', tarea.id], (prev) => {
+                    const actual = Array.isArray(prev) ? prev : [];
+                    return actual.some((x) => x.id === creado.id) ? actual : [...actual, creado];
+                });
+            }
+            const actualizada = { ...tarea, comentarios: (Number(tarea.comentarios) || 0) + 1 };
+            onActualizar?.(actualizada);
+            queryClient.setQueryData(['tarea', tarea.id], (prev) => (prev ? { ...prev, comentarios: (Number(prev.comentarios) || 0) + 1 } : prev));
         } catch (e) {
             notifications.show({ color: 'red', message: e.message });
         } finally {
@@ -95,7 +163,7 @@ export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClos
         try {
             await pedir(`/api/tareas/${tarea.id}`, { method: 'DELETE' });
             notifications.show({ color: 'orange', message: 'Tarea eliminada' });
-            queryClient.invalidateQueries({ queryKey: ['tareas'] });
+            onEliminar?.(tarea.id);
             onClose();
         } catch (e) {
             notifications.show({ color: 'red', message: e.message });
@@ -106,7 +174,12 @@ export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClos
         { value: 'general', label: '📢 Equipo (cualquiera la toma)' },
         ...(asignables || []).map((p) => ({ value: String(p.id), label: `${p.nombre} · ${p.puestos}` })),
     ];
-    if (tarea.responsable && !opcionesResponsable.some((o) => o.value === String(tarea.responsable.id))) opcionesResponsable.push({ value: String(tarea.responsable.id), label: tarea.responsable.nombre });
+    if (yo?.userId && !opcionesResponsable.some((o) => o.value === String(yo.userId))) {
+        opcionesResponsable.splice(1, 0, { value: String(yo.userId), label: 'Yo' });
+    }
+    if (tarea.responsable && !opcionesResponsable.some((o) => o.value === String(tarea.responsable.id))) {
+        opcionesResponsable.push({ value: String(tarea.responsable.id), label: tarea.responsable.nombre });
+    }
     const puedeReasignar = puedeGestionar && (yo.puedeAsignar || yo.esAdmin);
 
     return (
@@ -119,7 +192,7 @@ export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClos
                 ) : <Text fw={800} fz="lg" c="navy.9">{tarea.titulo}</Text>}
 
                 <Group gap="xs">
-                    <Badge color={COLOR_PRIORIDAD[tarea.prioridad]} variant="light">{tarea.prioridad}</Badge>
+                    <Badge color={COLOR_PRIORIDAD[tarea.prioridad] || 'gray'} variant="light">{tarea.prioridad}</Badge>
                     <Badge color={venc.color} variant={venc.alerta ? 'filled' : 'light'}>{venc.texto}</Badge>
                     <Text size="xs" c="dimmed">Creada por {tarea.creador?.nombre || '—'} · {formatearFechaHora(tarea.createdAt)}</Text>
                 </Group>
@@ -131,14 +204,14 @@ export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClos
                 {tarea.estado === 'Cancelada' ? (
                     <Badge color="red" variant="filled" size="lg">Cancelada</Badge>
                 ) : (
-                    <SegmentedControl fullWidth disabled={!puedeAvanzar} value={tarea.estado} onChange={(estado) => guardar({ estado })}
+                    <SegmentedControl fullWidth disabled={!puedeAvanzar || (!tarea.asignadoAId && abierta)} value={tarea.estado} onChange={(estado) => guardar({ estado })}
                         data={[{ value: 'Pendiente', label: 'Pendiente' }, { value: 'En Progreso', label: 'En progreso' }, { value: 'Completada', label: 'Completada' }]} />
                 )}
 
                 {/* Datos */}
                 <Group grow align="flex-start">
                     <Select comboboxProps={{ zIndex: 500 }} label="Prioridad" data={PRIORIDADES} value={tarea.prioridad} disabled={!puedeGestionar} allowDeselect={false} onChange={(prioridad) => prioridad && guardar({ prioridad })} />
-                    <DateInput label="Vence" clearable disabled={!puedeGestionar} valueFormat="DD/MM/YYYY" placeholder="Sin fecha" value={aFecha(tarea.fechaVencimiento)}
+                    <DateInput popoverProps={{ zIndex: 500 }} label="Vence" clearable disabled={!puedeGestionar} valueFormat="DD/MM/YYYY" placeholder="Sin fecha" value={fechaVencimientoDate}
                         onChange={(d) => guardar({ fechaVencimiento: aIso(d) })} />
                 </Group>
                 {puedeReasignar ? (
@@ -160,7 +233,7 @@ export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClos
                     </Group>
                     {progreso.total > 0 && <Progress value={progreso.pct} size="sm" color="teal" mb="xs" radius="xl" />}
                     <Stack gap={4}>
-                        {tarea.subtareas.map((s) => (
+                        {pasos.map((s) => (
                             <Group key={s.id} gap="xs" wrap="nowrap">
                                 <Checkbox checked={s.hecha} disabled={!puedeAvanzar} onChange={(e) => marcarPaso(s.id, e.currentTarget.checked)} color="teal" radius="xl" />
                                 <Text size="sm" td={s.hecha ? 'line-through' : undefined} c={s.hecha ? 'dimmed' : undefined} style={{ flex: 1 }}>{s.texto}</Text>
@@ -206,7 +279,7 @@ export default function TareaDrawer({ tarea, yo, hoy, asignables, opened, onClos
                     <Text size="xs" c="dimmed" mt={4}>Quien creó la tarea y su responsable reciben un aviso con cada comentario.</Text>
                 </Box>
 
-                {(puedeGestionar || yo.esAdmin) && (
+                {puedeGestionar && (
                     <Group justify="space-between">
                         {tarea.estado !== 'Cancelada' && abierta ? <Button variant="subtle" color="gray" size="xs" onClick={() => guardar({ estado: 'Cancelada' }, 'Tarea cancelada')}>Cancelar tarea</Button> : <span />}
                         <Button variant="subtle" color="red" size="xs" leftSection={<IconTrash size={14} />} onClick={eliminar}>Eliminar</Button>

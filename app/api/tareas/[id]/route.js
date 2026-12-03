@@ -3,16 +3,14 @@ import { NextResponse } from 'next/server';
 import { notificarCabezas, notificarUsuario, notificarUsuarios } from '@/app/handlers/notificar';
 import { ESTADOS, PRIORIDADES, corto } from '@/app/constants/tareas';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
-import { Tarea, FECHA_ISO, INCLUIR_PERSONAS, anotar, asignablesDe, contarComentarios, limpiarSubtareas, puedeVer, requerirPersonal, serializar } from '../_lib';
+import { Tarea, User, Empleado, INCLUIR_PERSONAS, ErrorTarea, anotar, contarComentarios, esFechaIsoValida, limpiarSubtareas, nombreDeUsuario, parsearIdPositivo, puedeVer, requerirPersonal, serializar, validarAsignable } from '../_lib';
 
 export const dynamic = 'force-dynamic';
 
-class ErrorTarea extends Error {
-    constructor(mensaje, status = 400) { super(mensaje); this.status = status; }
-}
-
 async function cargar(id, ctx) {
-    const tarea = await Tarea.findByPk(Number(id), { include: INCLUIR_PERSONAS });
+    const numId = parsearIdPositivo(id);
+    if (!numId) throw new ErrorTarea('Tarea no encontrada', 404);
+    const tarea = await Tarea.findByPk(numId, { include: INCLUIR_PERSONAS });
     if (!tarea || !puedeVer(tarea, ctx)) throw new ErrorTarea('Tarea no encontrada', 404);
     return tarea;
 }
@@ -83,7 +81,7 @@ export async function PATCH(request, { params }) {
             }
             if (body.fechaVencimiento !== undefined) {
                 const f = body.fechaVencimiento === null || body.fechaVencimiento === '' ? null : String(body.fechaVencimiento).slice(0, 10);
-                if (f !== null && !FECHA_ISO.test(f)) throw new ErrorTarea('Fecha no válida');
+                if (f !== null && !esFechaIsoValida(f)) throw new ErrorTarea('Fecha no válida');
                 if (f !== (tarea.fechaVencimiento || null)) {
                     cambios.fechaVencimiento = f;
                     cambios.recordadaEl = null; // con fecha nueva vuelve a poder recordarse
@@ -94,18 +92,22 @@ export async function PATCH(request, { params }) {
 
             // ---- Responsable ----
             if (body.asignadoAId !== undefined) {
-                const nuevo = body.asignadoAId === null || body.asignadoAId === 'general' || body.asignadoAId === '' ? null : Number(body.asignadoAId);
+                let nuevo = null;
+                if (body.asignadoAId !== null && body.asignadoAId !== 'general' && body.asignadoAId !== '') {
+                    nuevo = parsearIdPositivo(body.asignadoAId);
+                    if (!nuevo) throw new ErrorTarea('Responsable no válido', 400);
+                }
                 if (nuevo !== tarea.asignadoAId) {
                     if (!puedeGestionar) throw new ErrorTarea('Solo quien creó la tarea (o administración) puede reasignarla', 403);
-                    if (nuevo === null && !ctx.puedeAsignar) throw new ErrorTarea('No tienes permiso para dejar una tarea sin responsable', 403);
-                    if (nuevo !== null && nuevo !== ctx.userId && !ctx.esAdmin) {
-                        const permitidos = new Set((await asignablesDe(ctx)).map((p) => p.id));
-                        if (!permitidos.has(nuevo)) throw new ErrorTarea('No puedes asignarle tareas a esa persona', 403);
-                    }
+                    await validarAsignable(nuevo, ctx);
                     cambios.asignadoAId = nuevo;
                     if (nuevo === null) bitacora.push(`${ctx.nombre} la dejó para el equipo`);
                     else {
-                        const nombre = (await asignablesDe({ ...ctx, esAdmin: true, puedeAsignar: true })).find((p) => p.id === nuevo)?.nombre || 'otra persona';
+                        const usuarioDestino = await User.findByPk(nuevo, {
+                            attributes: ['id', 'user'],
+                            include: [{ model: Empleado, as: 'empleado', attributes: ['nombre', 'apellido'] }],
+                        });
+                        const nombre = usuarioDestino ? nombreDeUsuario(usuarioDestino) : 'otra persona';
                         bitacora.push(`${ctx.nombre} la asignó a ${nombre}`);
                         if (nuevo !== ctx.userId) avisos.push(() => notificarUsuario(nuevo, { title: 'Te asignaron una tarea 📋', body: `${ctx.nombre}: "${tarea.titulo}".`, url: `/superuser?tarea=${tarea.id}`, tipo: 'Info' }));
                     }
@@ -153,12 +155,24 @@ export async function PATCH(request, { params }) {
         if (Object.keys(cambios).length === 0) return NextResponse.json({ success: true, sinCambios: true });
 
         await tarea.update(cambios);
-        for (const texto of bitacora) await anotar(tarea.id, ctx.userId, texto);
+        const actividades = [];
+        for (const texto of bitacora) {
+            const act = await anotar(tarea.id, ctx.userId, texto);
+            actividades.push({ id: act.id, tipo: act.tipo, texto: act.texto, createdAt: act.createdAt, autorId: ctx.userId, autor: ctx.nombre });
+        }
         for (const enviar of avisos) await avisar(enviar);
         const conteo = await contarComentarios([tarea.id]);
         await tarea.reload({ include: INCLUIR_PERSONAS });
-        await emitirRealtime('tareas:cambio', { motivo: 'editada', tareaId: tarea.id });
-        return NextResponse.json({ success: true, tarea: serializar(tarea, conteo.get(tarea.id) || 0), antes });
+        await emitirRealtime('tareas:cambio', {
+            motivo: 'editada',
+            tareaId: tarea.id,
+            actorId: ctx.userId,
+            asignadoAId: tarea.asignadoAId,
+            asignadoAnteriorId: antes.asignadoAId,
+            creadoPorId: tarea.creadoPorId,
+            esGeneral: tarea.asignadoAId === null,
+        });
+        return NextResponse.json({ success: true, tarea: serializar(tarea, conteo.get(tarea.id) || 0), actividades, antes });
     } catch (error) {
         if (error instanceof ErrorTarea) return NextResponse.json({ error: error.message }, { status: error.status });
         console.error('Actualizar tarea:', error);
@@ -175,12 +189,19 @@ export async function DELETE(request, { params }) {
         const { id } = await params;
         const tarea = await cargar(id, ctx);
         if (!(ctx.esAdmin || tarea.creadoPorId === ctx.userId)) throw new ErrorTarea('Solo quien creó la tarea (o administración) puede eliminarla', 403);
-        const { titulo, asignadoAId } = tarea;
+        const { id: tareaId, titulo, asignadoAId, creadoPorId } = tarea;
         await tarea.destroy();
         if (asignadoAId && asignadoAId !== ctx.userId) {
             await avisar(() => notificarUsuario(asignadoAId, { title: 'Tarea eliminada 🗑️', body: `${ctx.nombre} eliminó la tarea "${titulo}".`, url: '/superuser', tipo: 'Info' }));
         }
-        await emitirRealtime('tareas:cambio', { motivo: 'eliminada', tareaId: tarea.id });
+        await emitirRealtime('tareas:cambio', {
+            motivo: 'eliminada',
+            tareaId,
+            actorId: ctx.userId,
+            asignadoAId,
+            creadoPorId,
+            esGeneral: asignadoAId === null,
+        });
         return NextResponse.json({ success: true });
     } catch (error) {
         if (error instanceof ErrorTarea) return NextResponse.json({ error: error.message }, { status: error.status });

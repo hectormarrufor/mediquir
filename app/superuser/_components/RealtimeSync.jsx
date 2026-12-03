@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/hooks/useAuth';
 
 const CANAL_OPERACION = 'mediquir-operacion';
 const DEBOUNCE_MS = 300;
@@ -189,6 +190,7 @@ function construirKeysPorEvento(evento, payload = {}) {
                 ['pagos-empleados'],
                 ['pagos-empleados-lista'],
                 ['personal-asignable'],
+                ['tareas-asignables'],
                 ['rrhh-departamentos-opciones'],
                 ['rrhh-puestos-opciones'],
                 ['users-opciones'],
@@ -229,6 +231,12 @@ const EVENTOS = [
 // Invalida únicamente queries activas (refetchType: 'active') de lo que cada usuario tiene en pantalla.
 export default function RealtimeSync() {
     const queryClient = useQueryClient();
+    const { userId, isAdmin } = useAuth();
+    const userIdRef = useRef(userId);
+    const isAdminRef = useRef(isAdmin);
+    userIdRef.current = userId;
+    isAdminRef.current = isAdmin;
+
     const timersRef = useRef({});
     const pendingKeysRef = useRef({});
     const ocultoDesdeRef = useRef(0);
@@ -255,6 +263,32 @@ export default function RealtimeSync() {
         };
 
         const despacharEvento = (evento, payload) => {
+            if (evento === 'tareas:cambio' && payload?.actorId !== undefined && payload?.actorId !== null) {
+                const uid = Number(userIdRef.current);
+                if (uid && Number(payload.actorId) === uid) return;
+
+                const esAdminTareas = Boolean(isAdminRef.current) || Boolean(queryClient.getQueryData(['tareas'])?.yo?.esAdmin);
+                const esGeneral = Boolean(payload.esGeneral) || payload.asignadoAId === null;
+                const meAfecta = esAdminTareas
+                    || esGeneral
+                    || (uid && (
+                        Number(payload.asignadoAId) === uid
+                        || Number(payload.asignadoAnteriorId) === uid
+                        || Number(payload.creadoPorId) === uid
+                    ));
+                if (!meAfecta) return;
+
+                const esNuevaParaMi = uid && (
+                    (payload.motivo === 'creada' && (Number(payload.asignadoAId) === uid || esGeneral))
+                    || (payload.motivo === 'editada' && Number(payload.asignadoAId) === uid && Number(payload.asignadoAnteriorId) !== uid)
+                );
+                if (esNuevaParaMi && payload.tareaId) {
+                    window.dispatchEvent(new CustomEvent('mediquir:tarea-nueva', {
+                        detail: { tareaId: Number(payload.tareaId), motivo: payload.motivo, esGeneral },
+                    }));
+                }
+            }
+
             const keys = construirKeysPorEvento(evento, payload);
             if (!keys.length) return;
             invalidarGrupo(evento, keys);

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { notificarUsuarios } from '@/app/handlers/notificar';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
-import { Tarea, INCLUIR_PERSONAS, anotar, nombreDeUsuario, puedeVer, requerirPersonal } from '../../_lib';
+import { Tarea, INCLUIR_PERSONAS, anotar, nombreDeUsuario, parsearIdPositivo, puedeVer, requerirPersonal } from '../../_lib';
 import db from '@/models';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +9,9 @@ export const dynamic = 'force-dynamic';
 const { TareaComentario, User, Empleado } = db;
 
 async function cargar(id, ctx) {
-    const tarea = await Tarea.findByPk(Number(id), { include: INCLUIR_PERSONAS });
+    const numId = parsearIdPositivo(id);
+    if (!numId) return null;
+    const tarea = await Tarea.findByPk(numId, { include: INCLUIR_PERSONAS });
     return tarea && puedeVer(tarea, ctx) ? tarea : null;
 }
 
@@ -52,7 +54,14 @@ export async function POST(request, { params }) {
         } catch (e) {
             console.error('No se pudo avisar del comentario:', e.message);
         }
-        await emitirRealtime('tareas:cambio', { motivo: 'comentario', tareaId: id });
+        await emitirRealtime('tareas:cambio', {
+            motivo: 'comentario',
+            tareaId: tarea.id,
+            actorId: ctx.userId,
+            asignadoAId: tarea.asignadoAId,
+            creadoPorId: tarea.creadoPorId,
+            esGeneral: tarea.asignadoAId === null,
+        });
         return NextResponse.json({ id: c.id, tipo: c.tipo, texto: c.texto, createdAt: c.createdAt, autorId: ctx.userId, autor: ctx.nombre }, { status: 201 });
     } catch (error) {
         console.error('Comentar tarea:', error);
