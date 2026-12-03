@@ -15,6 +15,8 @@ import {
 import { notifications } from "@mantine/notifications";
 import { useRouter } from "next/navigation";
 import ImageDropzone from "@/app/components/ImageDropzone";
+import { useBorradorMantineForm } from "@/app/helpers/useBorradorFormulario";
+import BarraBorrador from "@/app/components/ui/BarraBorrador";
 
 export default function DocumentosManager({ empleadoId, documentos = [], puestos = [] }) {
     const router = useRouter();
@@ -39,6 +41,12 @@ export default function DocumentosManager({ empleadoId, documentos = [], puestos
                     ? 'El grado es requerido' : null,
             tipo: (value) => value ? null : 'Tipo requerido'
         }
+    });
+
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: `documento-empleado-${empleadoId}`,
+        form,
+        habilitado: opened,
     });
 
     // Detectar si es Chofer para las alertas
@@ -198,6 +206,7 @@ export default function DocumentosManager({ empleadoId, documentos = [], puestos
 
             if (!res.ok) throw new Error("Error guardando");
 
+            limpiarBorrador();
             notifications.show({ message: 'Documento registrado', color: 'green' });
             setOpened(false);
             form.reset();
@@ -311,7 +320,8 @@ export default function DocumentosManager({ empleadoId, documentos = [], puestos
             )}
 
             {/* MODAL FORMULARIO */}
-            <Modal opened={opened} onClose={() => { setOpened(false); form.reset(); }} title="Registrar Documento" centered size="md">
+            <Modal opened={opened} onClose={() => setOpened(false)} title="Registrar Documento" centered size="md">
+                <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
                 <form onSubmit={form.onSubmit(handleSubmit)}>
                     <Stack pos="relative">
                         <LoadingOverlay visible={loading || ocrLoading} overlayProps={{ blur: 2 }}

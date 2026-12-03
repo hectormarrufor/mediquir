@@ -2,6 +2,8 @@
 import { useEffect } from 'react';
 import { Modal, TextInput, Button, Group, Stack } from '@mantine/core';
 import { useForm } from '@mantine/form';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 export function CatalogCreatorModal({ opened, onClose, onConfirm, initialValue, catalogo }) {
   const form = useForm({
@@ -26,8 +28,15 @@ export function CatalogCreatorModal({ opened, onClose, onConfirm, initialValue, 
     }
   }, [opened, initialValue]);
 
+  const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+    clave: `catalogo-${catalogo || 'general'}`,
+    form,
+    habilitado: opened,
+  });
+
   const handleSubmit = (values) => {
     // Enviamos los datos al padre
+    limpiarBorrador();
     onConfirm(values);
     onClose();
     form.reset();
@@ -38,6 +47,7 @@ export function CatalogCreatorModal({ opened, onClose, onConfirm, initialValue, 
 
   return (
     <Modal opened={opened} onClose={onClose} title={title} centered>
+      <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
       <form onSubmit={form.onSubmit(handleSubmit)}>
         <Stack>
           <TextInput

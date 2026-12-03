@@ -5,6 +5,8 @@ import { Alert, Button, Group, Loader, Modal, NumberInput, Stack, Table, Text } 
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import { PANTALLA_COMPLETA_MOVIL } from '@/app/components/ui/modalMovil';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const nf = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 
@@ -13,6 +15,13 @@ import { avisarNotaEmitida } from './avisoNota';
 
 export default function DiferencialCambiarioModal({ opened, onClose, factura, onEmitida }) {
     const [usd, setUsd] = useState('');
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: `diferencial-${factura.id}`,
+        valor: usd,
+        setValor: setUsd,
+        valorBase: '',
+        habilitado: opened,
+    });
     const usdEnviado = usd === '' ? '' : Number(usd);
     const { data, isLoading, error } = useQuery({
         queryKey: ['diferencial', factura.id, usdEnviado],
@@ -38,6 +47,7 @@ export default function DiferencialCambiarioModal({ opened, onClose, factura, on
             return cuerpo;
         },
         onSuccess: (r) => {
+            limpiarBorrador();
             avisarNotaEmitida({ titulo: 'Nota de débito emitida', mensaje: `${r.nota.numeroDocumento} por diferencial cambiario. Ya está en el libro de ventas.`, notas: [{ id: r.nota.id, numero: r.nota.numeroDocumento }], color: 'green' });
             onClose();
             onEmitida?.();
@@ -49,6 +59,7 @@ export default function DiferencialCambiarioModal({ opened, onClose, factura, on
         <Modal {...PANTALLA_COMPLETA_MOVIL} opened={opened} onClose={onClose} title={<Text fw={800}>Nota de débito por diferencial cambiario</Text>} centered>
             {isLoading ? <Group justify="center" py="md"><Loader /></Group> : error ? <Alert color="red">{error.message}</Alert> : !data ? <Alert color="orange">No se pudo calcular el diferencial (¿hay tasa BCV registrada?).</Alert> : (
                 <Stack gap="sm">
+                    <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
                     <Text size="sm">Nota de débito correspondiente a diferencial cambiario que afecta a la factura número <b>{factura.numeroDocumento}</b></Text>
                     <Table withRowBorders={false} fz="sm">
                         <Table.Tbody>

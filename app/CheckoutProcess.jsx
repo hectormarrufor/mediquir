@@ -13,6 +13,8 @@ import { useTasaBcv } from '@/hooks/useTasaBcv';
 import { notifications } from '@mantine/notifications';
 import { ZONAS_DELIVERY, UBICACION, clasificarUbicacion } from '@/app/constants/zonasDelivery';
 import { formatearTelefono } from '@/app/constants/identificacion';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 // Coordenadas base de Mediquir en Ciudad Ojeda
 const MEDIQUIR_LOCATION = { lat: 10.195099414915264, lng: -71.31187255102861 };
@@ -93,6 +95,12 @@ export default function CheckoutProcess({ onCancel, onSuccess, tasaBcv: tasaProp
             // Obligatorio: ahí te llega la factura digital
             email: (value) => (value.includes('*') ? null : /^\S+@\S+\.\S+$/.test(value.trim()) ? null : 'Escribe un correo válido: ahí te enviamos tu factura'),
         },
+    });
+
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: 'checkout-tienda',
+        form: formCliente,
+        habilitado: !datosGuardados,
     });
 
     const obtenerIdentificacionFormateada = () => {
@@ -351,6 +359,7 @@ export default function CheckoutProcess({ onCancel, onSuccess, tasaBcv: tasaProp
             const pedidosAnteriores = JSON.parse(localStorage.getItem('mediquir_mis_pedidos') || '[]');
             localStorage.setItem('mediquir_mis_pedidos', JSON.stringify([nuevoPedidoLocal, ...pedidosAnteriores]));
 
+            limpiarBorrador();
             setActiveStep(3);
             if (onSuccess) onSuccess(data);
             setProcesandoPago(false);
@@ -383,6 +392,7 @@ export default function CheckoutProcess({ onCancel, onSuccess, tasaBcv: tasaProp
                 {/* PASO 1: DATOS DEL CLIENTE */}
                 <Stepper.Step label="Tus Datos" description="Identificación">
                     <Stack mt="xl">
+                        <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
                         <Text fw={700} c="#0B1B3D" size="lg">
                             <IconUser size={20} style={{ verticalAlign: 'middle', marginRight: 5 }} /> Datos del Comprador
                         </Text>

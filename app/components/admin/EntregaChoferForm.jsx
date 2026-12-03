@@ -6,16 +6,27 @@ import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { IconDeviceFloppy, IconFileInvoice, IconTruckDelivery, IconUserCheck } from '@tabler/icons-react';
 import FirmaPad from '@/app/components/ui/FirmaPad';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 // Entrega de la mercancía al chofer o agencia: permite elegir un chofer frecuente guardado en Mediquir o escribir uno nuevo
 // (que queda guardado automáticamente para próximas entregas), su firma y la confirmación de entrega de la factura impresa.
-export default function EntregaChoferForm({ numeroDocumento, empresaInicial = '', cargando, onConfirmar, children }) {
+export default function EntregaChoferForm({ claveBorrador, numeroDocumento, empresaInicial = '', cargando, onConfirmar, children }) {
     const queryClient = useQueryClient();
     const [choferId, setChoferId] = useState(null);
-    const [v, setV] = useState({ choferNombre: '', choferCedula: '', choferEmpresa: empresaInicial || '', facturaEntregada: false });
+    const valorInicial = { choferNombre: '', choferCedula: '', choferEmpresa: empresaInicial || '', facturaEntregada: false };
+    const [v, setV] = useState(valorInicial);
     const [firma, setFirma] = useState(null);
     const [errores, setErrores] = useState({});
     const [guardandoChofer, setGuardandoChofer] = useState(false);
+
+    const { hayBorrador, recuperado, empezarDeCero } = useBorradorEstado({
+        clave: claveBorrador || `entrega-chofer-${numeroDocumento || 'general'}`,
+        valor: v,
+        setValor: setV,
+        valorBase: valorInicial,
+        alLimpiar: () => { setChoferId(null); setErrores({}); },
+    });
 
     const { data: dataChoferes } = useQuery({
         queryKey: ['choferes-frecuentes'],
@@ -89,6 +100,7 @@ export default function EntregaChoferForm({ numeroDocumento, empresaInicial = ''
 
     return (
         <Stack gap="sm">
+            <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
             <Alert color="grape" variant="light" icon={<IconTruckDelivery size={18} />} p="xs">
                 Vas a entregar el pedido <b>{numeroDocumento}</b>. Selecciona un chofer habitual o registra sus datos (quedarán guardados para próximas entregas junto con su firma).
             </Alert>

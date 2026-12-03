@@ -10,6 +10,8 @@ import { useForm } from '@mantine/form';
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconBuildingBank, IconCreditCard, IconCurrencyDollar, IconNotes, IconPhoneCall, IconUser, IconId } from '@tabler/icons-react';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 export function ModalCrearCuentaBancaria({ onCuentaCreada, children }) {
     const [opened, { open, close }] = useDisclosure(false);
@@ -67,6 +69,12 @@ export function ModalCrearCuentaBancaria({ onCuentaCreada, children }) {
         )
     }, [])
 
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: 'cuenta-bancaria-nueva',
+        form,
+        habilitado: opened,
+    });
+
 
     const handleSubmit = async (values) => {
         setLoading(true);
@@ -88,6 +96,7 @@ export function ModalCrearCuentaBancaria({ onCuentaCreada, children }) {
             }
 
             const nuevaCuenta = await response.json();
+            limpiarBorrador();
             notifications.show({
                 title: 'Cuenta Creada',
                 message: `La cuenta "${nuevaCuenta.nombreBanco} - ${nuevaCuenta.numeroCuenta}" ha sido creada exitosamente.`,
@@ -115,6 +124,7 @@ export function ModalCrearCuentaBancaria({ onCuentaCreada, children }) {
             {React.cloneElement(children, { onClick: open })}
 
             <Modal opened={opened} onClose={close} title="Registrar Nueva Cuenta Bancaria" size="lg" my={80} centered>
+                <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
                 <Box component="form" onSubmit={form.onSubmit(handleSubmit)}>
                     <Stack>
                         <Grid>

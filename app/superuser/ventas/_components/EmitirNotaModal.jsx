@@ -9,6 +9,8 @@ import { IconAlertTriangle, IconPlus, IconTrash } from '@tabler/icons-react';
 import { calcularFactura } from '@/app/constants/facturacion';
 import { PreguntarNumero, useNumeracion } from '@/app/superuser/_components/NumeracionFiscal';
 import DatosDeCopia from '@/app/components/admin/DatosDeCopia';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const MOTIVOS = {
     CREDITO: ['Devolución de mercancía', 'Descuento posterior a la factura', 'Error en la factura', 'Otro'],
@@ -61,6 +63,27 @@ export default function EmitirNotaModal({ opened, onClose, factura, tipo, onEmit
         if (controlInicial) setCopia((c) => ({ ...c, control: controlInicial }));
     }, [opened, tipo, esCredito, controlInicial]);
 
+    const estadoBorrador = useMemo(
+        () => ({ cantidades, libres, motivo, detalle, devuelve, otras, copia }),
+        [cantidades, libres, motivo, detalle, devuelve, otras, copia]
+    );
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: `emitir-nota-${factura.id}-${tipo}`,
+        valor: estadoBorrador,
+        setValor: (v) => {
+            if (!v || typeof v !== 'object') return;
+            if (v.cantidades) setCantidades(v.cantidades);
+            if (Array.isArray(v.libres)) setLibres(v.libres);
+            if (v.motivo) setMotivo(v.motivo);
+            if (v.detalle !== undefined) setDetalle(v.detalle);
+            if (typeof v.devuelve === 'boolean') setDevuelve(v.devuelve);
+            if (Array.isArray(v.otras)) setOtras(v.otras);
+            if (v.copia) setCopia(v.copia);
+        },
+        habilitado: opened && Boolean(data),
+        alLimpiar: () => setError(null),
+    });
+
     const lineas = useMemo(() => {
         const deFactura = (data?.renglones || []).filter((r) => Number(cantidades[r.id]) > 0)
             .map((r) => ({ ventaDetalleId: r.id, cantidad: Number(cantidades[r.id]), precioUnitario: r.precioUnitario, aplicaIva: r.aplicaIva }));
@@ -90,6 +113,7 @@ export default function EmitirNotaModal({ opened, onClose, factura, tipo, onEmit
                     renglones: lineas.map((l) => (l.ventaDetalleId ? { ventaDetalleId: l.ventaDetalleId, cantidad: l.cantidad } : { descripcion: l.descripcion, cantidad: 1, precioUnitario: l.precioUnitario, aplicaIva: l.aplicaIva })),
                 }),
             });
+            limpiarBorrador();
             avisarNotaEmitida({ titulo: `${esCredito ? 'Nota de crédito' : 'Nota de débito'} emitida`, mensaje: `${r.nota.numeroDocumento} por ${simbolo}${nf(r.nota.totalFinal)}`, notas: [{ id: r.nota.id, numero: r.nota.numeroDocumento }], porAprobar: r.nota.porAprobar });
             onEmitida?.(r.nota);
             onClose();
@@ -108,6 +132,7 @@ export default function EmitirNotaModal({ opened, onClose, factura, tipo, onEmit
                 <PreguntarNumero serie={serie} puedeEditar={numeracion.puedeEditar} />
             ) : (
                 <Stack gap="md">
+                    <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
                     <Text size="sm" c="dimmed">
                         {esCredito
                             ? `Baja lo que el cliente debe por esta factura. Puedes acreditar hasta ${simbolo}${nf(data?.acreditable)} en total.`

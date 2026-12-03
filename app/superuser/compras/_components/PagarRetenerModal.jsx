@@ -12,6 +12,8 @@ import { CONFIG_FISCAL } from '@/app/constants/empresa';
 import { fechaCaracas, formatearFecha } from '@/app/constants/hora';
 import { OPCIONES_PAGO_PROVEEDOR } from '@/app/constants/metodosPago';
 import { PreguntarNumero, useNumeracion } from '@/app/superuser/_components/NumeracionFiscal';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const fmt = (n) => Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -62,6 +64,27 @@ export default function PagarRetenerModal({ facturas, modo = 'pagar', onClose, o
     const [enviando, setEnviando] = useState(false);
     const [resultado, setResultado] = useState(null);
 
+    const estadoBorrador = useMemo(
+        () => ({ retener, pct, periodo, metodoPago, referencia, fechaPago, sinComprobante, comprobanteManual }),
+        [retener, pct, periodo, metodoPago, referencia, fechaPago, sinComprobante, comprobanteManual]
+    );
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: `pagar-retener-${modo}-${facturas.map((f) => f.id).sort((a, b) => a - b).join('-')}`,
+        valor: estadoBorrador,
+        setValor: (v) => {
+            if (!v || typeof v !== 'object') return;
+            if (typeof v.retener === 'boolean') setRetener(v.retener);
+            if (v.pct !== undefined) setPct(v.pct);
+            if (v.periodo !== undefined) setPeriodo(v.periodo);
+            if (v.metodoPago !== undefined) setMetodoPago(v.metodoPago);
+            if (v.referencia !== undefined) setReferencia(v.referencia);
+            if (v.fechaPago !== undefined) setFechaPago(v.fechaPago);
+            if (typeof v.sinComprobante === 'boolean') setSinComprobante(v.sinComprobante);
+            if (v.comprobanteManual !== undefined) setComprobanteManual(v.comprobanteManual);
+        },
+        habilitado: !resultado,
+    });
+
     // Fecha del comprobante: hoy; si se elige un mes anterior (retención de un periodo pasado), el último día de ese mes
     const hoy = fechaCaracas();
     const fechaRet = periodo === hoy.slice(0, 7) ? hoy : (() => { const [a, m] = periodo.split('-').map(Number); return `${periodo}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`; })();
@@ -103,6 +126,7 @@ export default function PagarRetenerModal({ facturas, modo = 'pagar', onClose, o
                 if (data.codigo === 'RETENCION_PENDIENTE') refetch();
                 throw new Error(data.error || 'No se pudo completar');
             }
+            limpiarBorrador();
             const ret = modo === 'pagar' ? data.retencion : data;
             setResultado({ comprobante: ret?.comprobante || null, totalBs: ret?.totalBs || 0, facturaId: ret?.facturas?.[0]?.id || null, pagos: data.pagos || [], avisos: ret?.avisos || [] });
             queryClient.invalidateQueries({ queryKey: ['historial-compras'] });
@@ -137,6 +161,7 @@ export default function PagarRetenerModal({ facturas, modo = 'pagar', onClose, o
                 </Stack>
             ) : (
                 <Stack gap="sm">
+                    <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
                     <Text size="sm" c="dimmed">{proveedor.identificacion ? `RIF ${proveedor.identificacion} · ` : ''}{facturas.length === 1 ? '1 factura' : `${facturas.length} facturas`}</Text>
                     <ScrollArea>
                         <Table withTableBorder verticalSpacing={6} fz="sm" miw={480}>

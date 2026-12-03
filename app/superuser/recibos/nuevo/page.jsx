@@ -15,12 +15,13 @@ export default function NuevoRecibo() {
     const queryClient = useQueryClient();
     const [guardando, setGuardando] = useState(false);
     const { data } = useQuery({ queryKey: ['recibos'], queryFn: async () => (await fetch('/api/recibos?limite=1')).json() });
-    const guardar = async (datos) => {
+    const guardar = async (datos, limpiarBorrador) => {
         setGuardando(true);
         try {
             const res = await fetch('/api/recibos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
             const r = await res.json();
             if (!res.ok) throw new Error(r.error || 'No se pudo guardar');
+            limpiarBorrador?.();
             await queryClient.invalidateQueries({ queryKey: ['recibos'] });
             notifications.show({ color: 'teal', title: 'Recibo guardado', message: `N.º ${r.numero}` });
             router.replace(`/superuser/recibos/${r.id}`);

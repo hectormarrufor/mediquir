@@ -13,6 +13,8 @@ import { IconDeviceFloppy, IconArrowLeft } from '@tabler/icons-react';
 import ImageDropzone from '@/app/components/ImageDropzone';
 import { useAuth } from '@/hooks/useAuth';
 import { useVolver } from '@/app/helpers/useVolver';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 export default function EditarCliente({ params }) {
     const router = useRouter();
@@ -83,6 +85,12 @@ export default function EditarCliente({ params }) {
         }
     }, [cliente]);
 
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: `cliente-editar-${id}`,
+        form,
+        habilitado: Boolean(cliente),
+    });
+
     if (isLoading) return <Center h="50vh"><Loader /></Center>;
     if (isError) return <Center h="50vh"><Text c="red">Error al cargar datos.</Text></Center>;
 
@@ -120,6 +128,7 @@ export default function EditarCliente({ params }) {
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Error al actualizar');
 
+            limpiarBorrador();
             notifications.show({ title: 'Éxito', message: 'Cliente actualizado', color: 'green' });
             queryClient.invalidateQueries({ queryKey: ['cliente', id] }); 
             queryClient.invalidateQueries({ queryKey: ['clientes'] }); 
@@ -142,6 +151,7 @@ export default function EditarCliente({ params }) {
             </Group>
 
             <Paper withBorder shadow="sm" p="xl" radius="md" bg="white">
+                <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} />
                 <form onSubmit={form.onSubmit(handleSubmit)}>
                     <Stack gap="lg">
                         {/* Mismos campos del form original */}

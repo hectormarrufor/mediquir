@@ -15,6 +15,8 @@ import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconPlus, IconReceiptTax, IconScale, IconSearch, IconTrendingDown, IconTrendingUp } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { fechaCaracas, formatearFecha } from '@/app/constants/hora';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const CHART_COLORS = ['blue.6', 'teal.6', 'yellow.6', 'orange.6', 'red.6', 'pink.6', 'grape.6', 'violet.6', 'cyan.6'];
 // El IVA que se cobra al vender es del SENIAT: se muestra aparte y no suma como ingreso de la empresa (igual que en el Balance)
@@ -117,6 +119,12 @@ export default function FinanzasDashboard() {
         },
     });
 
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: 'finanzas-movimiento',
+        form,
+        habilitado: modalOpened,
+    });
+
     const categoriasOptions = categorias.filter((c) => c.tipo === form.values.tipo && c.nombre !== CAT_IVA).map((c) => ({ value: c.id.toString(), label: c.nombre }));
 
     const crearCategoria = async () => {
@@ -140,6 +148,7 @@ export default function FinanzasDashboard() {
             const res = await fetch('/api/finanzas/movimientos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Error al registrar');
+            limpiarBorrador();
             notifications.show({ title: 'Listo', message: 'Movimiento registrado', color: 'green' });
             queryClient.invalidateQueries({ queryKey: ['movimientos'] });
             queryClient.invalidateQueries({ queryKey: ['balance'] });
@@ -277,6 +286,7 @@ export default function FinanzasDashboard() {
             </Paper>
 
             <Modal opened={modalOpened} onClose={closeModal} title={<Text fw={800}>Registrar movimiento manual</Text>} centered fullScreen={isMobile}>
+                <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
                 <form onSubmit={form.onSubmit(handleRegistrarMovimiento)}>
                     <Stack gap="sm">
                         <SegmentedControl fullWidth value={form.values.tipo} onChange={(v) => { form.setFieldValue('tipo', v); form.setFieldValue('categoriaId', ''); }}

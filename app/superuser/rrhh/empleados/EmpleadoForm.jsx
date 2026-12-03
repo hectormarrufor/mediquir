@@ -13,6 +13,8 @@ import '@mantine/dates/styles.css';
 import ImageDropzone from '@/app/components/ImageDropzone';
 import DatosPagoEmpleadoCard from './_components/DatosPagoEmpleadoCard';
 import { useVolver } from '@/app/helpers/useVolver';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 export function EmpleadoForm({ initialData = null }) {
   const [puestos, setPuestos] = useState(null)
@@ -56,6 +58,11 @@ export function EmpleadoForm({ initialData = null }) {
       estado: (value) => value ? null : 'Estado requerido',
       genero: (value) => (value === 'Masculino' || value === 'Femenino' ? null : 'Selecciona el género'),
     },
+  });
+
+  const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+    clave: `empleado-${initialData?.id ? `editar-${initialData.id}` : 'nuevo'}`,
+    form,
   });
 
   useEffect(() => {
@@ -119,6 +126,7 @@ export function EmpleadoForm({ initialData = null }) {
 
       if (!response.ok) throw new Error((await response.json()).message || response.statusText);
 
+      limpiarBorrador();
       notifications.show({
         title: 'Éxito',
         message: isEditing ? 'Empleado actualizado exitosamente' : 'Empleado registrado exitosamente',
@@ -143,7 +151,7 @@ export function EmpleadoForm({ initialData = null }) {
   return (
     <Box maw={800} mx="auto">
       <Paper shadow="md" p={30} mt={30} radius="md">
-
+        <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} />
         <form onSubmit={form.onSubmit(handleSubmit)}>
 
           <Grid gutter="md">

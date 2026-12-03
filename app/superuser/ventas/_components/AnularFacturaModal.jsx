@@ -10,6 +10,8 @@ import { IconAlertTriangle } from '@tabler/icons-react';
 import { PANTALLA_COMPLETA_MOVIL } from '@/app/components/ui/modalMovil';
 import { calcularFactura } from '@/app/constants/facturacion';
 import { useAuth } from '@/hooks/useAuth';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const nf = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 const MAX_NOTAS = 20;
@@ -59,10 +61,35 @@ export default function AnularFacturaModal({ opened, onClose, pedido, onListo, c
     useEffect(() => {
         if (!plan) return;
         // El control NO se sugiere: se asigna al imprimir la nota (solo se escribe si se copia de una forma ya impresa, o desde «Números de control»)
-        setControles(Array.from({ length: cuantas }, (_, k) => ({ numero: '', control: k === 0 && controlInicial ? controlInicial : '' })));
-        setDocumentos(Object.fromEntries(plan.facturas.filter((f) => f.id !== plan.factura.id).map((f) => [f.id, { numero: '', control: '' }])));
+        setControles((prev) => Array.from({ length: cuantas }, (_, k) => prev[k] || { numero: '', control: k === 0 && controlInicial ? controlInicial : '' }));
+        setDocumentos((prev) => (Object.keys(prev).length ? prev : Object.fromEntries(plan.facturas.filter((f) => f.id !== plan.factura.id).map((f) => [f.id, { numero: '', control: '' }]))));
     }, [plan, controlInicial, cuantas]);
     useEffect(() => { setRepartos((r) => Array.from({ length: cuantas }, (_, k) => r[k] || {})); }, [cuantas]);
+
+    const estadoBorrador = useMemo(
+        () => ({ tipo, tieneOriginalYCopias, cantidades, afecta, motivo, detalle, documentos, cuantas, controles, repartos, fecha, modificarPago }),
+        [tipo, tieneOriginalYCopias, cantidades, afecta, motivo, detalle, documentos, cuantas, controles, repartos, fecha, modificarPago]
+    );
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: `anular-factura-${pedido.id}`,
+        valor: estadoBorrador,
+        setValor: (v) => {
+            if (!v || typeof v !== 'object') return;
+            if (v.tipo) setTipo(v.tipo);
+            if (typeof v.tieneOriginalYCopias === 'boolean') setTieneOriginalYCopias(v.tieneOriginalYCopias);
+            if (v.cantidades) setCantidades(v.cantidades);
+            if (v.afecta !== undefined) setAfecta(v.afecta);
+            if (v.motivo) setMotivo(v.motivo);
+            if (v.detalle !== undefined) setDetalle(v.detalle);
+            if (v.documentos) setDocumentos(v.documentos);
+            if (v.cuantas) setCuantas(v.cuantas);
+            if (Array.isArray(v.controles)) setControles(v.controles);
+            if (Array.isArray(v.repartos)) setRepartos(v.repartos);
+            if (v.fecha !== undefined) setFecha(v.fecha);
+            if (typeof v.modificarPago === 'boolean') setModificarPago(v.modificarPago);
+        },
+        habilitado: opened && Boolean(plan),
+    });
 
     const simbolo = plan?.factura.moneda === 'BS' ? 'Bs' : '$';
     const varias = cuantas > 1;
@@ -107,6 +134,7 @@ export default function AnularFacturaModal({ opened, onClose, pedido, onListo, c
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ tipo: 'DIRECTA', motivo: motivoFinal, tieneOriginalYCopias }),
                 });
+                limpiarBorrador();
                 notifications.show({
                     color: 'green',
                     title: 'Factura anulada sin Nota de Crédito',
@@ -143,6 +171,7 @@ export default function AnularFacturaModal({ opened, onClose, pedido, onListo, c
                     renglones: !varias && tipo === 'PARCIAL' ? plan.renglones.filter((x) => Number(cantidades[x.id]) > 0).map((x) => ({ ventaDetalleId: x.id, cantidad: Number(cantidades[x.id]) })) : [],
                 }),
             });
+            limpiarBorrador();
             avisarNotaEmitida({
                 color: 'green', titulo: 'Nota de crédito emitida', porAprobar: r.porAprobar, notas: r.notas.map((n) => ({ id: n.id, numero: n.numero })),
                 mensaje: `${r.notas.map((n) => `${n.numero} (control ${n.control}) sobre ${n.factura}`).join('; ')}.${r.notasEntrega.length ? ` La deuda volvió a ${r.notasEntrega.join(', ')}.` : ''}${r.notas.some((n) => n.pagoRebajado) ? ' Se rebajó el pago ya registrado.' : ''}`,
@@ -162,6 +191,7 @@ export default function AnularFacturaModal({ opened, onClose, pedido, onListo, c
         <Modal {...PANTALLA_COMPLETA_MOVIL} size="lg" opened={opened} onClose={onClose} centered title={<Text fw={800}>Anular factura / nota de crédito · {pedido.numeroDocumento}</Text>}>
             {isLoading ? <Group justify="center" py="md"><Loader /></Group> : error ? <Alert color="red">{error.message}</Alert> : (
                 <Stack gap="sm">
+                    <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
                     <Text size="sm">La factura no se borra: se emite una <b>nota de crédito</b> con el siguiente número ({plan.siguienteNc || 'NC'}) y su propio número de control, que la compensa en el libro de ventas.</Text>
                     {!esDirecta && (
                         <NumberInput label="¿En cuántas notas de crédito se anula esta factura?" description="Si una nota no alcanza para todos los renglones, reparte la factura en varias: se emiten juntas, cada una con su número y su control."

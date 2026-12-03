@@ -13,6 +13,8 @@ import { IconDeviceFloppy, IconArrowLeft } from '@tabler/icons-react';
 import ImageDropzone from '@/app/components/ImageDropzone'; // Tu componente de imágenes
 import SelectorRetencion, { validarRetencion } from '@/app/components/admin/SelectorRetencion';
 import { useVolver } from '@/app/helpers/useVolver';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 export default function NuevoCliente() {
     const router = useRouter();
@@ -34,6 +36,11 @@ export default function NuevoCliente() {
             identificacion: (value) => (value.trim().length < 4 ? 'La identificación (RIF/CI) es obligatoria' : null),
             email: (value) => (value && !/^\S+@\S+\.\S+$/.test(value) ? 'Correo inválido' : null),
         }
+    });
+
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: 'cliente-nuevo',
+        form,
     });
 
     const handleSubmit = async (values) => {
@@ -77,6 +84,7 @@ export default function NuevoCliente() {
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Error al guardar el cliente');
 
+            limpiarBorrador();
             notifications.show({ title: 'Éxito', message: 'Cliente registrado correctamente', color: 'green' });
             // Invalida la caché por si usamos React Query en la tabla de clientes
             queryClient.invalidateQueries({ queryKey: ['clientes'] }); 
@@ -99,6 +107,7 @@ export default function NuevoCliente() {
             </Group>
 
             <Paper withBorder shadow="sm" p="xl" radius="md" bg="white">
+                <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} />
                 <form onSubmit={form.onSubmit(handleSubmit)}>
                     <Stack gap="lg">
                         <Grid>

@@ -7,6 +7,8 @@ import { useForm } from '@mantine/form';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
 import { useVolver } from '@/app/helpers/useVolver';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 export function PuestoForm({ initialData = null }) {
   const router = useRouter();
@@ -57,6 +59,11 @@ export function PuestoForm({ initialData = null }) {
     }
   }, [initialData]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+    clave: `puesto-${initialData?.id ? `editar-${initialData.id}` : 'nuevo'}`,
+    form,
+  });
+
   const handleSubmit = async (values) => {
     let response;
     let url = '/api/rrhh/puestos';
@@ -85,6 +92,7 @@ export function PuestoForm({ initialData = null }) {
         throw new Error(errorData.error || response.statusText);
       }
 
+      limpiarBorrador();
       notifications.show({
         title: 'Éxito',
         message: successMessage,
@@ -107,6 +115,7 @@ export function PuestoForm({ initialData = null }) {
         <Title order={2} ta="center" mb="lg">
           {initialData ? 'Editar Puesto' : 'Registrar Nuevo Puesto'}
         </Title>
+        <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} />
         <form onSubmit={form.onSubmit(handleSubmit)}>
           <Grid gutter="md">
             <Grid.Col span={12}>

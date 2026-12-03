@@ -17,6 +17,8 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { ABIERTA, COLOR_PRIORIDAD, PRIORIDADES, compararUrgencia, corto, diasHasta, etiquetaVencimiento, interpretarRapida, progresoSubtareas } from '@/app/constants/tareas';
 import { formatearFecha } from '@/app/constants/hora';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const TareaDrawer = dynamic(() => import('./TareaDrawer'), { ssr: false });
 
@@ -113,7 +115,8 @@ function Grupo({ titulo, color, icono: Icono, cantidad, children, abierto = true
 // Nueva tarea con todos los campos
 // ---------------------------------------------------------------------------------------------------------------------------------
 function NuevaTareaModal({ opened, onClose, yo, asignables, onCreada, inicial = null }) {
-    const [f, setF] = useState({ titulo: '', descripcion: '', prioridad: 'Media', fecha: null, asignado: 'yo', pasos: '' });
+    const vacio = { titulo: '', descripcion: '', prioridad: 'Media', fecha: null, asignado: 'yo', pasos: '' };
+    const [f, setF] = useState(vacio);
     const [guardando, setGuardando] = useState(false);
 
     useEffect(() => {
@@ -127,6 +130,14 @@ function NuevaTareaModal({ opened, onClose, yo, asignables, onCreada, inicial = 
             pasos: '',
         });
     }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: 'tarea-nueva',
+        valor: f,
+        setValor: setF,
+        valorBase: vacio,
+        habilitado: opened && !inicial?.desdeRapida,
+    });
 
     const opciones = [
         { value: 'yo', label: 'Yo' },
@@ -152,6 +163,7 @@ function NuevaTareaModal({ opened, onClose, yo, asignables, onCreada, inicial = 
                 asignadoAId,
                 subtareas: f.pasos.split('\n').map((s) => s.trim()).filter(Boolean),
             }));
+            limpiarBorrador();
             notifications.show({ color: 'teal', message: 'Tarea creada' });
             onCreada?.(res?.tarea, Boolean(inicial?.desdeRapida));
             onClose();
@@ -164,6 +176,7 @@ function NuevaTareaModal({ opened, onClose, yo, asignables, onCreada, inicial = 
 
     return (
         <Modal opened={opened} onClose={onClose} title={<Text fw={800}>Nueva tarea</Text>} centered zIndex={400}>
+            <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
             <Stack gap="sm">
                 <TextInput label="¿Qué hay que hacer?" data-autofocus value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.currentTarget.value })} maxLength={200} />
                 <Textarea label="Detalles (opcional)" autosize minRows={2} maxRows={6} maxLength={2000} value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.currentTarget.value })} />

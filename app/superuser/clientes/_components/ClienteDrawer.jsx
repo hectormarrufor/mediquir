@@ -7,6 +7,8 @@ import SelectorRetencion, { validarRetencion } from '@/app/components/admin/Sele
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { IconDeviceFloppy } from '@tabler/icons-react';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 async function pedirJson(url, opciones) {
     const res = await fetch(url, opciones);
@@ -31,6 +33,12 @@ export default function ClienteDrawer({ opened, onClose, onCreado }) {
         },
     });
 
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: 'cliente-drawer-nuevo',
+        form,
+        habilitado: opened,
+    });
+
     const guardar = async (values) => {
         setGuardando(true);
         try {
@@ -50,6 +58,7 @@ export default function ClienteDrawer({ opened, onClose, onCreado }) {
                     notifications.show({ color: 'orange', title: 'Cliente creado, pero sin acceso', message: `${e.message}. Puedes crearlo después desde la lista.` });
                 }
             }
+            limpiarBorrador();
             queryClient.invalidateQueries({ queryKey: ['clientes'] });
             notifications.show({ color: 'teal', title: 'Cliente registrado', message: cliente.nombre || cliente.identificacion });
             form.reset();
@@ -64,6 +73,7 @@ export default function ClienteDrawer({ opened, onClose, onCreado }) {
 
     return (
         <Drawer opened={opened} onClose={onClose} position="right" size="md" title={<Text fw={800} fz="lg">Registrar cliente</Text>} padding="lg">
+            <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
             <form onSubmit={form.onSubmit(guardar)}>
                 <Stack gap="md">
                     <TextInput withAsterisk label="RIF o cédula" placeholder="J-12345678-9 · V-12345678" data-autofocus {...form.getInputProps('identificacion')} />

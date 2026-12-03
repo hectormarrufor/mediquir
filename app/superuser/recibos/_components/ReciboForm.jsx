@@ -7,6 +7,8 @@ import { Box, Button, Group, NumberInput, Paper, SegmentedControl, Select, Simpl
 import { fechaCaracas } from '@/app/constants/hora';
 import { BANCOS_VENEZUELA } from '@/app/constants/bancosVenezuela';
 import { numeroALetras } from '@/app/utils/numeroALetras';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const letrasDe = (monto, moneda) => (Number(monto) > 0 ? `${numeroALetras(Number(monto))} ${moneda === 'USD' ? 'Dólares' : 'Bolívares'}` : '');
 const ETIQUETA_REF = {
@@ -26,6 +28,17 @@ export default function ReciboForm({ inicial, numeroSugerido, onGuardar, guardan
     }));
     // las letras se arman solas salvo que ya vengan escritas a mano (un recibo guardado con otro texto)
     const [letrasManual, setLetrasManual] = useState(() => Boolean(inicial?.montoLetras) && inicial.montoLetras !== letrasDe(inicial.monto, inicial.moneda));
+    const estadoBorrador = useMemo(() => ({ ...d, letrasManual }), [d, letrasManual]);
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: `recibo-${inicial?.id ? `editar-${inicial.id}` : 'nuevo'}`,
+        valor: estadoBorrador,
+        setValor: (v) => {
+            if (!v || typeof v !== 'object') return;
+            const { letrasManual: lm, ...rest } = v;
+            setD(rest);
+            setLetrasManual(Boolean(lm));
+        },
+    });
     const poner = (k) => (v) => setD((x) => ({ ...x, [k]: v?.currentTarget ? v.currentTarget.value : (v ?? '') }));
     const letras = useMemo(() => (letrasManual ? d.montoLetras : letrasDe(d.monto, d.moneda)), [letrasManual, d.montoLetras, d.monto, d.moneda]);
     const bancosOpciones = useMemo(() => {
@@ -33,12 +46,13 @@ export default function ReciboForm({ inicial, numeroSugerido, onGuardar, guardan
         return [d.banco, ...BANCOS_VENEZUELA];
     }, [d.banco]);
     const valido = d.personaNombre.trim().length >= 2 && Number(d.monto) > 0 && d.fecha;
-    const guardar = () => onGuardar({ ...d, montoLetras: letras, numero: d.numero === '' ? null : Number(d.numero) });
+    const guardar = () => onGuardar({ ...d, montoLetras: letras, numero: d.numero === '' ? null : Number(d.numero) }, limpiarBorrador);
     const pagado = d.tipo === 'PAGADO_A';
     const numSugFmt = numeroSugerido ? `00-${String(numeroSugerido).padStart(5, '0')}` : '';
 
     return (
         <Paper withBorder radius="md" p="md" bg="white">
+            <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} />
             <Stack gap="sm">
                 <SegmentedControl fullWidth color="navy.9" value={d.tipo} onChange={poner('tipo')} data={[{ value: 'PAGADO_A', label: 'Hemos pagado a' }, { value: 'RECIBIDO_DE', label: 'He recibido de' }]} />
                 <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">

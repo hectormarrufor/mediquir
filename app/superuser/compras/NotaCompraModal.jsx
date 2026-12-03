@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Group, Modal, NumberInput, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle } from '@tabler/icons-react';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const nf = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
@@ -30,6 +32,28 @@ export default function NotaCompraModal({ opened, onClose, compra, onRegistrada 
         setTipo('CREDITO'); setNumero(''); setControl(''); setFecha(hoy()); setBase(''); setExento(''); setIva(''); setMotivo(''); setError(null);
     }, [opened]);
 
+    const estadoBorrador = useMemo(
+        () => ({ tipo, numero, control, fecha, base, exento, iva, motivo }),
+        [tipo, numero, control, fecha, base, exento, iva, motivo]
+    );
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: `nota-compra-${compra.id}`,
+        valor: estadoBorrador,
+        setValor: (v) => {
+            if (!v || typeof v !== 'object') return;
+            if (v.tipo) setTipo(v.tipo);
+            if (v.numero !== undefined) setNumero(v.numero);
+            if (v.control !== undefined) setControl(v.control);
+            if (v.fecha !== undefined) setFecha(v.fecha);
+            if (v.base !== undefined) setBase(v.base);
+            if (v.exento !== undefined) setExento(v.exento);
+            if (v.iva !== undefined) setIva(v.iva);
+            if (v.motivo !== undefined) setMotivo(v.motivo);
+        },
+        habilitado: opened,
+        alLimpiar: () => setError(null),
+    });
+
     const ivaCalculado = r2((Number(base) || 0) * alicuota / 100);
     const ivaFinal = iva === '' ? ivaCalculado : Number(iva) || 0;
     const total = r2((Number(base) || 0) + (Number(exento) || 0) + ivaFinal);
@@ -44,6 +68,7 @@ export default function NotaCompraModal({ opened, onClose, compra, onRegistrada 
             });
             const cuerpo = await res.json().catch(() => null);
             if (!res.ok) throw new Error(cuerpo?.error || 'No se pudo registrar la nota');
+            limpiarBorrador();
             notifications.show({ color: 'teal', title: 'Nota registrada', message: `${numero} por ${simbolo}${nf(total)}` });
             onRegistrada?.(cuerpo.nota);
             onClose();
@@ -56,6 +81,7 @@ export default function NotaCompraModal({ opened, onClose, compra, onRegistrada 
 
     return (
         <Modal opened={opened} onClose={onClose} centered size="lg" title={<Text fw={800}>Nota del proveedor · factura {compra.numeroDocumento}</Text>}>
+            <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
             <Stack gap="sm">
                 <Text size="sm" c="dimmed">{compra.proveedor?.nombre}. Escribe los datos como aparecen en la nota que te entregó el proveedor.</Text>
                 <SegmentedControl fullWidth value={tipo} onChange={setTipo} data={[{ value: 'CREDITO', label: 'Nota de crédito (te descuentan)' }, { value: 'DEBITO', label: 'Nota de débito (te cobran más)' }]} />

@@ -8,6 +8,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { IconDeviceFloppy } from '@tabler/icons-react';
 import SelectorRetencion, { validarRetencion } from '@/app/components/admin/SelectorRetencion';
 import { esSinRif, formatearIdentificacion, formatearTelefono } from '@/app/constants/identificacion';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 async function pedirJson(url, opciones) {
     const res = await fetch(url, opciones);
@@ -75,6 +77,7 @@ export default function ProveedorDrawer({ opened, onClose, proveedor = null, pue
             const guardado = await pedirJson(editando ? `/api/proveedores/${proveedor.id}` : '/api/proveedores', {
                 method: editando ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
             });
+            limpiarBorrador();
             // La lista de proveedores y el selector del registro de compras
             queryClient.invalidateQueries({ queryKey: ['proveedores'] });
             queryClient.invalidateQueries({ queryKey: ['proveedores-compra'] });
@@ -88,10 +91,16 @@ export default function ProveedorDrawer({ opened, onClose, proveedor = null, pue
     };
 
     const soloLectura = editando && !puedeEditar;
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: `proveedor-drawer-${proveedor?.id || 'nuevo'}`,
+        form,
+        habilitado: opened && !soloLectura,
+    });
 
     return (
         <Drawer opened={opened} onClose={onClose} position="right" size="md" padding="lg"
             title={<Text fw={800} fz="lg">{editando ? (soloLectura ? 'Proveedor' : 'Cambiar proveedor') : 'Registrar proveedor'}</Text>}>
+            {!soloLectura && <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />}
             <form onSubmit={form.onSubmit(guardar)}>
                 <fieldset disabled={soloLectura} style={{ border: 0, padding: 0, margin: 0 }}>
                     <Stack gap="md">

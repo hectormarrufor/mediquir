@@ -4,10 +4,12 @@
 // (factura, cliente, RIF, porcentaje y monto calculado) se muestra; solo se pide lo que trae el comprobante y el sistema no puede deducir:
 // su número y su fecha (y el monto, solo si el comprobante trae otro). El número de control solo si la factura todavía no lo tiene.
 // Lo usan la ficha de la factura y «Retenciones y seguimiento» de cuentas por cobrar.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Group, Modal, NumberInput, Paper, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { PANTALLA_COMPLETA_MOVIL } from '@/app/components/ui/modalMovil';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const bs = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
@@ -37,6 +39,21 @@ export default function DatosRetencionModal({ opened, onClose, retencion, onList
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [opened, retencion?.ventaId, retencion?.estado]);
 
+    const estadoBorrador = useMemo(() => ({ comprobante, fecha, monto, control }), [comprobante, fecha, monto, control]);
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: retencion?.ventaId ? `datos-retencion-${retencion.ventaId}` : null,
+        valor: estadoBorrador,
+        setValor: (v) => {
+            if (!v || typeof v !== 'object') return;
+            if (v.comprobante !== undefined) setComprobante(v.comprobante);
+            if (v.fecha !== undefined) setFecha(v.fecha);
+            if (v.monto !== undefined) setMonto(v.monto);
+            if (v.control !== undefined) setControl(v.control);
+        },
+        habilitado: opened && Boolean(retencion?.ventaId),
+        alLimpiar: () => setDiferencia(null),
+    });
+
     if (!retencion) return null;
     const pctDeclarado = Number(retencion.pct) === 100 ? 100 : 75;
     const ivaBs = Number(retencion.ivaRetenidoBs) / (pctDeclarado / 100); // IVA de la factura en bolívares
@@ -55,6 +72,7 @@ export default function DatosRetencionModal({ opened, onClose, retencion, onList
                 if (cuerpo.diferencia) { setDiferencia({ mensaje: cuerpo.error, aceptada: false }); return; }
                 throw new Error(cuerpo.error || 'No se pudo guardar');
             }
+            limpiarBorrador();
             notifications.show({ color: 'teal', title: 'Retención registrada', message: `${retencion.documento}: comprobante ${comprobante}. Ya entra al libro de ventas.${cuerpo.aviso ? ` ${cuerpo.aviso}` : ''}`, autoClose: 8000 });
             onClose();
             onListo?.();
@@ -65,6 +83,7 @@ export default function DatosRetencionModal({ opened, onClose, retencion, onList
 
     return (
         <Modal {...PANTALLA_COMPLETA_MOVIL} opened={opened} onClose={onClose} centered title={<Text fw={800}>Datos del comprobante de retención</Text>}>
+            <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
             <Stack gap="sm">
                 <Paper withBorder p="sm" radius="md" bg="gray.0">
                     <Text size="sm"><b>{retencion.documento}</b>{retencion.numeroControl ? ` · control ${retencion.numeroControl}` : ''}</Text>

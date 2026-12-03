@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { Button, Modal, NumberInput, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import ImageDropzone from '@/app/components/ImageDropzone';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 // Crear o cambiar una marca, categoría o grupo de equivalencia (item = null para crear).
 //   marca:     nombre (se guarda en MAYÚSCULAS) y logo
@@ -50,6 +52,12 @@ export default function ModalFormulario({ tipo, abierto, item, categorias = [], 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [abierto, item?.id]);
 
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: `clasificacion-${tipo}-${item?.id || 'nuevo'}`,
+        form,
+        habilitado: abierto,
+    });
+
     const enviar = async (v) => {
         setGuardando(true);
         try {
@@ -60,6 +68,7 @@ export default function ModalFormulario({ tipo, abierto, item, categorias = [], 
                     ? { nombre: v.nombre.trim(), ...(imagen ? { imagen } : {}) }
                     : { nombre: v.nombre.trim(), categoriaId: Number(v.categoriaId), stockMinimoGlobal: Number(v.stockMinimoGlobal) || 0, ...(imagen ? { imagen } : {}) };
             await onGuardar(item, datos);
+            limpiarBorrador();
         } finally {
             setGuardando(false);
         }
@@ -67,6 +76,7 @@ export default function ModalFormulario({ tipo, abierto, item, categorias = [], 
 
     return (
         <Modal opened={abierto} onClose={onCerrar} centered title={<Text fw={800}>{TITULO[tipo][item ? 1 : 0]}</Text>}>
+            <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
             <form onSubmit={form.onSubmit(enviar)}>
                 <Stack gap="md">
                     <TextInput

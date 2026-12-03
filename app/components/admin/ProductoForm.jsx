@@ -17,6 +17,8 @@ import FotoProducto from '@/app/components/admin/FotoProducto';
 import { capitalizarPalabras } from '@/app/handlers/formatters';
 import { PRESENTACIONES } from '@/app/constants/inventarioCampos';
 import { adicionalATexto, fichaATexto, puntosATexto, textoAAdicional, textoAFicha, textoAPuntos } from '@/app/lib/fichaTexto';
+import { useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 
 // onGuardado / onCancelar: para usarlo dentro de otra pantalla (p. ej. crear un producto al vuelo en una compra, en una ventana):
@@ -133,6 +135,12 @@ export default function ProductoForm({ productId = null, onGuardado = null, onCa
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [productoDB, isEditMode]);
 
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorMantineForm({
+        clave: `producto-${isEditMode ? `editar-${productId}` : 'nuevo'}`,
+        form,
+        habilitado: !isEditMode || Boolean(productoDB),
+    });
+
     const handleSubmitDiccionario = async (endpoint, queryKey, fieldName, values, extraData = {}, formInstance, closeModalFn) => {
         try {
             let payload = { nombre: values.nombre, ...extraData, stockMinimoGlobal: Number(values.stockMinimoGlobal || 0) };
@@ -230,6 +238,7 @@ export default function ProductoForm({ productId = null, onGuardado = null, onCa
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Error al guardar el producto');
 
+            limpiarBorrador();
             notifications.show({ title: 'Éxito', message: `Producto ${isEditMode ? 'actualizado' : 'registrado'} correctamente`, color: 'green' });
             queryClient.invalidateQueries({ queryKey: ['productos'] });
             queryClient.invalidateQueries({ queryKey: ['productos-compra'] });
@@ -256,6 +265,7 @@ export default function ProductoForm({ productId = null, onGuardado = null, onCa
             )}
 
             <form onSubmit={form.onSubmit(handleSubmitProducto)}>
+                <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} />
                 <Stack gap="xl">
                     {/* SECCIÓN 1: DATOS COMERCIALES */}
                     <Paper withBorder shadow="sm" p="xl" radius="md" bg="white">

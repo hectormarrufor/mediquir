@@ -9,6 +9,8 @@ import { PANTALLA_COMPLETA_MOVIL } from '@/app/components/ui/modalMovil';
 import { buscarProductos } from '@/app/helpers/busquedaProductos';
 import { calcularFactura } from '@/app/constants/facturacion';
 import { CONFIG_FISCAL } from '@/app/constants/empresa';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const nf = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 const METODOS = ['Efectivo ($)', 'Efectivo (Bs)', 'Transferencia', 'Pago Móvil', 'Punto de venta', 'Zelle', 'No especificado'];
@@ -70,6 +72,24 @@ export default function CorregirFacturaModal({ opened, onClose, pedido, onListo,
     const bloqueado = Boolean(estado?.bloqueo);
     const cambiaPago = condicion !== pedido.condicionPago;
 
+    const estadoBorrador = useMemo(
+        () => ({ renglones, condicion, dias, metodo, referencia }),
+        [renglones, condicion, dias, metodo, referencia]
+    );
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: `corregir-factura-${pedido.id}`,
+        valor: estadoBorrador,
+        setValor: (v) => {
+            if (!v || typeof v !== 'object') return;
+            if (Array.isArray(v.renglones)) setRenglones(v.renglones);
+            if (v.condicion) setCondicion(v.condicion);
+            if (v.dias !== undefined) setDias(v.dias);
+            if (v.metodo !== undefined) setMetodo(v.metodo);
+            if (v.referencia !== undefined) setReferencia(v.referencia);
+        },
+        habilitado: opened && !isLoading && !bloqueado && Boolean(estado),
+    });
+
     const guardar = async () => {
         setEnviando(true);
         try {
@@ -81,6 +101,7 @@ export default function CorregirFacturaModal({ opened, onClose, pedido, onListo,
                     detalles: renglones.map((x) => ({ productoId: x.aMano ? null : Number(x.productoId), isFicticio: x.aMano, nombreFicticio: x.aMano ? x.nombre : undefined, cantidad: Number(x.cantidad), precioUnitario: Number(x.precioUnitario), aplicaIva: x.aplicaIva, afectaInventario: x.afectaInventario })),
                 }),
             });
+            limpiarBorrador();
             notifications.show({ title: esNotaEntrega ? 'Nota de entrega corregida' : 'Factura corregida', message: `${r.numeroDocumento}: ${r.condicionPago === 'Credito' ? `a crédito, vence el ${r.fechaVencimiento}` : 'de contado'} · total ${simbolo}${nf(r.totalFinal)}`, color: 'green', autoClose: 7000 });
             onListo?.();
             onClose();
@@ -95,6 +116,7 @@ export default function CorregirFacturaModal({ opened, onClose, pedido, onListo,
         setEnviando(true);
         try {
             const r = await pedir(`/api/ventas/${pedido.id}/corregir`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ formaUsada }) });
+            limpiarBorrador();
             notifications.show({ title: 'Factura eliminada', message: r.message, color: 'green', autoClose: 10000 });
             setBorrando(false);
             onEliminada?.();
@@ -131,6 +153,7 @@ export default function CorregirFacturaModal({ opened, onClose, pedido, onListo,
                 </Stack>
             ) : (
                 <Stack gap="md">
+                    <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} compacto />
                     <Alert color="yellow" variant="light" icon={<IconAlertTriangle size={18} />}>
                         {esNotaEntrega
                             ? 'Al guardar se rehacen los totales, el inventario, el ingreso en caja o la cuenta por cobrar y la comisión del vendedor.'

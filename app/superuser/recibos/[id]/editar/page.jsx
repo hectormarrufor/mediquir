@@ -29,12 +29,13 @@ export default function EditarRecibo() {
         })();
     }, [id]);
 
-    const guardar = async (datos) => {
+    const guardar = async (datos, limpiarBorrador) => {
         setGuardando(true);
         try {
             const res = await fetch(`/api/recibos/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
             const r = await res.json();
             if (!res.ok) throw new Error(r.error || 'No se pudo guardar');
+            limpiarBorrador?.();
             await queryClient.invalidateQueries({ queryKey: ['recibos'] });
             notifications.show({ color: 'teal', title: 'Recibo modificado', message: `N.º ${r.numero}` });
             router.replace(`/superuser/recibos/${id}`);

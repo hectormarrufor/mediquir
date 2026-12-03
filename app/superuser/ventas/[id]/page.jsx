@@ -35,6 +35,8 @@ import { aInputFechaHora, formatearFecha, formatearFechaHora } from '@/app/const
 import NotasFacturaCard from '../_components/NotasFacturaCard';
 import DatosDeCopia from '@/app/components/admin/DatosDeCopia';
 import { useAuth } from '@/hooks/useAuth';
+import { borrarBorrador, useBorradorMantineForm } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 const FacturarNotasModal = dynamic(() => import('../_components/FacturarNotasModal'), { ssr: false });
 const CorregirFacturaModal = dynamic(() => import('../_components/CorregirFacturaModal'), { ssr: false });
@@ -122,6 +124,10 @@ export default function DetallePedidoMayorPage() {
     const formDespacho = useForm({ initialValues: { quienRetira: '', fechaHoraRetiro: aInputFechaHora(), costoFlete: 0 } });
     const formAbono = useForm({ initialValues: { montoAbono: 0, metodoPago: 'Transferencia', referencia: '', monedaAbono: 'USD', retuvo: false, cierra: false } });
 
+    const borradorEmpacar = useBorradorMantineForm({ clave: `venta-${params.id}-empacar`, form: formEmpacar, habilitado: modalEmpacar });
+    const borradorDespacho = useBorradorMantineForm({ clave: `venta-${params.id}-despacho`, form: formDespacho, habilitado: modalDespacho });
+    const borradorAbono = useBorradorMantineForm({ clave: `venta-${params.id}-abono`, form: formAbono, habilitado: modalAbono });
+
     if (isLoading) {
         return (
             <Center py={80}>
@@ -194,6 +200,12 @@ export default function DetallePedidoMayorPage() {
             if (!res.ok) throw new Error(data.error || `Error en ${accion}`);
 
             notifications.show({ title: 'Éxito', message: successMsg, color: 'green' });
+            if (accion === 'EMPACAR' || accion === 'ASIGNAR') borradorEmpacar.limpiarBorrador();
+            if (accion === 'DESPACHAR' || accion === 'ENTREGAR_CHOFER') {
+                borradorDespacho.limpiarBorrador();
+                borrarBorrador(`entrega-chofer-${params.id}`);
+            }
+            if (accion === 'ABONAR') borradorAbono.limpiarBorrador();
             if (data.avisoNumero) notifications.show({ color: 'orange', title: 'Aviso sobre el número', message: data.avisoNumero, autoClose: 20000, withCloseButton: true });
             if (modalSetter) modalSetter(false);
             refetch();
@@ -1160,6 +1172,7 @@ export default function DetallePedidoMayorPage() {
 
             {/* =================== MODALES =================== */}
             <Modal {...PANTALLA_COMPLETA_MOVIL} opened={modalEmpacar} onClose={() => setModalEmpacar(false)} title={<Title order={4} c="blue.9">Asignar personal de logística</Title>} centered>
+                <BarraBorrador hayBorrador={borradorEmpacar.hayBorrador} recuperado={borradorEmpacar.recuperado} onEmpezarDeCero={() => borradorEmpacar.empezarDeCero()} compacto />
                 <form onSubmit={formEmpacar.onSubmit(handleConfirmarEmpaque)}>
                     <Stack gap="md">
                         <Select label="Empacador" data={opcionesEmpleados} withAsterisk {...formEmpacar.getInputProps('empacadorId')} />
@@ -1193,6 +1206,7 @@ export default function DetallePedidoMayorPage() {
                 {pedido.tipoEntrega !== 'pickup' && !esNacional ? (
                     <EntregaChoferForm
                         key={`${pedido.id}-${pedido.quienRetira || ''}`}
+                        claveBorrador={`entrega-chofer-${params.id}`}
                         numeroDocumento={pedido.numeroDocumento}
                         empresaInicial={pedido.quienRetira || ''}
                         cargando={isSubmitting}
@@ -1217,6 +1231,7 @@ export default function DetallePedidoMayorPage() {
                             : (esNacional ? { ...values, costoFlete: 0 } : values);
                         handleConfirmarDespacho(body);
                     })}>
+                        <BarraBorrador hayBorrador={borradorDespacho.hayBorrador} recuperado={borradorDespacho.recuperado} onEmpezarDeCero={() => borradorDespacho.empezarDeCero()} compacto />
                         <Stack gap="md">
                             {pedido.tipoEntrega === 'pickup' ? (
                                 <>
@@ -1281,6 +1296,7 @@ export default function DetallePedidoMayorPage() {
             </Modal>
 
             <Modal {...PANTALLA_COMPLETA_MOVIL} opened={modalAbono} onClose={() => setModalAbono(false)} title={<Title order={4} c="green.9">Registrar Pago / Abono</Title>} centered>
+                <BarraBorrador hayBorrador={borradorAbono.hayBorrador} recuperado={borradorAbono.recuperado} onEmpezarDeCero={() => borradorAbono.empezarDeCero()} compacto />
                 <form onSubmit={formAbono.onSubmit(handleRegistrarAbono)}>
                     <Stack gap="md">
                         <Text size="sm" c="dimmed" mb="-sm">Saldo pendiente actual: <PrecioVisual valor={saldoCuenta} simbolo={monedaCuenta} size="sm" fw={700} /></Text>

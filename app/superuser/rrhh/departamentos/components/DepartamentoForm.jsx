@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import BackButton from '../../../../components/BackButton';
 import { Button, Center, Container, Flex, Paper, Textarea, TextInput, Title } from '@mantine/core';
+import { useBorradorEstado } from '@/app/helpers/useBorradorFormulario';
+import BarraBorrador from '@/app/components/ui/BarraBorrador';
 
 export default function DepartamentoForm({ initialData = {}, isEdit = false }) {
     const [departamento, setDepartamento] = useState({
@@ -24,6 +26,13 @@ export default function DepartamentoForm({ initialData = {}, isEdit = false }) {
             });
         }
     }, [isEdit, initialData]);
+
+    const { hayBorrador, recuperado, limpiarBorrador, empezarDeCero } = useBorradorEstado({
+        clave: `departamento-${isEdit && initialData?.id ? `editar-${initialData.id}` : 'nuevo'}`,
+        valor: departamento,
+        setValor: setDepartamento,
+        habilitado: !isEdit || Boolean(initialData?.id),
+    });
 
     const handleChange = (e) => {
         const { name, value } = e.target;
@@ -53,6 +62,7 @@ export default function DepartamentoForm({ initialData = {}, isEdit = false }) {
                 throw new Error(errorData.message || 'Algo salió mal');
             }
 
+            limpiarBorrador();
             // Aquí puedes añadir una notificación de éxito
             router.push('/superuser/rrhh/departamentos');
             router.refresh(); // Actualiza los datos en la página de lista
@@ -69,6 +79,7 @@ export default function DepartamentoForm({ initialData = {}, isEdit = false }) {
                 <Title order={2} mb="md">
                     {isEdit ? 'Editar Departamento' : 'Crear Nuevo Departamento'} 
                 </Title>
+                <BarraBorrador hayBorrador={hayBorrador} recuperado={recuperado} onEmpezarDeCero={() => empezarDeCero()} />
                 <form onSubmit={handleSubmit} className="space-y-4 bg-white p-6 rounded-lg shadow-md">
                     {error && <p className="text-red-500">{error}</p>}
                 
