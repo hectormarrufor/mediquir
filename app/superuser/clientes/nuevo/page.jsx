@@ -12,9 +12,11 @@ import { useRouter } from 'next/navigation';
 import { IconDeviceFloppy, IconArrowLeft } from '@tabler/icons-react';
 import ImageDropzone from '@/app/components/ImageDropzone'; // Tu componente de imágenes
 import SelectorRetencion, { validarRetencion } from '@/app/components/admin/SelectorRetencion';
+import { useVolver } from '@/app/helpers/useVolver';
 
 export default function NuevoCliente() {
     const router = useRouter();
+    const volver = useVolver('/superuser/clientes');
     const queryClient = useQueryClient();
     const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -90,7 +92,7 @@ export default function NuevoCliente() {
     return (
         <Box p="md" maw={900} mx="auto">
             <Group mb="xl">
-                <Button variant="subtle" color="gray.3" leftSection={<IconArrowLeft size={16} />} onClick={() => router.back()}>
+                <Button variant="subtle" color="gray.3" leftSection={<IconArrowLeft size={16} />} onClick={volver}>
                     Volver
                 </Button>
                 <Title order={2} c="white">Registrar nuevo cliente</Title>
@@ -158,7 +160,7 @@ export default function NuevoCliente() {
                         />
 
                         <Group justify="flex-end" mt="xl">
-                            <Button variant="light" color="gray" onClick={() => router.back()} disabled={isSubmitting}>
+                            <Button variant="light" color="gray" onClick={volver} disabled={isSubmitting}>
                                 Cancelar
                             </Button>
                             <Button type="submit" color="blue" leftSection={<IconDeviceFloppy size={16} />} loading={isSubmitting}>

@@ -72,6 +72,19 @@
     transform: scale(0.98);
 }
 
+.backBtn {
+    flex-shrink: 0;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    border: 1px solid rgba(11, 27, 61, 0.12);
+    transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.backBtn:active {
+    transform: scale(0.96);
+}
+
 .contextBadge {
     font-weight: 700;
     letter-spacing: -0.01em;

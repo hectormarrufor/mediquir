@@ -3,11 +3,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Avatar, Box, Tooltip } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconBrandWhatsapp, IconBuildingStore, IconUsersGroup } from '@tabler/icons-react';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { rolDe } from '@/app/constants/roles';
+import { useOverlayAtras } from '@/app/helpers/navegacionAtras';
 import ChatSidebar from './ChatSidebar';
 import ChatConversacion from './ChatConversacion';
 import {
@@ -571,6 +573,10 @@ export default function ChatFlotante() {
         setAbierto(false);
         setPantallaCompleta(false);
     }, []);
+
+    const esMovil = useMediaQuery('(max-width: 48em)');
+    useOverlayAtras(habilitado && abierto, cerrarChat);
+    useOverlayAtras(habilitado && abierto && !esCliente && Boolean(esMovil) && !vistaMovilLista, () => setVistaMovilLista(true));
 
     if (!habilitado) return null;
 

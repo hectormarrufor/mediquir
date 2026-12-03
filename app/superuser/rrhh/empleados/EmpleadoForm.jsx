@@ -12,11 +12,13 @@ import { useRouter } from 'next/navigation';
 import '@mantine/dates/styles.css';
 import ImageDropzone from '@/app/components/ImageDropzone';
 import DatosPagoEmpleadoCard from './_components/DatosPagoEmpleadoCard';
+import { useVolver } from '@/app/helpers/useVolver';
 
 export function EmpleadoForm({ initialData = null }) {
   const [puestos, setPuestos] = useState(null)
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  const volver = useVolver('/superuser/rrhh/empleados');
 
   const form = useForm({
     initialValues: {
@@ -274,7 +276,7 @@ export function EmpleadoForm({ initialData = null }) {
           </Grid>
 
           <Group justify="flex-end" mt="xl">
-            <Button variant="default" onClick={() => router.back()}>
+            <Button variant="default" onClick={volver}>
               Cancelar
             </Button>
             <Button type="submit" loading={isLoading} color="blue">

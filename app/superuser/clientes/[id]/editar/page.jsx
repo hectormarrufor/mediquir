@@ -12,12 +12,14 @@ import { useRouter } from 'next/navigation';
 import { IconDeviceFloppy, IconArrowLeft } from '@tabler/icons-react';
 import ImageDropzone from '@/app/components/ImageDropzone';
 import { useAuth } from '@/hooks/useAuth';
+import { useVolver } from '@/app/helpers/useVolver';
 
 export default function EditarCliente({ params }) {
     const router = useRouter();
     const queryClient = useQueryClient();
     const resolvedParams = use(params);
     const { id } = resolvedParams;
+    const volver = useVolver(`/superuser/clientes/${id}`);
 
     const [isSubmitting, setIsSubmitting] = useState(false);
     const { rolUsuario } = useAuth();
@@ -133,7 +135,7 @@ export default function EditarCliente({ params }) {
     return (
         <Box p="md" maw={900} mx="auto">
             <Group mb="xl">
-                <Button variant="subtle" color="gray.3" leftSection={<IconArrowLeft size={16} />} onClick={() => router.back()}>
+                <Button variant="subtle" color="gray.3" leftSection={<IconArrowLeft size={16} />} onClick={volver}>
                     Volver
                 </Button>
                 <Title order={2} c="white">Editar cliente</Title>
@@ -209,7 +211,7 @@ export default function EditarCliente({ params }) {
                         <Textarea label="Notas Adicionales (Opcional)" minRows={2} {...form.getInputProps('notas')} />
 
                         <Group justify="flex-end" mt="xl">
-                            <Button variant="light" color="gray" onClick={() => router.back()} disabled={isSubmitting}>Cancelar</Button>
+                            <Button variant="light" color="gray" onClick={volver} disabled={isSubmitting}>Cancelar</Button>
                             <Button type="submit" color="blue" leftSection={<IconDeviceFloppy size={16} />} loading={isSubmitting}>Guardar Cambios</Button>
                         </Group>
                     </Stack>

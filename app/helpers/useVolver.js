@@ -2,13 +2,12 @@
 
 import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { volverInteligente } from './navegacionAtras';
 
-// «Atrás» como en el explorador de archivos de Windows: regresa a la pantalla de donde vengo (el historial), no a la «carpeta de arriba».
-// `respaldo` es solo para cuando no hay historial (se abrió la pantalla directo desde un enlace o pestaña nueva): ahí sí va a la pantalla superior.
+// «Atrás» unificado: primero cierra cualquier modal/drawer abierto; si no hay, regresa dentro del historial de la app o a la ruta padre.
 export function useVolver(respaldo = '/superuser') {
     const router = useRouter();
     return useCallback(() => {
-        if (typeof window !== 'undefined' && window.history.length > 1) router.back();
-        else router.push(respaldo);
+        volverInteligente(router, respaldo);
     }, [router, respaldo]);
 }

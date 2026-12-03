@@ -8,6 +8,7 @@ import { notifications } from '@mantine/notifications';
 import imageCompression from 'browser-image-compression';
 import dynamic from 'next/dynamic';
 import 'cropperjs/dist/cropper.css';
+import { useOverlayAtras } from '@/app/helpers/navegacionAtras';
 
 const Cropper = dynamic(() => import('react-cropper'), { ssr: false });
 
@@ -126,6 +127,8 @@ export default function ImageDropzone({ label, form, fieldPath }) {
         setTempImageSrc(null);
     };
 
+    useOverlayAtras(cropModalOpen, handleCancelCrop);
+
     return (
         <Box mt={15} p="md" style={{ borderRadius: '8px', backgroundColor: '#f8f9fa', boxShadow: '0 1px 3px rgba(0, 0, 0, 0.1)', border: '1px solid #585858ff' }}>
             
@@ -134,6 +137,7 @@ export default function ImageDropzone({ label, form, fieldPath }) {
 
             {/* --- MODAL PANTALLA COMPLETA CORREGIDO --- */}
             <Modal 
+                data-atras-gestionado="true"
                 opened={cropModalOpen} 
                 onClose={handleCancelCrop} 
                 withCloseButton={false}

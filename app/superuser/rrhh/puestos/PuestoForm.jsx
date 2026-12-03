@@ -6,9 +6,11 @@ import { TextInput, Button, Group, Box, Paper, Title, Grid, Select, NumberInput 
 import { useForm } from '@mantine/form';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
+import { useVolver } from '@/app/helpers/useVolver';
 
 export function PuestoForm({ initialData = null }) {
   const router = useRouter();
+  const volver = useVolver('/superuser/rrhh/puestos');
   const [departamentos, setDepartamentos] = useState([])
 
   const form = useForm({
@@ -145,8 +147,8 @@ export function PuestoForm({ initialData = null }) {
           </Grid>
 
           <Group justify="flex-end" mt="xl">
-            <Button variant="default" onClick={() => router.back()}>
-              Atras
+            <Button variant="default" onClick={volver}>
+              Atrás
             </Button>
             <Button type="submit">
               {initialData ? 'Actualizar Puesto' : 'Registrar Puesto'}

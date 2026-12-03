@@ -2,17 +2,17 @@
 'use client';
 
 import { use, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation'; // <--- 1. Importar router
 import { Container, Text, Center, Loader, Group, ActionIcon, Title } from '@mantine/core'; // <--- 2. Importar componentes de UI
 import { notifications } from '@mantine/notifications';
 import { IconChevronLeft } from '@tabler/icons-react'; // <--- 3. Importar icono
 
 import { EmpleadoForm } from '../../EmpleadoForm';
 import { toLocalDate } from '@/app/helpers/fechaCaracas';
+import { useVolver } from '@/app/helpers/useVolver';
 
 export default function EditarEmpleadoPage({ params }) {
   const { id } = use(params);
-  const router = useRouter(); // <--- 4. Inicializar router
+  const volver = useVolver(`/superuser/rrhh/empleados/${id}`);
   
   const [empleadoData, setEmpleadoData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -89,7 +89,7 @@ export default function EditarEmpleadoPage({ params }) {
             variant="subtle" 
             color="gray" 
             size="lg" 
-            onClick={() => router.back()}
+            onClick={volver}
             aria-label="Volver"
         >
             <IconChevronLeft size={24} />

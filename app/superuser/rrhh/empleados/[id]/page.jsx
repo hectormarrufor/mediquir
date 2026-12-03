@@ -24,11 +24,13 @@ import calcularEdad from "@/app/helpers/calcularEdad";
 import DocumentosManager from "../../components/DocumentosManager";
 import DatosPagoEmpleadoCard from "../_components/DatosPagoEmpleadoCard";
 import { formatDateLong } from "@/app/helpers/dateUtils";
+import { useVolver } from "@/app/helpers/useVolver";
 
 
 export default function Page({ params }) {
     const { id } = useParams(params);
     const router = useRouter();
+    const volver = useVolver('/superuser/rrhh/empleados');
     const [error, setError] = useState(null);
 
     // Detectar Móvil
@@ -100,7 +102,7 @@ export default function Page({ params }) {
                         variant="subtle"
                         color="gray"
                         size="lg"
-                        onClick={() => router.back()} // Acción para volver atrás
+                        onClick={volver} // Acción para volver atrás
                     >
                         <IconChevronLeft size={24} />
                     </ActionIcon>

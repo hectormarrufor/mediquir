@@ -11,6 +11,7 @@ import {
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
 import { IconDeviceFloppy, IconArrowLeft, IconPlus, IconCalculator } from '@tabler/icons-react';
+import { useVolver } from '@/app/helpers/useVolver';
 import ImageDropzone from '@/app/components/ImageDropzone';
 import FotoProducto from '@/app/components/admin/FotoProducto';
 import { capitalizarPalabras } from '@/app/handlers/formatters';
@@ -24,6 +25,7 @@ export default function ProductoForm({ productId = null, onGuardado = null, onCa
     const embebido = Boolean(onGuardado || onCancelar);
     const zNested = embebido ? 4000 : undefined; // las ventanas de categoría/marca/grupo deben quedar por encima de la ventana que lo contiene
     const router = useRouter();
+    const volver = useVolver('/superuser/inventario/productos');
     const queryClient = useQueryClient();
     const [isSubmitting, setIsSubmitting] = useState(false);
     const isEditMode = !!productId;
@@ -248,7 +250,7 @@ export default function ProductoForm({ productId = null, onGuardado = null, onCa
         <Box p="md" maw={1000} mx="auto">
             {!embebido && (
                 <Group mb="xl">
-                    <Button variant="subtle" color="gray" leftSection={<IconArrowLeft size={16} />} onClick={() => router.back()}>Volver</Button>
+                    <Button variant="subtle" color="gray" leftSection={<IconArrowLeft size={16} />} onClick={volver}>Volver</Button>
                     <Title order={2} c="blue.9">{isEditMode ? 'Editar Producto' : 'Registrar Nuevo Producto'}</Title>
                 </Group>
             )}
@@ -513,7 +515,7 @@ export default function ProductoForm({ productId = null, onGuardado = null, onCa
 
                     {/* BOTONES DE ACCIÓN */}
                     <Group justify="flex-end" mt="md">
-                        <Button variant="light" color="gray" onClick={() => (embebido ? onCancelar?.() : router.back())} disabled={isSubmitting}>Cancelar</Button>
+                        <Button variant="light" color="gray" onClick={() => (embebido ? onCancelar?.() : volver())} disabled={isSubmitting}>Cancelar</Button>
                         <Button type="submit" size="lg" color={isEditMode ? "green.8" : "blue.9"} leftSection={<IconDeviceFloppy size={20} />} loading={isSubmitting}>
                             {isEditMode ? 'Actualizar Producto Completo' : 'Guardar Producto Completo'}
                         </Button>

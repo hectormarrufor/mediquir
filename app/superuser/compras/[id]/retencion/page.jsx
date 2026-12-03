@@ -7,6 +7,7 @@ import { Alert, Box, Button, Checkbox, Group, Loader, Paper, ScrollArea, Text, T
 import { notifications } from '@mantine/notifications';
 import { IconArrowLeft, IconBrandWhatsapp, IconDownload, IconPrinter, IconShare } from '@tabler/icons-react';
 import ComprobanteRetencion from '../../_components/ComprobanteRetencion';
+import { useVolver } from '@/app/helpers/useVolver';
 
 async function pedirJson(url) {
     const res = await fetch(url);
@@ -21,6 +22,7 @@ const bs = (n) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, max
 export default function ComprobanteRetencionPage() {
     const { id } = useParams();
     const router = useRouter();
+    const volver = useVolver(`/superuser/compras/${id}`);
     const busqueda = useSearchParams();
     const retId = busqueda.get('ret'); // desde la lista de retenciones: la planilla de ESA retención, tenga o no factura enlazada
     const imprimir = busqueda.get('imprimir') === '1';
@@ -89,7 +91,7 @@ export default function ComprobanteRetencionPage() {
     if (error) return (
         <Box p="md" maw={700} mx="auto">
             <Alert color="orange" title="Sin comprobante">{error.message}</Alert>
-            <Button mt="md" variant="default" leftSection={<IconArrowLeft size={16} />} onClick={() => router.back()}>Volver</Button>
+            <Button mt="md" variant="default" leftSection={<IconArrowLeft size={16} />} onClick={volver}>Volver</Button>
         </Box>
     );
 
@@ -99,7 +101,7 @@ export default function ComprobanteRetencionPage() {
             <Paper className="no-print" withBorder radius="md" p="sm" mb="md" bg="white">
                 <Group justify="space-between" wrap="wrap" gap="sm">
                     <Group gap="sm">
-                        <Button variant="subtle" leftSection={<IconArrowLeft size={16} />} onClick={() => router.back()}>Volver</Button>
+                        <Button variant="subtle" leftSection={<IconArrowLeft size={16} />} onClick={volver}>Volver</Button>
                         <Box>
                             <Text fw={800} c="navy.9" lh={1.1}>Comprobante de retención N° {data.comprobante}</Text>
                             <Text size="xs" c="dimmed">{data.sujeto.nombre} · {facturas.length > 1 ? `facturas ${facturas.join(', ')}` : `factura ${facturas[0]}`}</Text>

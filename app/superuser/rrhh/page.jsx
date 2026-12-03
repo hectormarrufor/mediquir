@@ -2,11 +2,11 @@
 'use client';
 
 import { Container, Paper, Title, Text, SimpleGrid, ThemeIcon, Group, ActionIcon, Card, rem } from '@mantine/core';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { FaUsers, FaBriefcase, FaTshirt, FaBuilding, FaMoneyBillWave } from 'react-icons/fa';
 import { IconChevronLeft } from '@tabler/icons-react';
 import { useAuth } from '@/hooks/useAuth';
+import { useVolver } from '@/app/helpers/useVolver';
 
 // Datos del menú
 const mockdata = [
@@ -50,7 +50,7 @@ const mockdata = [
 ];
 
 export default function RRHHPage() {
-    const router = useRouter();
+    const volver = useVolver('/superuser');
     const { userId } = useAuth(); // Obtenemos el ID del usuario
 
     // Filtramos los items según el permiso
@@ -114,7 +114,7 @@ export default function RRHHPage() {
                     variant="subtle" 
                     color="gray.3" 
                     size="xl" 
-                    onClick={() => router.back()}
+                    onClick={volver}
                     radius="xl"
                 >
                     <IconChevronLeft size={28} />

@@ -13,6 +13,7 @@ import dayjs from 'dayjs';
 import { formatearFecha } from '@/app/constants/hora';
 import { telefonoWhatsapp } from '../_components/AccesoModal';
 import TransferenciasCliente from '../../cxc/_components/TransferenciasCliente';
+import { useVolver } from '@/app/helpers/useVolver';
 
 const fmtUsd = (v) => `$${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0)}`;
 const COLOR_COBRO = { vencido: 'red', pendiente: 'orange', pagado: 'teal', anulado: 'gray' };
@@ -86,6 +87,7 @@ function EstadoCuenta({ cliente, router }) {
 
 export default function ClienteDashboard({ params }) {
     const router = useRouter();
+    const volver = useVolver('/superuser/clientes');
     const resolvedParams = use(params);
     const { id } = resolvedParams;
 
@@ -118,7 +120,7 @@ export default function ClienteDashboard({ params }) {
                     <ActionIcon 
                         pos="absolute" top={15} left={15} 
                         variant="white" color="dark" size="lg" radius="xl"
-                        onClick={() => router.back()}
+                        onClick={volver}
                     >
                         <IconArrowLeft size={20} />
                     </ActionIcon>

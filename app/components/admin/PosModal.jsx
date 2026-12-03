@@ -34,6 +34,7 @@ import { fechaCaracas, formatearFecha } from '@/app/constants/hora';
 import { CONTENIDO_SIN_RELLENO } from '@/app/components/ui/modalMovil';
 import CantidadProductoModal from '@/app/components/ui/CantidadProductoModal';
 import { esSinRif, formatearIdentificacion } from '@/app/constants/identificacion';
+import { useOverlayAtras } from '@/app/helpers/navegacionAtras';
 
 const ImportarPresupuestoIA = dynamic(() => import('./ImportarPresupuestoIA'), { ssr: false });
 
@@ -140,6 +141,7 @@ export const BORRADOR_PRESUPUESTO = 'mediquir:borrador-presupuesto';
 export const BORRADOR_VENTA = 'mediquir:borrador-venta';
 
 export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta', controlInicial = null, presupuestoEditar = null }) {
+    useOverlayAtras(opened, onClose);
     const esPresupuesto = modo === 'presupuesto';
     const editando = esPresupuesto && presupuestoEditar ? presupuestoEditar : null;
     const queryClient = useQueryClient(); // 🔥 INSTANCIADO PARA INVALIDAR QUERIES
@@ -2068,12 +2070,13 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
     return (
         <>
             {isMobile ? (
-                <Modal opened={opened} onClose={onClose} fullScreen withCloseButton={false} classNames={{ content: CONTENIDO_SIN_RELLENO }} transitionProps={{ transition: 'fade', duration: 120 }}
+                <Modal data-atras-gestionado="true" opened={opened} onClose={onClose} fullScreen withCloseButton={false} classNames={{ content: CONTENIDO_SIN_RELLENO }} transitionProps={{ transition: 'fade', duration: 120 }}
                     styles={{ body: { padding: 0 }, content: { background: '#f1f3f7' } }}>
                     {contenidoTelefono}
                 </Modal>
             ) : (
                 <Modal
+                    data-atras-gestionado="true"
                     opened={opened} onClose={onClose} fullScreen
                     title={<Title order={4} c="blue.9" component="div">{esPresupuesto ? (editando ? `Modificar ${editando.numero}` : 'Nuevo presupuesto') : 'Terminal POS - Nueva Venta'}</Title>}
                     styles={{ content: { borderRadius: 0, overflow: 'hidden' }, body: { padding: '4px 12px 8px' }, header: { padding: '6px 12px', minHeight: 44 } }}

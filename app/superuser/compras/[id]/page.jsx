@@ -15,6 +15,7 @@ import { useTasaBcv } from '@/hooks/useTasaBcv';
 import { useAuth } from '@/hooks/useAuth';
 import { OPCIONES_PAGO_PROVEEDOR } from '@/app/constants/metodosPago';
 import PagarRetenerModal, { estadoRetencion } from '../_components/PagarRetenerModal';
+import { useVolver } from '@/app/helpers/useVolver';
 
 async function pedirJson(url) {
     const res = await fetch(url);
@@ -193,6 +194,7 @@ function PagoProveedorCard({ compra, onCambio, onPagarTodo, isAdmin }) {
 export default function DetalleCompraPage() {
     const { id } = useParams();
     const router = useRouter();
+    const volver = useVolver('/superuser/compras');
     const queryClient = useQueryClient();
     const { esVendedor, isAdmin } = useAuth();
     const [accion, setAccion] = useState(null); // 'pagar' | 'retener': ventana de «Pagar y retener» o de solo retener
@@ -288,7 +290,7 @@ export default function DetalleCompraPage() {
         <Container size="lg" py="md">
             <Group justify="space-between" mb="md" wrap="wrap">
                 <Group gap="sm">
-                    <Button variant="subtle" color="gray.3" leftSection={<IconArrowLeft size={16} />} onClick={() => (window.history.length > 1 ? router.back() : router.push('/superuser/compras'))}>Volver</Button>
+                    <Button variant="subtle" color="gray.3" leftSection={<IconArrowLeft size={16} />} onClick={volver}>Volver</Button>
                     <Title order={2} c="white">{esFactura ? 'Factura' : 'Nota de entrega'} {c.numeroDocumento}</Title>
                     <Badge size="lg" color={esFactura ? 'blue' : 'gray'} variant="light">{esFactura ? 'Factura' : 'Nota de entrega'}</Badge>
                     <Badge size="lg" color={c.moneda === 'BS' ? 'teal' : 'blue'} variant="filled">{c.moneda === 'BS' ? 'En Bs' : 'En USD'}</Badge>

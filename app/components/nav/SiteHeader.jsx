@@ -1,9 +1,12 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { AppShell, Badge, Burger, Box, FloatingIndicator, Group, UnstyledButton } from '@mantine/core';
+import { ActionIcon, AppShell, Badge, Burger, Box, Button, FloatingIndicator, Group, UnstyledButton } from '@mantine/core';
+import { IconArrowLeft } from '@tabler/icons-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { useVolver } from '@/app/helpers/useVolver';
+import { rutaPadreDe } from '@/app/helpers/navegacionAtras';
 import { tenant } from '@/config/tenant';
 import BrandLogo from '../BrandLogo';
 import NotificationBell from '../NotificationBell';
@@ -62,6 +65,8 @@ export default function SiteHeader({ opened, toggle }) {
 
     const showPublicLinks = !loading && !isAuthenticated;
     const seccionActual = !loading && isAuthenticated ? etiquetaSeccion(pathname) : null;
+    const rutaPadre = rutaPadreDe(pathname);
+    const volver = useVolver(rutaPadre || '/superuser');
     const activeSection = useScrollSpy(SPY_IDS, pathname === '/' && showPublicLinks);
     const activeKey = pathname === '/' ? PUBLIC_LINKS.find((l) => (l.target ? activeSection === l.target : activeSection === null))?.key : null;
 
@@ -73,7 +78,37 @@ export default function SiteHeader({ opened, toggle }) {
     return (
         <AppShell.Header className={classes.header}>
             <Group className={classes.barra} data-scrolled={scrolled || undefined} px={{ base: 'sm', sm: 'lg' }} justify="space-between" align="center" wrap="nowrap" gap="md">
-                <Group gap="sm" wrap="nowrap" align="center">
+                <Group gap="xs" wrap="nowrap" align="center">
+                    {rutaPadre && (
+                        <>
+                            <ActionIcon
+                                hiddenFrom="sm"
+                                variant="light"
+                                color="navy"
+                                size="md"
+                                radius="xl"
+                                onClick={volver}
+                                aria-label="Volver atrás"
+                                className={classes.backBtn}
+                            >
+                                <IconArrowLeft size={18} stroke={2.2} />
+                            </ActionIcon>
+                            <Button
+                                visibleFrom="sm"
+                                variant="light"
+                                color="navy"
+                                size="compact-sm"
+                                radius="xl"
+                                tt="none"
+                                leftSection={<IconArrowLeft size={15} stroke={2.2} />}
+                                onClick={volver}
+                                aria-label="Volver atrás"
+                                className={classes.backBtn}
+                            >
+                                Atrás
+                            </Button>
+                        </>
+                    )}
                     <UnstyledButton className={classes.logoBtn} onClick={() => router.push(isAuthenticated && !clienteId ? '/?tienda=1' : '/')} aria-label={`Ir al inicio de ${tenant.name}`}>
                         <BrandLogo />
                     </UnstyledButton>

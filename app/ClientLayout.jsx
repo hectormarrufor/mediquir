@@ -20,6 +20,8 @@ import SiteHeader from './components/nav/SiteHeader';
 import navClasses from './components/nav/navigation.module.css';
 import AppBackground from './components/AppBackground';
 import ChatFlotante from './components/chat/ChatFlotante';
+import GestorAtras from './components/GestorAtras';
+import { useOverlayAtras } from '@/app/helpers/navegacionAtras';
 import { DatesProvider } from '@mantine/dates';
 import ReactQueryProvider from './QueryProvider';
 import Image from 'next/image';
@@ -52,6 +54,8 @@ export default function ClientLayout({ children }) {
   const isMobile = useMediaQuery('(max-width: 48em)');
   // Con el teclado del teléfono abierto, los modales se centran en el área visible (ver global.css)
   useVisualViewport();
+  // En móvil, «Atrás» cierra el menú lateral en vez de abandonar la pantalla
+  useOverlayAtras(opened && Boolean(isMobile), () => { if (opened) toggle(); });
 
   // Con el menú lateral abierto en móvil, el contenido de atrás no debe desplazarse
   useEffect(() => {
@@ -80,6 +84,7 @@ export default function ClientLayout({ children }) {
           <AuthProvider>
             <Suspense fallback={<LoadingFallback />}>
               <AuthGuard>
+                <GestorAtras />
                 <Notifications zIndex={5000} />
                 <AppShell
                     header={{ height: { base: 60, sm: 70 }, collapsed: sinReserva ? !pinned : false }}
