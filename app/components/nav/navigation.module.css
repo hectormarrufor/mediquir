@@ -264,16 +264,16 @@
     left: 130%;
 }
 
-/* El icono vive dentro de la barra oscura: se anida para ganarle al color de Mantine */
+/* La barra del header es clara: la campana va en azul oscuro (navy) para que contraste */
 .barra .iconBtn {
-    color: rgba(226, 236, 250, 0.78);
+    color: var(--mantine-color-navy-9);
     border-radius: 11px;
     transition: background 0.2s ease, color 0.2s ease;
 }
 
 .barra .iconBtn:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
+    background: rgba(11, 27, 61, 0.07);
+    color: var(--mantine-color-navy-9);
 }
 
 /* ---------- MENÚ DE CUENTA (dropdown) ---------- */
