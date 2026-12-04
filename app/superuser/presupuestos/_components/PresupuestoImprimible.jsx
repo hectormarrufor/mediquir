@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Drawer, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import { IconBrandWhatsapp, IconDots, IconPrinter } from '@tabler/icons-react';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
+import { accionTrasCerrarOverlay } from '@/app/helpers/navegacionAtras';
 import CompartirPresupuestoModal from './CompartirWhatsapp';
 import { generarPdfDeHojas } from './pdfPresupuesto';
 import { MEMBRETE_MEDIQUIR } from '@/app/constants/empresa';
@@ -168,7 +169,7 @@ export default function PresupuestoImprimible({ presupuesto, accionesExtra = nul
                         styles={{ content: { height: 'auto', maxHeight: '88dvh', borderTopLeftRadius: 16, borderTopRightRadius: 16 }, body: { paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' } }}>
                         <Stack gap={8}>
                             {acciones.map((a) => (
-                                <UnstyledButton key={a.clave} onClick={() => { setMasAbierto(false); a.onClick(); }} className="pp-fila-accion">
+                                <UnstyledButton key={a.clave} onClick={() => accionTrasCerrarOverlay(() => { setMasAbierto(false); a.onClick(); })} className="pp-fila-accion">
                                     {a.icono ? <a.icono size={22} /> : null}
                                     <span>{a.label}</span>
                                 </UnstyledButton>

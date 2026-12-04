@@ -10,6 +10,7 @@ import { useQuery, useMutation } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconPlus, IconTrash } from '@tabler/icons-react';
 import { PANTALLA_COMPLETA_MOVIL } from '@/app/components/ui/modalMovil';
+import { accionTrasCerrarOverlay } from '@/app/helpers/navegacionAtras';
 import { buscarProductos } from '@/app/helpers/busquedaProductos';
 
 const nf = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
@@ -108,9 +109,10 @@ export default function FacturarNotasModal({ opened, onClose, pedido, onListo })
             const nums = r.facturas.map((f) => f.numeroDocumento).join(', ');
             notifications.show({ title: r.facturas.length > 1 ? 'Facturas emitidas' : 'Factura emitida', message: `${nums}. ${r.notas.length > 1 ? 'Las notas quedaron anuladas' : 'La nota quedó anulada'} (se conservan en el historial)${r.faltantes?.length ? `. ${r.faltantes.length} producto(s) no tenían existencia suficiente en el sistema: se descontó lo que había.` : '.'}`, color: 'green', autoClose: 9000 });
             if (r.avisoNumero) notifications.show({ color: 'orange', title: 'Aviso sobre el número', message: r.avisoNumero, autoClose: 20000, withCloseButton: true });
-            onClose();
-            onListo?.();
-            if (r.facturas[0]?.ventaId) router.push(`/superuser/ventas/${r.facturas[0].ventaId}`);
+            accionTrasCerrarOverlay(() => {
+                onListo?.();
+                if (r.facturas[0]?.ventaId) router.push(`/superuser/ventas/${r.facturas[0].ventaId}`);
+            });
         },
         onError: (e) => notifications.show({ title: 'No se emitió', message: e.message, color: 'red' }),
     });

@@ -14,6 +14,7 @@ import {
 } from '@tabler/icons-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
+import { accionTrasCerrarOverlay } from '@/app/helpers/navegacionAtras';
 import { getProductImages, PLACEHOLDER_IMG } from '@/app/components/landing/productUtils';
 
 const usd = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -164,8 +165,11 @@ export default function CardexModal({ opened, onClose }) {
     });
 
     const irADocumento = (url) => {
-        onClose();
-        router.push(url);
+        // Cierra el cardex por el historial y después navega (si no, el retroceso de limpieza cancela el cambio).
+        accionTrasCerrarOverlay(() => {
+            onClose();
+            router.push(url);
+        });
     };
 
     return (

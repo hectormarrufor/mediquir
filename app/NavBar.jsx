@@ -9,6 +9,7 @@ import {
 } from '@tabler/icons-react';
 import { useAuth } from '@/hooks/useAuth';
 import { tenant } from '@/config/tenant';
+import { accionTrasCerrarOverlay } from '@/app/helpers/navegacionAtras';
 import { PUBLIC_LINKS, SPY_IDS, goToLink, useScrollSpy } from './components/nav/navLinks';
 import classes from './components/nav/navigation.module.css';
 
@@ -33,20 +34,18 @@ const NavBar = ({ router, close, opened }) => {
     const esInvitado = !loading && !isAuthenticated;
     const activeSection = useScrollSpy(SPY_IDS, Boolean(opened) && pathname === '/' && esInvitado);
 
-    // Navega y cierra el menú
+    // El menú móvil queda registrado en el historial (para que «Atrás» lo cierre): se cierra con ese
+    // mismo retroceso y recién después se navega; si no estaba registrado, se cierra aquí.
     const go = (path) => {
-        router.push(path);
-        if (close) close();
+        if (!accionTrasCerrarOverlay(() => router.push(path)) && close) close();
     };
 
     const goSection = (link) => {
-        goToLink(router, pathname, link);
-        if (close) close();
+        if (!accionTrasCerrarOverlay(() => goToLink(router, pathname, link)) && close) close();
     };
 
     const handleLogout = () => {
-        logout();
-        if (close) close();
+        if (!accionTrasCerrarOverlay(() => logout()) && close) close();
     };
 
     const handleEnableNotifications = async () => {

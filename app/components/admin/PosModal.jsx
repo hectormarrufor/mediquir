@@ -34,7 +34,7 @@ import { fechaCaracas, formatearFecha } from '@/app/constants/hora';
 import { CONTENIDO_SIN_RELLENO } from '@/app/components/ui/modalMovil';
 import CantidadProductoModal from '@/app/components/ui/CantidadProductoModal';
 import { esSinRif, formatearIdentificacion } from '@/app/constants/identificacion';
-import { useOverlayAtras } from '@/app/helpers/navegacionAtras';
+import { accionTrasCerrarOverlay, useOverlayAtras } from '@/app/helpers/navegacionAtras';
 
 const ImportarPresupuestoIA = dynamic(() => import('./ImportarPresupuestoIA'), { ssr: false });
 
@@ -876,8 +876,12 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
             // En modo presupuesto esta pantalla ES la página de nuevo presupuesto (su onClose vuelve a la lista):
             // se reemplaza por el presupuesto guardado. Desde una venta se cierra el POS y se abre el presupuesto.
             if (esPresupuesto) return router.replace(`/superuser/presupuestos/${data.id}`);
-            onClose();
-            router.push(`/superuser/presupuestos/${data.id}`);
+            // Cierra el POS por el historial y después navega: si se cierra y navega a la vez, el retroceso
+            // de limpieza del modal cancela el cambio de pantalla (el botón parecería no hacer nada).
+            accionTrasCerrarOverlay(() => {
+                onClose();
+                router.push(`/superuser/presupuestos/${data.id}`);
+            });
         } catch (error) {
             notifications.show({ title: 'Error', message: error.message, color: 'red' });
         } finally {

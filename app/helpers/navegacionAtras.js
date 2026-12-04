@@ -136,6 +136,7 @@ const overlayStack = [];
 const huerfanos = new Set();
 const metaPorId = new Map();
 let ignorarPopstates = 0;
+let usoRetrocesoParaCerrar = false;
 let listenerInstalado = false;
 
 const urlActual = () => (typeof window !== 'undefined' ? window.location.href : '');
@@ -220,9 +221,11 @@ export function cerrarOverlaySuperior() {
     if (typeof window === 'undefined' || overlayStack.length === 0) return false;
     const top = overlayStack[overlayStack.length - 1];
     if (overlayIdDeEstado(window.history.state) === top.id) {
+        usoRetrocesoParaCerrar = true;
         window.history.back();
         return true;
     }
+    usoRetrocesoParaCerrar = false;
     overlayStack.pop();
     top.closedByPopstate = true;
     metaPorId.delete(top.id);
@@ -231,6 +234,35 @@ export function cerrarOverlaySuperior() {
     } catch (err) {
         console.error('Error cerrando overlay superior:', err);
     }
+    return true;
+}
+
+// Cierra el modal/drawer de arriba por la misma vía que el botón «Atrás» (history.back) y ejecuta `accion`
+// cuando el navegador ya procesó ese retroceso. Es indispensable cuando la acción navega (router.push):
+// si se cierra el overlay y se navega en el mismo instante, el history.back() de limpieza gana la carrera
+// y cancela el router.push, así que el botón parece «no hacer nada». Con esta secuencia, el cierre del
+// overlay (y el popstate que lo registra) ocurre primero, y la navegación después.
+export function accionTrasCerrarOverlay(accion) {
+    if (typeof window === 'undefined') { accion?.(); return false; }
+    usoRetrocesoParaCerrar = false;
+    if (!cerrarOverlaySuperior() || !usoRetrocesoParaCerrar) {
+        // No había overlay registrado (o se cerró sin tocar el historial): no hay retroceso que espere.
+        accion?.();
+        return false;
+    }
+    let ejecutada = false;
+    let respaldo = null;
+    const ejecutar = () => {
+        if (ejecutada) return;
+        ejecutada = true;
+        window.removeEventListener('popstate', alPopstate);
+        if (respaldo) clearTimeout(respaldo);
+        accion?.();
+    };
+    const alPopstate = () => ejecutar();
+    window.addEventListener('popstate', alPopstate);
+    // Si el navegador no emite popstate (historial ya sin esa entrada), no dejamos la acción sin hacer.
+    respaldo = setTimeout(ejecutar, 800);
     return true;
 }
 

@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconPlus, IconTrash } from '@tabler/icons-react';
 import { PANTALLA_COMPLETA_MOVIL } from '@/app/components/ui/modalMovil';
+import { accionTrasCerrarOverlay } from '@/app/helpers/navegacionAtras';
 import { buscarProductos } from '@/app/helpers/busquedaProductos';
 import { calcularFactura } from '@/app/constants/facturacion';
 import { CONFIG_FISCAL } from '@/app/constants/empresa';
@@ -119,8 +120,8 @@ export default function CorregirFacturaModal({ opened, onClose, pedido, onListo,
             limpiarBorrador();
             notifications.show({ title: 'Factura eliminada', message: r.message, color: 'green', autoClose: 10000 });
             setBorrando(false);
-            onEliminada?.();
-            onClose();
+            // El modal se cierra por el historial (si no, su retroceso de limpieza cancela la navegación a la lista).
+            if (!accionTrasCerrarOverlay(() => onEliminada?.()) && !onEliminada) onClose();
         } catch (e) {
             notifications.show({ title: 'No se pudo eliminar', message: e.message, color: 'red' });
         } finally { setEnviando(false); }
