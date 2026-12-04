@@ -75,7 +75,7 @@ export default function SiteHeader({ opened, toggle }) {
                         </>
                     )}
                     <UnstyledButton className={classes.logoBtn} onClick={() => router.push(isAuthenticated && !clienteId ? '/?tienda=1' : '/')} aria-label={`Ir al inicio de ${tenant.name}`}>
-                        <BrandLogo tono="oscuro" />
+                        <BrandLogo tono="claro" />
                     </UnstyledButton>
                 </Group>
 

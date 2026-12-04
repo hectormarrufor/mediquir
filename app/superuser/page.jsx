@@ -3,7 +3,7 @@
 import {
     Title, Stack, Box, Text, Flex, Loader, Paper, UnstyledButton, Group,
     ThemeIcon, Card, SimpleGrid, Button, Modal, MultiSelect, ActionIcon, Grid, Badge,
-    Alert, Textarea
+    Alert, Textarea, Switch, Divider
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import Link from 'next/link';
@@ -19,6 +19,7 @@ import {
     IconShieldCheck, IconTargetArrow, IconBuildingWarehouse, IconFileCertificate } from '@tabler/icons-react';
 import './superuser.css';
 import { useAuth } from '@/hooks/useAuth';
+import { useConfiguracion } from '@/hooks/useConfiguracion';
 import { useTasaBcv } from '@/hooks/useTasaBcv';
 import TareasPanel from '../components/tareas/TareasPanel';
 import { notifications } from '@mantine/notifications';
@@ -108,6 +109,7 @@ function PanelAdministrativo() {
     const [isSaving, setIsSaving] = useState(false);
 
     const { isAdmin, departamentos, departamento, rol, userId, nombre } = useAuth();
+    const { modoNavidad, actualizarModoNavidad } = useConfiguracion();
     const { tasa } = useTasaBcv();
     const precioBCV = tasa || 0;
 
@@ -233,9 +235,37 @@ function PanelAdministrativo() {
         <Box>
             <Box w="100%" px={{ base: 2, sm: 6 }} pt={{ base: 2, sm: 4 }}>
 
-                <Modal opened={modalAbierto} onClose={() => setModalAbierto(false)} title={<Text fw={700} size="md">Control de Accesos</Text>} size="xl">
+                <Modal opened={modalAbierto} onClose={() => setModalAbierto(false)} title={<Text fw={700} size="md">Configuración del Sistema</Text>} size="xl">
                     <Stack gap="xs">
-                        <Box style={{ maxHeight: '65vh', overflowY: 'auto', paddingRight: '5px' }}>
+                        <Paper withBorder p="sm" radius="sm" bg="gray.0">
+                            <Group justify="space-between" align="center" wrap="nowrap">
+                                <Box>
+                                    <Text fw={600} size="sm">Modo Navideño 🎄</Text>
+                                    <Text size="xs" c="dimmed">Activa el gorro de Santa Claus en el logo y el fondo navideño con nieve en todo el sistema.</Text>
+                                </Box>
+                                <Switch
+                                    checked={modoNavidad}
+                                    onChange={(e) => {
+                                        const checked = e.currentTarget.checked;
+                                        actualizarModoNavidad(checked)
+                                            .then(() => notifications.show({
+                                                title: checked ? 'Modo Navideño activado' : 'Modo Navideño desactivado',
+                                                message: 'La apariencia del sistema se ha actualizado.',
+                                                color: checked ? 'green' : 'gray',
+                                            }))
+                                            .catch(() => notifications.show({
+                                                title: 'Error',
+                                                message: 'No se pudo guardar el modo navideño.',
+                                                color: 'red',
+                                            }));
+                                    }}
+                                    color="red"
+                                    size="md"
+                                />
+                            </Group>
+                        </Paper>
+                        <Divider label="Control de Accesos" labelPosition="center" my={4} />
+                        <Box style={{ maxHeight: '55vh', overflowY: 'auto', paddingRight: '5px' }}>
                             {[...menuOptions, ...permisosExtra].map((opt) => (
                                 <Paper key={opt.href} withBorder p="xs" radius="sm" mb="xs" bg="gray.0">
                                     <Group mb="xs" gap="xs">

@@ -399,3 +399,57 @@ html[data-teclado] .mantine-Drawer-body {
     animation: none;
   }
 }
+
+
+/* ---------- TEMÁTICA NAVIDEÑA ---------- */
+.app-bg[data-navidad='true'][data-variant='light'] {
+    background:
+        radial-gradient(65% 50% at 10% 10%, rgba(220, 38, 38, 0.08) 0%, transparent 60%),
+        radial-gradient(60% 50% at 90% 15%, rgba(22, 163, 74, 0.08) 0%, transparent 60%),
+        radial-gradient(70% 60% at 50% 95%, rgba(234, 179, 8, 0.07) 0%, transparent 60%),
+        linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+}
+
+.app-bg[data-navidad='true'][data-variant='dark'] {
+    background:
+        radial-gradient(60% 50% at 15% 15%, rgba(185, 28, 28, 0.16) 0%, transparent 60%),
+        radial-gradient(60% 50% at 85% 20%, rgba(21, 128, 61, 0.16) 0%, transparent 60%),
+        linear-gradient(180deg, #071224 0%, #0b192c 100%);
+}
+
+.app-bg__snow {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.app-bg__flake {
+    position: absolute;
+    top: -24px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.35) 70%, transparent 100%);
+    box-shadow: 0 0 6px rgba(148, 163, 184, 0.35);
+    animation: navidad-caer linear infinite;
+    will-change: transform;
+}
+
+@keyframes navidad-caer {
+    0% {
+        transform: translate3d(0, -10px, 0);
+    }
+    50% {
+        transform: translate3d(18px, 50vh, 0);
+    }
+    100% {
+        transform: translate3d(-12px, 105vh, 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-bg__flake {
+        animation: none;
+        display: none;
+    }
+}

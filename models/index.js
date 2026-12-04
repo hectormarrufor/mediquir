@@ -34,6 +34,7 @@ const db = {
     Tag: require('./inventario/Tag'),
     Categoria: require('./inventario/Categoria'),
     MenuPermission: require('./MenuPermission'),
+    ConfiguracionSistema: require('./ConfiguracionSistema'),
     Tarea: require('./recursosHumanos/Tarea'),
     PagoEmpleado: require('./recursosHumanos/PagoEmpleado'),
     TareaComentario: require('./recursosHumanos/TareaComentario'),

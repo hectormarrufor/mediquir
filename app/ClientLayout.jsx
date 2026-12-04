@@ -13,6 +13,7 @@ import { Notifications } from '@mantine/notifications';
 import { useRouter, usePathname } from 'next/navigation';
 import { theme as themeConfig, cssVariablesResolver } from '../theme';
 import { AuthProvider } from '@/hooks/useAuth';
+import { ConfiguracionProvider } from '@/hooks/useConfiguracion';
 import useVisualViewport from '@/hooks/useVisualViewport';
 import NavBar from './NavBar';
 import AuthGuard from '@/hooks/authGuard';
@@ -81,7 +82,8 @@ export default function ClientLayout({ children }) {
     <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} forceColorScheme='light' withGlobalStyles withNormalizeCSS locale="es">
       <DatesProvider settings={{ locale: 'es' }}>
         <ReactQueryProvider>
-          <AuthProvider>
+          <ConfiguracionProvider>
+            <AuthProvider>
             <Suspense fallback={<LoadingFallback />}>
               <AuthGuard>
                 <GestorAtras />
@@ -125,6 +127,7 @@ export default function ClientLayout({ children }) {
               </AuthGuard>
             </Suspense>
           </AuthProvider>
+          </ConfiguracionProvider>
         </ReactQueryProvider>
       </DatesProvider>
     </MantineProvider>
