@@ -83,7 +83,7 @@ export default function SiteHeader({ opened, toggle }) {
                         <>
                             <ActionIcon
                                 hiddenFrom="sm"
-                                variant="light"
+                                variant="white"
                                 color="navy"
                                 size="md"
                                 radius="xl"
@@ -95,7 +95,7 @@ export default function SiteHeader({ opened, toggle }) {
                             </ActionIcon>
                             <Button
                                 visibleFrom="sm"
-                                variant="light"
+                                variant="white"
                                 color="navy"
                                 size="compact-sm"
                                 radius="xl"
@@ -110,7 +110,7 @@ export default function SiteHeader({ opened, toggle }) {
                         </>
                     )}
                     <UnstyledButton className={classes.logoBtn} onClick={() => router.push(isAuthenticated && !clienteId ? '/?tienda=1' : '/')} aria-label={`Ir al inicio de ${tenant.name}`}>
-                        <BrandLogo />
+                        <BrandLogo tono="oscuro" />
                     </UnstyledButton>
 
                     {seccionActual && (
@@ -118,7 +118,7 @@ export default function SiteHeader({ opened, toggle }) {
                             <Box className={classes.separador} visibleFrom="md" />
                             <Badge
                                 visibleFrom="md"
-                                variant="light"
+                                variant="default"
                                 color="brand"
                                 size="md"
                                 radius="md"
@@ -168,7 +168,7 @@ export default function SiteHeader({ opened, toggle }) {
                         onClick={toggle}
                         hiddenFrom="sm"
                         size="sm"
-                        color="navy.9"
+                        color="gray.2"
                         aria-label={opened ? 'Cerrar menú' : 'Abrir menú'}
                     />
                 </Group>

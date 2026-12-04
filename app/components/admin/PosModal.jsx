@@ -2201,10 +2201,10 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
                     {/* En el teléfono la hoja se encoge (zoom) al ancho de la pantalla o se ve a tamaño real para leerla de cerca */}
                     <div className="print-preview-container" style={isMobile ? { zoom: zoomPreview ? 1 : escalaHoja } : undefined}>
 
-                        <img src={MEMBRETE_MEDIQUIR?.logo || "/tenants/mediquir/logo.png"} alt="Fondo Mediquir" className="watermark" />
+                        <img src={MEMBRETE_MEDIQUIR?.logoVector || "/tenants/mediquir/logo-claro.svg"} alt="Fondo Mediquir" className="watermark" />
 
                         <header className="header-grid">
-                            <div className="logo-section"><img src={MEMBRETE_MEDIQUIR?.logo || "/tenants/mediquir/logo.png"} alt="Logo" className="logo" /></div>
+                            <div className="logo-section"><img src={MEMBRETE_MEDIQUIR?.logoVector || "/tenants/mediquir/logo-claro.svg"} alt="Logo" className="logo" /></div>
                             <div className="membrete-section">
                                 <h3>{MEMBRETE_MEDIQUIR?.nombre}</h3>
                                 <p className="rif">RIF.: {MEMBRETE_MEDIQUIR?.rif}</p>

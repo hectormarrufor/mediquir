@@ -217,7 +217,7 @@ export default function EtiquetaEnvioPage() {
                                 {/* Membrete Mediquir */}
                                 <div className="et-membrete">
                                     <div className="et-membrete-izq">
-                                        <img src={MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="et-logo" />
+                                        <img src={MEMBRETE_MEDIQUIR.logoVector || MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="et-logo" />
                                         <div>
                                             <div className="et-empresa">MEDIQUIR, C.A.</div>
                                             <div className="et-razon">{MEMBRETE_MEDIQUIR.nombre} · RIF: {MEMBRETE_MEDIQUIR.rif}</div>

@@ -27,7 +27,7 @@ export default function FooterSection() {
                 <div className={classes.pieGrid}>
                     <div className={classes.pieMarca}>
                         <span className={classes.pieLogo}>
-                            <img src="/tenants/mediquir/logo-header@2x.png" alt="Mediquir, Materiales y Equipos Quirúrgicos, C.A." width="437" height="224" loading="lazy" />
+                            <img src="/tenants/mediquir/logo-claro.svg" alt="Mediquir, Materiales y Equipos Quirúrgicos, C.A." width="1396" height="720" loading="lazy" />
                         </span>
                         <p>Salud y bienestar a tu alcance. Distribución de insumos médicos con servicio, rapidez y calidad.</p>
                     </div>

@@ -244,7 +244,7 @@ export default function ActaDespachoImprimirPage() {
 
             <article className="acta-hoja">
                 <header className="acta-header">
-                    <img src={MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="acta-logo" />
+                    <img src={MEMBRETE_MEDIQUIR.logoVector || MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="acta-logo" />
                     <div className="acta-titulo-box">
                         <div className="acta-ceja">Constancia de entrega a agencia</div>
                         <h1 className="acta-titulo">Acta de Despacho</h1>

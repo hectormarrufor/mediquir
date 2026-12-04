@@ -45,7 +45,7 @@ function CopiaCobranza({ recibo, etiqueta }) {
         <section className="rc-copia rc-cobro">
             {recibo.anulado && <div className="rc-anulado">ANULADO</div>}
             <header className="rc-header">
-                <img src={MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="rc-logo" />
+                <img src={MEMBRETE_MEDIQUIR.logoVector || MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="rc-logo" />
                 <div className="rc-titular">
                     <div className="rc-ceja">{etiqueta} · Constancia de pago</div>
                     <h1 className="rc-titulo">Recibo de cobro</h1>
@@ -118,7 +118,7 @@ function Copia({ recibo, etiqueta }) {
         <section className="rc-copia">
             {recibo.anulado && <div className="rc-anulado">ANULADO</div>}
             <header className="rc-header">
-                <img src={MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="rc-logo" />
+                <img src={MEMBRETE_MEDIQUIR.logoVector || MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="rc-logo" />
                 <div className="rc-titular">
                     <div className="rc-ceja">{etiqueta}</div>
                     <h1 className="rc-titulo">Recibo</h1>

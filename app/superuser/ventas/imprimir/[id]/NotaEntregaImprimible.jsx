@@ -48,7 +48,7 @@ function Decor() {
                 <polyline fill="none" stroke="#0ea5e9" strokeOpacity="0.09" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round"
                     points="0,880 300,880 330,880 346,862 362,880 400,880 420,892 450,800 480,918 500,880 540,880 566,858 592,880 816,880" />
             </svg>
-            <img src={MEMBRETE_MEDIQUIR.logo} alt="" className="pp-marca" />
+            <img src={MEMBRETE_MEDIQUIR.logoVector || MEMBRETE_MEDIQUIR.logo} alt="" className="pp-marca" />
         </>
     );
 }
@@ -199,7 +199,7 @@ export default function NotaEntregaImprimible({ venta }) {
                                 {primera ? (
                                     <>
                                         <header className="pp-header">
-                                            <img src={MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="pp-logo" />
+                                            <img src={MEMBRETE_MEDIQUIR.logoVector || MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="pp-logo" />
                                             <div className="pp-titular">
                                                 <div className="pp-ceja">{esNotaEntrega ? 'Documento no fiscal' : 'Comprobante no fiscal'}</div>
                                                 <h1 className="pp-titulo">{tituloDocumento}</h1>
@@ -244,7 +244,7 @@ export default function NotaEntregaImprimible({ venta }) {
                                 ) : (
                                     <>
                                         <header className="pp-mini">
-                                            <img src={MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="pp-logo-mini" />
+                                            <img src={MEMBRETE_MEDIQUIR.logoVector || MEMBRETE_MEDIQUIR.logo} alt="Mediquir" className="pp-logo-mini" />
                                             <div className="pp-mini-txt">
                                                 <b>{tituloDocumento} N.º {numeroImpreso}</b>
                                                 <span>{sinCliente ? 'Cliente: ________________' : cliente.nombre} · continuación</span>

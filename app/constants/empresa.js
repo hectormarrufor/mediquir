@@ -5,7 +5,8 @@ export const MEMBRETE_MEDIQUIR = {
     direccion: "CALLE VENEZUELA ENTRE AV. BOLIVAR Y AV. ALONSO, NRO. S/N SECTOR CASCO CENTRAL, CIUDAD OJEDA - ESTADO ZULIA.",
     telefonos: "0414-970.1172 / 0414-1680773",
     email: "mediquirca@gmail.com",
-    logo: "/tenants/mediquir/logo.png" // Asegúrate de tener tu logo real en la carpeta /public de Next.js
+    logo: "/tenants/mediquir/logo.png", // PNG: para los PDF (jsPDF no acepta SVG)
+    logoVector: "/tenants/mediquir/logo-claro.svg" // SVG para pantalla (fondo claro: papel, membrete, marca de agua del POS)
 };
 
 // Datos del AGENTE DE RETENCIÓN tal como salen en el comprobante de retención de IVA que se entrega a los proveedores.
