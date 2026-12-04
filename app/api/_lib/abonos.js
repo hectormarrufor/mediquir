@@ -35,7 +35,10 @@ export async function asegurarCuentaContado({ venta, transaction: t }) {
     if (!venta.clienteId) throw new ErrorAbono('La venta no tiene cliente: no se le puede llevar una cuenta', 409);
     const abonos = await Abono.findAll({ where: { ventaId: venta.id }, attributes: ['montoUsd', 'montoVes'], transaction: t });
     const abonado = abonos.reduce((a, x) => a + Number(venta.moneda === 'BS' ? x.montoVes : x.montoUsd), 0);
-    const total = Number(venta.totalFinal);
+    // La deuda de la factura incluye sus notas de débito (el cliente debe más por ellas)
+    const notas = await NotaFiscal.findAll({ where: { ventaId: venta.id, origen: 'VENTA', tipo: 'DEBITO', estado: 'EMITIDA' }, attributes: ['totalFinal'], transaction: t });
+    const debitos = notas.reduce((a, n) => a + Number(n.totalFinal), 0);
+    const total = Number(venta.totalFinal) + debitos;
     return CuentaPorCobrar.create({
         clienteId: venta.clienteId, ventaId: venta.id, montoTotal: total, saldoPendiente: Math.max(0, r2(total - abonado)),
         moneda: venta.moneda, tasaCambio: Number(venta.tasaCambio) || 1, fechaVencimiento: hoyCaracas(), estado: 'Pendiente',

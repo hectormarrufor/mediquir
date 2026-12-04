@@ -18,7 +18,9 @@ export async function GET() {
         const q = (sql, replacements) => sequelize.query(sql, { type: sequelize.QueryTypes.SELECT, replacements });
         const [retenciones, dicen] = await Promise.all([
             q(`SELECT r.id, r."ventaId", r."facturaAfectada" AS documento, r.fecha, r.estado, r."ivaRetenido"::float AS "ivaRetenidoBs", r."porcentajeRetencion"::float AS pct,
-                      r.comprobante, r."montoDeclarado"::float AS "montoDeclarado", v."numeroControl",
+                      r.comprobante, r."montoDeclarado"::float AS "montoDeclarado", v."numeroControl", r."numeroControlFactura",
+                      COALESCE(r."baseImponible", 0)::float AS "baseImponible", COALESCE(r."montoIva", 0)::float AS "montoIva",
+                      COALESCE(r.alicuota, 16)::float AS alicuota, COALESCE(r."tasaCambio", 1)::float AS "tasaCambio",
                       cl.id AS "clienteId", cl.nombre AS cliente, cl.identificacion AS rif, cl.telefono,
                       vc.id AS "vendedorComisionId", vc.nombre AS "vendedorComision"
                  FROM "RetencionesIva" r JOIN "Ventas" v ON v.id = r."ventaId" LEFT JOIN "Clientes" cl ON cl.id = v."clienteId"

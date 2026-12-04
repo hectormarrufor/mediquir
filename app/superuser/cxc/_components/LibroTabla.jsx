@@ -24,7 +24,10 @@ function formatoVence(f) {
 }
 
 function Abonos({ f, g, acc }) {
-    if (!f.abonos.length) {
+    // Notas de débito (y cualquier nota de crédito que no haya quedado como abono): son movimientos del documento igual que un abono.
+    // La nota de crédito normal ya aparece en la lista de abonos, así que aquí solo se muestran las que no están ahí.
+    const notas = (f.notas || []).filter((n) => n.tipo === 'DEBITO' || !f.abonos.some((a) => String(a.referencia || '').trim() === String(n.numero || '').trim()));
+    if (!f.abonos.length && !notas.length) {
         return (
             <Group gap="sm" py={6} pl={4}>
                 <Text size="xs" c="#5c6675">Sin abonos registrados.</Text>
@@ -33,21 +36,58 @@ function Abonos({ f, g, acc }) {
         );
     }
     return (
-        <Table withRowBorders verticalSpacing={0} horizontalSpacing={6} fz="xs" my={4} style={{ color: '#1a1b1e', background: '#fff' }}>
-            <Table.Thead><Table.Tr><Table.Th w={110}>Fecha</Table.Th><Table.Th w={110} ta="right">Monto</Table.Th><Table.Th w={170}>Método</Table.Th><Table.Th>Referencia</Table.Th><Table.Th>Notas</Table.Th><Table.Th w={64} /></Table.Tr></Table.Thead>
-            <Table.Tbody>
-                {f.abonos.map((a) => (
-                    <Table.Tr key={a.id}>
-                        <Table.Td><CeldaEditable tipo="fecha" valor={a.fecha} formato={fmtFecha} etiqueta={`Fecha del abono de ${f.documento}`} onGuardar={(v) => acc.guardarAbono(f, a, { fecha: v })} /></Table.Td>
-                        <Table.Td><CeldaEditable tipo="numero" valor={a.monto} align="right" formato={usd} etiqueta={`Monto del abono de ${f.documento}`} onGuardar={(v) => acc.guardarAbono(f, a, { monto: v })} color={a.monto < 0 ? '#d9480f' : '#1971c2'} negrita /></Table.Td>
-                        <Table.Td><CeldaEditable valor={a.metodo} etiqueta="Método" onGuardar={(v) => acc.guardarAbono(f, a, { metodo: v })} /></Table.Td>
-                        <Table.Td><CeldaEditable valor={a.referencia} placeholder="Referencia" etiqueta="Referencia" onGuardar={(v) => acc.guardarAbono(f, a, { referencia: v })} /></Table.Td>
-                        <Table.Td><CeldaEditable valor={a.notas} placeholder="Notas" etiqueta="Notas" onGuardar={(v) => acc.guardarAbono(f, a, { notas: v })} /></Table.Td>
-                        <Table.Td ta="center" style={{ whiteSpace: 'nowrap' }}>{!f.manual && a.monto > 0 && <Tooltip label="Recibo de cobro de este abono"><ActionIcon variant="subtle" color="teal" size="sm" onClick={() => acc.recibo(g, a.id)} aria-label={`Recibo de cobro del abono de ${usd(a.monto)}`}><IconReceipt size={14} /></ActionIcon></Tooltip>}<Tooltip label="Borrar este abono"><ActionIcon variant="subtle" color="red" size="sm" onClick={() => acc.borrarAbono(f, a)} aria-label={`Borrar el abono de ${usd(a.monto)}`}><IconTrash size={14} /></ActionIcon></Tooltip></Table.Td>
-                    </Table.Tr>
-                ))}
-            </Table.Tbody>
-        </Table>
+        <Stack gap={0}>
+            {notas.length > 0 && (
+                <Table withRowBorders verticalSpacing={0} horizontalSpacing={6} fz="xs" my={4} style={{ color: '#1a1b1e', background: '#f7fbff' }}>
+                    <Table.Thead><Table.Tr>
+                        <Table.Th w={110}>Fecha</Table.Th><Table.Th w={110} ta="right">Monto</Table.Th><Table.Th w={210}>Documento</Table.Th><Table.Th>Motivo</Table.Th><Table.Th w={140}>Efecto en la deuda</Table.Th>
+                    </Table.Tr></Table.Thead>
+                    <Table.Tbody>
+                        {notas.map((n) => (
+                            <Table.Tr key={n.id}>
+                                <Table.Td><Text fz={12}>{fmtFecha(n.fecha)}</Text></Table.Td>
+                                <Table.Td ta="right">
+                                    <Text fz={12} fw={800} c={n.diferencial ? '#5c6675' : n.tipo === 'DEBITO' ? '#c92a2a' : '#2f9e44'} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                        {n.diferencial ? usd(n.monto) : n.tipo === 'DEBITO' ? `+ ${usd(n.monto)}` : `− ${usd(n.monto)}`}
+                                    </Text>
+                                </Table.Td>
+                                <Table.Td>
+                                    <Group gap={6} wrap="nowrap">
+                                        <Badge size="xs" variant="light" color={n.diferencial ? 'gray' : n.tipo === 'DEBITO' ? 'blue' : 'grape'}>
+                                            {n.diferencial ? 'Diferencial' : n.tipo === 'DEBITO' ? 'N. débito' : 'N. crédito'}
+                                        </Badge>
+                                        <Text fz={12} fw={700}>{n.numero}</Text>
+                                    </Group>
+                                </Table.Td>
+                                <Table.Td><Text fz={11.5} c="#5c6675" truncate="end" title={n.motivo}>{n.motivo || '—'}</Text></Table.Td>
+                                <Table.Td>
+                                    <Text fz={11.5} c={n.diferencial ? '#5c6675' : n.tipo === 'DEBITO' ? '#c92a2a' : '#2f9e44'}>
+                                        {n.diferencial ? 'No suma: ya se pagó la tasa' : n.tipo === 'DEBITO' ? 'Suma a la deuda' : 'Descuenta la deuda'}
+                                    </Text>
+                                </Table.Td>
+                            </Table.Tr>
+                        ))}
+                    </Table.Tbody>
+                </Table>
+            )}
+            {f.abonos.length > 0 && (
+                <Table withRowBorders verticalSpacing={0} horizontalSpacing={6} fz="xs" my={4} style={{ color: '#1a1b1e', background: '#fff' }}>
+                    <Table.Thead><Table.Tr><Table.Th w={110}>Fecha</Table.Th><Table.Th w={110} ta="right">Monto</Table.Th><Table.Th w={170}>Método</Table.Th><Table.Th>Referencia</Table.Th><Table.Th>Notas</Table.Th><Table.Th w={64} /></Table.Tr></Table.Thead>
+                    <Table.Tbody>
+                        {f.abonos.map((a) => (
+                            <Table.Tr key={a.id}>
+                                <Table.Td><CeldaEditable tipo="fecha" valor={a.fecha} formato={fmtFecha} etiqueta={`Fecha del abono de ${f.documento}`} onGuardar={(v) => acc.guardarAbono(f, a, { fecha: v })} /></Table.Td>
+                                <Table.Td><CeldaEditable tipo="numero" valor={a.monto} align="right" formato={usd} etiqueta={`Monto del abono de ${f.documento}`} onGuardar={(v) => acc.guardarAbono(f, a, { monto: v })} color={a.monto < 0 ? '#d9480f' : '#1971c2'} negrita /></Table.Td>
+                                <Table.Td><CeldaEditable valor={a.metodo} etiqueta="Método" onGuardar={(v) => acc.guardarAbono(f, a, { metodo: v })} /></Table.Td>
+                                <Table.Td><CeldaEditable valor={a.referencia} placeholder="Referencia" etiqueta="Referencia" onGuardar={(v) => acc.guardarAbono(f, a, { referencia: v })} /></Table.Td>
+                                <Table.Td><CeldaEditable valor={a.notas} placeholder="Notas" etiqueta="Notas" onGuardar={(v) => acc.guardarAbono(f, a, { notas: v })} /></Table.Td>
+                                <Table.Td ta="center" style={{ whiteSpace: 'nowrap' }}>{!f.manual && a.monto > 0 && <Tooltip label="Recibo de cobro de este abono"><ActionIcon variant="subtle" color="teal" size="sm" onClick={() => acc.recibo(g, a.id)} aria-label={`Recibo de cobro del abono de ${usd(a.monto)}`}><IconReceipt size={14} /></ActionIcon></Tooltip>}<Tooltip label="Borrar este abono"><ActionIcon variant="subtle" color="red" size="sm" onClick={() => acc.borrarAbono(f, a)} aria-label={`Borrar el abono de ${usd(a.monto)}`}><IconTrash size={14} /></ActionIcon></Tooltip></Table.Td>
+                            </Table.Tr>
+                        ))}
+                    </Table.Tbody>
+                </Table>
+            )}
+        </Stack>
     );
 }
 
@@ -63,7 +103,9 @@ export default function LibroTabla({ grupos, totales, acc, libro }) {
     const conRet = (v) => (v === null || v === undefined ? <Text span c="dimmed">—</Text> : usd(v));
     const estiloRet = (f) => (f.retReal ? { c: 'grape.8', fw: 700 } : { c: 'dimmed', fs: 'italic' });
     const todosAbiertos = grupos.length > 0 && grupos.every((g) => abierto(g.id));
-    const abonosVisibles = (f) => f.abonos.length > 0 && !plegadas.has(f.id);
+    // Se despliega si hay algo que ver: abonos o notas de crédito/débito
+    const movimientos = (f) => f.abonos.length + (f.notas?.length || 0);
+    const abonosVisibles = (f) => movimientos(f) > 0 && !plegadas.has(f.id);
 
     return (
         <Table
@@ -123,7 +165,7 @@ export default function LibroTabla({ grupos, totales, acc, libro }) {
                             <React.Fragment key={f.id}>
                                 <Table.Tr className={classes.filaDoc} data-estado={f.estadoFila}>
                                     <Table.Td ta="center" p={0}>
-                                        <ActionIcon variant="subtle" size="sm" color={f.abonos.length ? 'blue' : 'gray'} disabled={!f.abonos.length} onClick={() => alternarPlegada(f.id)} aria-expanded={abonosVisibles(f)} aria-label={`${abonosVisibles(f) ? 'Esconder' : 'Ver'} los abonos de ${f.documento} (${f.abonos.length})`}>
+                                        <ActionIcon variant="subtle" size="sm" color={movimientos(f) ? 'blue' : 'gray'} disabled={!movimientos(f)} onClick={() => alternarPlegada(f.id)} aria-expanded={abonosVisibles(f)} aria-label={`${abonosVisibles(f) ? 'Esconder' : 'Ver'} los movimientos de ${f.documento} (${movimientos(f)})`}>
                                             {abonosVisibles(f) ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
                                         </ActionIcon>
                                     </Table.Td>
@@ -131,6 +173,18 @@ export default function LibroTabla({ grupos, totales, acc, libro }) {
                                         <Group gap={6} wrap="nowrap" px={4} style={{ overflow: 'hidden' }}>
                                             {f.manual && <Badge size="xs" color="grape" variant="light" style={{ flexShrink: 0 }}>Manual</Badge>}
                                             <NumeroFactura ventaId={f.manual ? null : f.ventaId} size="sm" fw={700} truncate="end">{f.documento}</NumeroFactura>
+                                            {f.notaOrigen && (
+                                                <Tooltip label={`Este cargo nació de la ${f.notaOrigen.tipo === 'DEBITO' ? 'nota de débito' : 'nota de crédito'} ${f.notaOrigen.numero} sobre una factura ya cobrada`}>
+                                                    <Badge size="xs" color={f.notaOrigen.tipo === 'DEBITO' ? 'blue' : 'grape'} variant="filled" style={{ flexShrink: 0 }}>
+                                                        {f.notaOrigen.numero}
+                                                    </Badge>
+                                                </Tooltip>
+                                            )}
+                                            {f.notasDebito > 0 && (
+                                                <Tooltip label={`Incluye ${f.notasDebito.toFixed(2)} de notas de débito en la deuda`}>
+                                                    <Badge size="xs" color="blue" variant="light" style={{ flexShrink: 0 }}>+ND {usd(f.notasDebito)}</Badge>
+                                                </Tooltip>
+                                            )}
                                             {f.abonos.length > 0 && <Text fz={10.5} c="#5c6675" style={{ whiteSpace: 'nowrap' }}>{f.abonos.length} ab.</Text>}
                                             <EstadoDocumento f={f} corto />
                                         </Group>

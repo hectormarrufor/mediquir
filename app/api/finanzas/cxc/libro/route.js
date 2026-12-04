@@ -17,12 +17,12 @@ export async function GET(request) {
     if (acceso.error) return acceso.error;
     try {
         const pagadas = new URL(request.url).searchParams.get('pagadas') === '1';
-        const q = (sql) => sequelize.query(sql, { type: sequelize.QueryTypes.SELECT });
+        const q = (sql, replacements) => sequelize.query(sql, { type: sequelize.QueryTypes.SELECT, replacements });
         const filtro = pagadas ? '' : `WHERE c.estado <> 'Pagado'`;
         const filtroSub = pagadas ? '' : `WHERE estado <> 'Pagado'`;
         const [cuentas, abonos, comisiones, manuales] = await Promise.all([
             q(`SELECT c.id, c."ventaId", c."clienteId", c."montoTotal"::float AS monto, c."saldoPendiente"::float AS saldo, c.moneda::text AS moneda, c."tasaCambio"::float AS tasa,
-                    c."fechaVencimiento" AS vence, c.estado::text AS estado, c.observacion, v."numeroDocumento" AS documento, v."tipoDocumento"::text AS "tipoDoc",
+                    c."fechaVencimiento" AS vence, c.estado::text AS estado, c.observacion, c."notaId", v."numeroDocumento" AS documento, v."tipoDocumento"::text AS "tipoDoc",
                     (COALESCE(v."fechaEmision", v."createdAt") AT TIME ZONE 'America/Caracas')::date AS emision, cl.nombre AS cliente, cl.identificacion AS rif,
                     v."montoIva"::float AS "ivaVenta", v.moneda::text AS "monedaVenta", v."tasaCambio"::float AS "tasaVenta", v."totalFinal"::float AS "totalVenta",
                     (SELECT r.estado FROM "RetencionesIva" r WHERE r."ventaId" = c."ventaId" LIMIT 1) AS "retEstado",
@@ -37,6 +37,23 @@ export async function GET(request) {
             q(`SELECT cv."ventaId", ve.nombre FROM "ComisionesVenta" cv JOIN "VendedoresComision" ve ON ve.id = cv."vendedorId" WHERE cv."ventaId" IS NOT NULL AND cv.concepto = 'FACTURA'`),
             q(`SELECT m.*, c.nombre AS "clienteNombre", c.identificacion AS rif FROM "CuentasManuales" m LEFT JOIN "Clientes" c ON c.id = m."clienteId" ORDER BY m.id`),
         ]);
+        // Notas de crédito y de débito vigentes de esas facturas: en el libro la nota de crédito se ve como un abono, y la de
+        // débito tiene que verse igual (es dinero que el cliente pasa a deber). Se muestran junto a los abonos de cada documento.
+        const ventaIdsNotas = [...new Set(cuentas.map((c) => c.ventaId).filter(Boolean))];
+        const notas = ventaIdsNotas.length ? await q(`SELECT n.id, n."ventaId", n.tipo, n."numeroDocumento" AS numero, n.fecha::text AS fecha, n.motivo,
+                    n."totalFinal"::float AS total, n.moneda::text AS moneda, n."tasaCambio"::float AS tasa,
+                    COALESCE(n."esDiferencial", false) AS diferencial
+               FROM "NotasFiscales" n
+              WHERE n."ventaId" IN (:ventaIdsNotas) AND n.origen = 'VENTA' AND n.estado = 'EMITIDA'
+              ORDER BY n.fecha, n."createdAt"`, { ventaIdsNotas }) : [];
+        const enUsd = (n) => r2(n.moneda === 'USD' ? Number(n.total) : Number(n.total) / (Number(n.tasa) || 1));
+        const notasPorVenta = new Map();
+        const notaPorId = new Map();
+        for (const n of notas) {
+            const fila = { id: n.id, tipo: n.tipo, numero: n.numero, fecha: iso(n.fecha), motivo: n.motivo || '', monto: enUsd(n), diferencial: Boolean(n.diferencial) };
+            (notasPorVenta.get(n.ventaId) || notasPorVenta.set(n.ventaId, []).get(n.ventaId)).push(fila);
+            notaPorId.set(n.id, fila);
+        }
         const abonosPorVenta = new Map();
         for (const a of abonos) (abonosPorVenta.get(a.ventaId) || abonosPorVenta.set(a.ventaId, []).get(a.ventaId)).push({ ...a, fecha: iso(a.fecha) });
         const vendedorPorVenta = new Map();
@@ -57,6 +74,8 @@ export async function GET(request) {
             const real = c.retBs !== null && c.retBs !== undefined;
             const retBs = real ? r2(c.retBs) : esFactura ? r2(ivaBs * 0.75) : null;
             const retUsd = real ? (c.retUsdAbono !== null && c.retUsdAbono !== undefined ? r2(c.retUsdAbono) : r2(retBs / (Number(c.retTasa) || Number(c.tasaVenta) || 1))) : esFactura ? retEsperada : null;
+            const notasFila = notasPorVenta.get(c.ventaId) || [];
+            const notaOrigen = c.notaId ? (notaPorId.get(c.notaId) || null) : null;
             return {
                 retEstado: c.retEstado || null, retEsperada, cierreDeclarado: Boolean(c.cierreDeclarado),
                 retUsd, retBs, retReal: real, totalBs: esFactura || c.tipoDoc === 'NOTA_ENTREGA' ? totalBs : null,
@@ -64,6 +83,11 @@ export async function GET(request) {
                 id: c.id, ventaId: c.ventaId, clienteId: c.clienteId, cliente: c.cliente, rif: c.rif, documento: c.documento, tipoDoc: c.tipoDoc, emision: iso(c.emision), vence,
                 monto, abonado: r2(monto - saldo), saldo, estado: c.estado, vencida: saldo > 0.005 && Boolean(vence) && vence < hoy, observacion: c.observacion || '',
                 vendedor: vendedorPorVenta.get(c.ventaId) || null, abonos: abonosPorVenta.get(c.ventaId) || [],
+                // Notas de crédito y de débito de la factura. La de débito normal suma deuda; la de diferencial cambiario solo
+                // documenta ante el SENIAT los bolívares de la diferencia de tasa (el cliente ya los pagó al pagar más caro).
+                notas: notasFila, notaOrigen,
+                notasDebito: r2(notasFila.filter((n) => n.tipo === 'DEBITO' && !n.diferencial).reduce((a, n) => a + n.monto, 0)),
+                notasDiferencial: r2(notasFila.filter((n) => n.tipo === 'DEBITO' && n.diferencial).reduce((a, n) => a + n.monto, 0)),
             };
         });
         // Cuentas manuales (deudas, préstamos): mismas columnas que una factura; `manual: true` indica a la pantalla qué rutas usar

@@ -548,10 +548,15 @@ export async function PUT(request, { params }) {
 
                 if (flete !== actual) {
                     if (venta.statusPago === 'Pagado') throw new ErrorLogistica('Esta factura ya está pagada: el flete no se puede cambiar', 409);
+                    const totalAntes = Number(venta.totalFinal) || 0;
                     venta.costoFlete = flete;
                     venta.totalFinal = Math.round((Number(venta.subtotal) + Number(venta.montoIva) + flete) * 100) / 100;
                     const cxc = await CuentaPorCobrar.findOne({ where: { ventaId: venta.id }, transaction: t });
-                    if (cxc) { cxc.montoTotal = venta.totalFinal; await cxc.save({ transaction: t }); }
+                    // El monto de la cuenta puede traer notas de débito: se mueve solo la diferencia del flete, no se reescribe entero
+                    if (cxc) {
+                        cxc.montoTotal = Math.round((Number(cxc.montoTotal) + (Number(venta.totalFinal) - totalAntes)) * 100) / 100;
+                        await cxc.save({ transaction: t });
+                    }
                     await venta.save({ transaction: t });
                     await recalcularCobro(venta, t); // el saldo vuelve a ser total - abonos (retención incluida)
                 }

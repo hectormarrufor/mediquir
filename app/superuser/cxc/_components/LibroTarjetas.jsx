@@ -21,7 +21,7 @@ function DatoTarjeta({ titulo, valor, color = '#1a1b1e' }) {
 }
 
 function TarjetaDocumento({ f, g, acc, iniciarPlegada }) {
-    const [verAbonos, setVerAbonos] = useState(() => f.abonos.length > 0 && !iniciarPlegada);
+    const [verAbonos, setVerAbonos] = useState(() => (f.abonos.length + (f.notas?.length || 0)) > 0 && !iniciarPlegada);
     const venc = vencimientoEnPalabras(f.vence, f.saldo, f.dias);
     const colorVenc = venc.tono === 'vencida' ? 'red.8' : venc.tono === 'pronto' ? 'orange.9' : venc.tono === 'pagada' ? 'teal.8' : '#5c6675';
     return (
@@ -68,13 +68,33 @@ function TarjetaDocumento({ f, g, acc, iniciarPlegada }) {
                     flex={f.pagada ? 1 : undefined} size="sm" variant="default" onClick={() => setVerAbonos((v) => !v)} aria-expanded={verAbonos}
                     rightSection={<IconChevronDown size={14} style={{ transform: verAbonos ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }} />}
                 >
-                    {f.abonos.length} abono{f.abonos.length === 1 ? '' : 's'}{f.abonos.length > 0 ? ` · ${dolares(f.abonado)}` : ''}
+                    {f.abonos.length} abono{f.abonos.length === 1 ? '' : 's'}
+                    {(f.notas?.length || 0) > 0 ? ` · ${f.notas.length} nota${f.notas.length === 1 ? '' : 's'}` : ''}
+                    {f.abonos.length > 0 ? ` · ${dolares(f.abonado)}` : ''}
                 </Button>
                 <MenuDocumento f={f} acc={acc} tamano="lg" />
             </Group>
 
             <Collapse in={verAbonos}>
                 <Stack gap={5} mt={8}>
+                    {/* Notas de débito (y las de crédito que no quedaron como abono): movimientos del documento como cualquier abono */}
+                    {(f.notas || []).filter((n) => n.tipo === 'DEBITO' || !f.abonos.some((a) => String(a.referencia || '').trim() === String(n.numero || '').trim())).map((n) => (
+                        <Box key={n.id} px={8} py={6} style={{ background: n.diferencial ? '#f6f7f9' : n.tipo === 'DEBITO' ? '#eef6ff' : '#f7f0fb', border: '1px solid #e1e6ee', borderRadius: 8 }}>
+                            <Group justify="space-between" wrap="nowrap" gap={8}>
+                                <Box style={{ minWidth: 0 }}>
+                                    <Text fz={12.5} fw={700} truncate="end">
+                                        {n.diferencial ? 'Diferencial cambiario' : n.tipo === 'DEBITO' ? 'Nota de débito' : 'Nota de crédito'} {n.numero} · {fmtFecha(n.fecha)}
+                                    </Text>
+                                    <Text fz={11.5} c="#5c6675" truncate="end">
+                                        {n.motivo || (n.diferencial ? 'No altera la deuda en dólares' : n.tipo === 'DEBITO' ? 'Suma a la deuda' : 'Descuenta la deuda')}
+                                    </Text>
+                                </Box>
+                                <Text fz={13.5} fw={800} c={n.diferencial ? '#5c6675' : n.tipo === 'DEBITO' ? 'red.8' : 'teal.8'} style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                                    {n.diferencial ? dolares(n.monto) : n.tipo === 'DEBITO' ? `+${dolares(n.monto)}` : `−${dolares(n.monto)}`}
+                                </Text>
+                            </Group>
+                        </Box>
+                    ))}
                     {!f.abonos.length && <Text fz={12} c="#5c6675">Todavía no tiene abonos registrados.</Text>}
                     {f.abonos.map((a) => (
                         <Group key={a.id} gap={6} wrap="nowrap" align="stretch">

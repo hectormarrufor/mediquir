@@ -10,13 +10,14 @@ import {
 } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-    IconAlertTriangle, IconCircleCheck, IconExternalLink, IconReceiptTax, IconSearch, IconUserDollar, IconUserOff, IconUserQuestion,
+    IconAlertTriangle, IconBrandWhatsapp, IconCircleCheck, IconExternalLink, IconReceiptTax, IconSearch, IconUserDollar, IconUserOff, IconUserQuestion,
 } from '@tabler/icons-react';
 import { useRouter } from 'next/navigation';
 import { EstadoVacio, Esqueleto } from './Piezas';
 import { bolivares, dolares, fmtFecha, sinAcentos } from './utilidades';
 import DatosRetencionModal from '../../ventas/_components/DatosRetencionModal';
 import BuscadorRetenciones from './BuscadorRetenciones';
+import SolicitudRetencionesModal from './SolicitudRetencionesModal';
 
 function FilaCompacta({
     titulo, cliente, subtitulo, cifra, colorCifra = 'navy.9',
@@ -71,7 +72,7 @@ function claveVendedor(r) {
 }
 
 // Retenciones agrupadas: acordeón por vendedor a comisión (y «Sin vendedor a comisión») y, dentro, un acordeón por cliente
-function RetencionesAgrupadas({ lista, abrir, onCompletar }) {
+function RetencionesAgrupadas({ lista, abrir, onCompletar, onSolicitar }) {
     const vendedores = useMemo(() => {
         const m = new Map();
         for (const r of lista) {
@@ -119,7 +120,29 @@ function RetencionesAgrupadas({ lista, abrir, onCompletar }) {
                                                 {c.rif && <Text fz={11} c="dimmed" visibleFrom="sm" style={{ whiteSpace: 'nowrap' }}>{c.rif}</Text>}
                                                 <Badge size="xs" variant="light" color="gray" style={{ flexShrink: 0 }}>{c.items.length}</Badge>
                                             </Group>
-                                            <Text fw={700} fz={12} c="grape.9" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{bolivares(c.total)}</Text>
+                                            <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
+                                                <Text fw={700} fz={12} c="grape.9" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{bolivares(c.total)}</Text>
+                                                {/* Pedir por WhatsApp todas las facturas pendientes de comprobante de este cliente.
+                                                    Va como span (no button) porque el encabezado del acordeón ya es un botón. */}
+                                                <Tooltip label={`Pedir por WhatsApp los comprobantes de ${c.nombre}`} withArrow>
+                                                    <ActionIcon
+                                                        component="span"
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        variant="light"
+                                                        color="teal"
+                                                        size="sm"
+                                                        aria-label={`Pedir por WhatsApp los comprobantes de ${c.nombre}`}
+                                                        onClick={(e) => { e.stopPropagation(); onSolicitar(c); }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onSolicitar(c); }
+                                                        }}
+                                                        style={{ cursor: 'pointer' }}
+                                                    >
+                                                        <IconBrandWhatsapp size={15} />
+                                                    </ActionIcon>
+                                                </Tooltip>
+                                            </Group>
                                         </Group>
                                     </Accordion.Control>
                                     <Accordion.Panel>
@@ -158,6 +181,7 @@ export default function SeguimientoCobros() {
     const router = useRouter();
     const queryClient = useQueryClient();
     const [completando, setCompletando] = useState(null);
+    const [solicitud, setSolicitud] = useState(null); // cliente al que se le van a pedir los comprobantes
     const [filtro, setFiltro] = useState('');
 
     const { data, isLoading, error, refetch } = useQuery({
@@ -231,7 +255,7 @@ export default function SeguimientoCobros() {
                             texto={q ? 'Prueba con otro criterio o borra el filtro.' : 'No hay comprobantes pendientes por cargar.'}
                         />
                     ) : (
-                        <RetencionesAgrupadas key={q} lista={retFiltradas} abrir={abrir} onCompletar={setCompletando} />
+                        <RetencionesAgrupadas key={q} lista={retFiltradas} abrir={abrir} onCompletar={setCompletando} onSolicitar={setSolicitud} />
                     )}
                 </Paper>
 
@@ -279,6 +303,13 @@ export default function SeguimientoCobros() {
                 onClose={() => setCompletando(null)}
                 retencion={completando && { ...completando, ivaRetenidoBs: completando.ivaRetenidoBs, pct: completando.pct }}
                 onListo={alActualizar}
+            />
+
+            <SolicitudRetencionesModal
+                opened={Boolean(solicitud)}
+                onClose={() => setSolicitud(null)}
+                cliente={{ nombre: solicitud?.nombre, rif: solicitud?.rif, telefono: solicitud?.items?.[0]?.telefono }}
+                items={solicitud?.items || []}
             />
         </Stack>
     );
