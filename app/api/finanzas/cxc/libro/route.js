@@ -83,11 +83,9 @@ export async function GET(request) {
                 id: c.id, ventaId: c.ventaId, clienteId: c.clienteId, cliente: c.cliente, rif: c.rif, documento: c.documento, tipoDoc: c.tipoDoc, emision: iso(c.emision), vence,
                 monto, abonado: r2(monto - saldo), saldo, estado: c.estado, vencida: saldo > 0.005 && Boolean(vence) && vence < hoy, observacion: c.observacion || '',
                 vendedor: vendedorPorVenta.get(c.ventaId) || null, abonos: abonosPorVenta.get(c.ventaId) || [],
-                // Notas de crédito y de débito de la factura. La de débito normal suma deuda; la de diferencial cambiario solo
-                // documenta ante el SENIAT los bolívares de la diferencia de tasa (el cliente ya los pagó al pagar más caro).
+                // Notas de crédito y de débito de la factura. Toda nota de débito suma a la deuda (también la de diferencial cambiario)
                 notas: notasFila, notaOrigen,
-                notasDebito: r2(notasFila.filter((n) => n.tipo === 'DEBITO' && !n.diferencial).reduce((a, n) => a + n.monto, 0)),
-                notasDiferencial: r2(notasFila.filter((n) => n.tipo === 'DEBITO' && n.diferencial).reduce((a, n) => a + n.monto, 0)),
+                notasDebito: r2(notasFila.filter((n) => n.tipo === 'DEBITO').reduce((a, n) => a + n.monto, 0)),
             };
         });
         // Cuentas manuales (deudas, préstamos): mismas columnas que una factura; `manual: true` indica a la pantalla qué rutas usar

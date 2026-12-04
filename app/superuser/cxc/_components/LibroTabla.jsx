@@ -47,8 +47,8 @@ function Abonos({ f, g, acc }) {
                             <Table.Tr key={n.id}>
                                 <Table.Td><Text fz={12}>{fmtFecha(n.fecha)}</Text></Table.Td>
                                 <Table.Td ta="right">
-                                    <Text fz={12} fw={800} c={n.diferencial ? '#5c6675' : n.tipo === 'DEBITO' ? '#c92a2a' : '#2f9e44'} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                                        {n.diferencial ? usd(n.monto) : n.tipo === 'DEBITO' ? `+ ${usd(n.monto)}` : `− ${usd(n.monto)}`}
+                                    <Text fz={12} fw={800} c={n.tipo === 'DEBITO' ? '#c92a2a' : '#2f9e44'} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                        {n.tipo === 'DEBITO' ? `+ ${usd(n.monto)}` : `− ${usd(n.monto)}`}
                                     </Text>
                                 </Table.Td>
                                 <Table.Td>
@@ -61,8 +61,8 @@ function Abonos({ f, g, acc }) {
                                 </Table.Td>
                                 <Table.Td><Text fz={11.5} c="#5c6675" truncate="end" title={n.motivo}>{n.motivo || '—'}</Text></Table.Td>
                                 <Table.Td>
-                                    <Text fz={11.5} c={n.diferencial ? '#5c6675' : n.tipo === 'DEBITO' ? '#c92a2a' : '#2f9e44'}>
-                                        {n.diferencial ? 'No suma: ya se pagó la tasa' : n.tipo === 'DEBITO' ? 'Suma a la deuda' : 'Descuenta la deuda'}
+                                    <Text fz={11.5} c={n.tipo === 'DEBITO' ? '#c92a2a' : '#2f9e44'}>
+                                        {n.tipo === 'DEBITO' ? 'Suma a la deuda' : 'Descuenta la deuda'}
                                     </Text>
                                 </Table.Td>
                             </Table.Tr>

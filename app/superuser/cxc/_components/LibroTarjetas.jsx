@@ -79,18 +79,18 @@ function TarjetaDocumento({ f, g, acc, iniciarPlegada }) {
                 <Stack gap={5} mt={8}>
                     {/* Notas de débito (y las de crédito que no quedaron como abono): movimientos del documento como cualquier abono */}
                     {(f.notas || []).filter((n) => n.tipo === 'DEBITO' || !f.abonos.some((a) => String(a.referencia || '').trim() === String(n.numero || '').trim())).map((n) => (
-                        <Box key={n.id} px={8} py={6} style={{ background: n.diferencial ? '#f6f7f9' : n.tipo === 'DEBITO' ? '#eef6ff' : '#f7f0fb', border: '1px solid #e1e6ee', borderRadius: 8 }}>
+                        <Box key={n.id} px={8} py={6} style={{ background: n.tipo === 'DEBITO' ? '#eef6ff' : '#f7f0fb', border: '1px solid #e1e6ee', borderRadius: 8 }}>
                             <Group justify="space-between" wrap="nowrap" gap={8}>
                                 <Box style={{ minWidth: 0 }}>
                                     <Text fz={12.5} fw={700} truncate="end">
                                         {n.diferencial ? 'Diferencial cambiario' : n.tipo === 'DEBITO' ? 'Nota de débito' : 'Nota de crédito'} {n.numero} · {fmtFecha(n.fecha)}
                                     </Text>
                                     <Text fz={11.5} c="#5c6675" truncate="end">
-                                        {n.motivo || (n.diferencial ? 'No altera la deuda en dólares' : n.tipo === 'DEBITO' ? 'Suma a la deuda' : 'Descuenta la deuda')}
+                                        {n.motivo || (n.tipo === 'DEBITO' ? 'Suma a la deuda' : 'Descuenta la deuda')}
                                     </Text>
                                 </Box>
-                                <Text fz={13.5} fw={800} c={n.diferencial ? '#5c6675' : n.tipo === 'DEBITO' ? 'red.8' : 'teal.8'} style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                                    {n.diferencial ? dolares(n.monto) : n.tipo === 'DEBITO' ? `+${dolares(n.monto)}` : `−${dolares(n.monto)}`}
+                                <Text fz={13.5} fw={800} c={n.tipo === 'DEBITO' ? 'red.8' : 'teal.8'} style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                                    {n.tipo === 'DEBITO' ? '+' : '−'}{dolares(n.monto)}
                                 </Text>
                             </Group>
                         </Box>

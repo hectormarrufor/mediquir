@@ -542,9 +542,10 @@ export async function compensarSaldoAFavor({ nota, ventaIds = null, tasa, transa
 }
 
 // ------------------------------------------------------------------ diferencial cambiario (factura emitida a crédito, pagada a otra tasa)
-// La factura se emitió en Bs con la tasa de ese día; cuando el cliente paga, el dólar vale más. El monto en dólares no cambia (no toca la
-// cuenta por cobrar): la nota de débito solo documenta ante el SENIAT la diferencia en bolívares (tasa del pago − tasa de la factura), repartida
-// entre base, exento e IVA en la misma proporción de la factura. Va en bolívares y con la tasa de hoy.
+// La factura se emitió en Bs con la tasa de ese día; cuando el cliente paga, el dólar vale más. La nota documenta ante el SENIAT la
+// diferencia en bolívares (tasa del pago − tasa de la factura), repartida entre base, exento e IVA en la misma proporción de la factura.
+// Va en bolívares y con la tasa de hoy, y SÍ entra a la cuenta por cobrar como cualquier nota de débito: la deuda de la factura queda
+// en factura + notas de débito − notas de crédito, y el pago del cliente se abona contra ese total.
 export const textoDiferencial = (numeroFactura) => `Nota de débito correspondiente a diferencial cambiario que afecta a la factura número ${numeroFactura}`;
 
 /** Cuánto se puede cobrar de diferencial hoy y cómo se reparte. `usdSolicitado` (opcional): tramo de la factura, en dólares, que se está pagando. */
@@ -583,7 +584,7 @@ export async function calcularDiferencial({ venta, tasaHoy, usdSolicitado, trans
     return { ...datos, usd, difTasa, total, baseImponible, exento, iva, puede: true };
 }
 
-/** Emite la nota de débito de diferencial cambiario (fiscal: entra al libro de ventas). No mueve la cuenta por cobrar. */
+/** Emite la nota de débito de diferencial cambiario (fiscal: entra al libro de ventas) y la aplica a la cuenta por cobrar de la factura. */
 export async function emitirNotaDiferencial({ venta, tasaHoy, usdSolicitado, usuarioId = null, transaction: t }) {
     const c = await calcularDiferencial({ venta, tasaHoy, usdSolicitado, transaction: t });
     if (!c.puede) throw new ErrorNota(c.motivoNo || 'No se puede emitir el diferencial', 409);
@@ -603,5 +604,7 @@ export async function emitirNotaDiferencial({ venta, tasaHoy, usdSolicitado, usu
         notaId: nota.id, descripcion: texto, cantidad: 1, precioUnitario: r.monto, aplicaIva: r.aplicaIva,
         porcentajeIva: r.aplicaIva ? REGLAS.alicuotaGeneral : 0, subtotal: r.monto,
     })), { transaction: t });
+    // Igual que cualquier nota de débito: suma a la deuda de la factura en la cuenta por cobrar (y la reabre si ya estaba pagada)
+    await efectosNota({ nota, venta, afectaCxc: true, transaction: t });
     return nota;
 }
