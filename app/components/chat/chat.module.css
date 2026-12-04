@@ -1,3 +1,126 @@
+/* ---------- GLOBOS DEL CHAT DENTRO DEL HEADER ---------- */
+/* Un globo por sala con su imagen (equipo, grupo, privado). La fila se desplaza en horizontal si
+   no caben todos (teléfono), sin barra visible, para que el header no crezca ni empuje el logo. */
+.cabeceraChat {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.cabeceraChat::-webkit-scrollbar {
+    display: none;
+}
+
+.cabeceraBtn {
+    position: relative;
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    background: #25d366;
+    color: #fff;
+    box-shadow: 0 3px 8px rgba(18, 140, 126, 0.28);
+    transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.cabeceraBtn:hover {
+    transform: translateY(-1px) scale(1.05);
+}
+
+.cabeceraBtn:active {
+    transform: scale(0.96);
+}
+
+.cabeceraBtnSecundario {
+    background: #fff;
+    color: #0b1b3d;
+    border: 1px solid rgba(11, 27, 61, 0.12);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+
+.cabeceraBtnGrupo {
+    background: #6d28d9;
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.cabeceraBtnGrupo:hover {
+    background: #5b21b6;
+}
+
+.cabeceraBtnActivo {
+    box-shadow: 0 0 0 2px #0f766e, 0 3px 8px rgba(15, 23, 42, 0.28);
+}
+
+.cabeceraOnline {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #22c55e;
+    border: 2px solid #fff;
+}
+
+.cabeceraBadge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 14px;
+    text-align: center;
+    border: 2px solid #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+@media (max-width: 48em) {
+    .cabeceraChat {
+        gap: 5px;
+        max-width: 44vw;
+        padding: 4px 2px;
+    }
+
+    .cabeceraBtn {
+        width: 30px;
+        height: 30px;
+    }
+
+    .cabeceraBadge {
+        top: -3px;
+        right: -3px;
+        min-width: 16px;
+        height: 16px;
+        line-height: 12px;
+        font-size: 9.5px;
+    }
+
+    .cabeceraOnline {
+        width: 9px;
+        height: 9px;
+    }
+}
+
 .panel {
     position: fixed;
     right: max(18px, env(safe-area-inset-right));

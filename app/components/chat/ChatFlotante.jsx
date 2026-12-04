@@ -141,9 +141,23 @@ export default function ChatFlotante() {
         return () => window.removeEventListener('mediquir:abrir-chat', alAbrir);
     }, [salasData?.salaPredeterminadaId]);
 
-    // Botón del header: abre el chat si está cerrado y lo cierra si ya está abierto.
+    // Globos del header: cada uno abre SU sala; si esa sala ya está abierta, la cierra.
     useEffect(() => {
-        const alAlternar = () => {
+        const alAlternar = (e) => {
+            const sid = Number(e?.detail?.salaId);
+            if (Number.isInteger(sid) && sid > 0) {
+                const yaAbierta = estadoRef.current.abierto
+                    && Number(estadoRef.current.salaActivaId) === sid;
+                if (yaAbierta) {
+                    setAbierto(false);
+                    setPantallaCompleta(false);
+                } else {
+                    setSalaActivaId(sid);
+                    setVistaMovilLista(false);
+                    setAbierto(true);
+                }
+                return;
+            }
             if (estadoRef.current.abierto) {
                 setAbierto(false);
                 setPantallaCompleta(false);
@@ -154,6 +168,19 @@ export default function ChatFlotante() {
         window.addEventListener('mediquir:alternar-chat', alAlternar);
         return () => window.removeEventListener('mediquir:alternar-chat', alAlternar);
     }, []);
+
+    // Los globos del header se pintan con esta información: qué sala está abierta y quién está en línea.
+    useEffect(() => {
+        window.dispatchEvent(new CustomEvent('mediquir:chat-estado', {
+            detail: { abierto, salaActivaId: salaActiva?.id || null },
+        }));
+    }, [abierto, salaActiva?.id]);
+
+    useEffect(() => {
+        window.dispatchEvent(new CustomEvent('mediquir:chat-online', {
+            detail: { ids: [...onlineUserIds] },
+        }));
+    }, [onlineUserIds]);
 
     const marcarLeida = useCallback(async (salaId, ultimoMensajeId = null) => {
         if (!salaId) return;
