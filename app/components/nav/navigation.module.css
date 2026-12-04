@@ -89,21 +89,6 @@
     transform: scale(0.96);
 }
 
-.contextBadge {
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    text-transform: none;
-    border: 1px solid rgba(11, 27, 61, 0.12);
-}
-
-.contextDot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--mantine-color-brand-6);
-    box-shadow: 0 0 0 3px alpha(var(--mantine-color-brand-5), 0.22);
-}
-
 /* ---------- LINKS CENTRALES (escritorio): control segmentado con indicador que se desliza sin solaparse con el logo ---------- */
 .nav {
     position: relative;

@@ -57,20 +57,6 @@ const LayoutMenu = ({ router }) => {
     return (
         <>
             <Group gap="xs" wrap="nowrap">
-                {!clienteId && pathname !== '/' && (
-                    <Button
-                        variant="subtle"
-                        color="navy"
-                        radius="md"
-                        size="sm"
-                        visibleFrom="lg"
-                        leftSection={<IconBuildingStore size={16} stroke={1.8} />}
-                        onClick={() => router.push('/?tienda=1')}
-                    >
-                        Tienda
-                    </Button>
-                )}
-
                 <Button
                     variant={enPanelPrincipal ? 'light' : 'filled'}
                     color="brand"
