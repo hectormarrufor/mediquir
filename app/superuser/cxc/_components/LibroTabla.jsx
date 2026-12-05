@@ -186,6 +186,8 @@ export default function LibroTabla({ grupos, totales, acc, libro }) {
                                                 </Tooltip>
                                             )}
                                             {f.abonos.length > 0 && <Text fz={10.5} c="#5c6675" style={{ whiteSpace: 'nowrap' }}>{f.abonos.length} ab.</Text>}
+                                            {/* En pantallas donde no cabe la columna del vendedor, se ve aquí a quién pertenece la factura */}
+                                            {!grande && f.vendedor && <Text fz={10.5} c="teal.8" fw={600} truncate="end" title={f.vendedor}>{f.vendedor}</Text>}
                                             <EstadoDocumento f={f} corto />
                                         </Group>
                                     </Table.Td>

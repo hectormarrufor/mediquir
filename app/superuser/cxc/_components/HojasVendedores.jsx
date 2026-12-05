@@ -143,8 +143,7 @@ export default function HojasVendedores() {
             <Stack gap={8}>
                 {encabezado}
                 <EstadoVacio icono={IconUserPlus} titulo="Crea el primer vendedor a comisión" texto="Cada vendedor tiene su hoja: sus facturas, los abonos de sus clientes y las comisiones que se le deben." accion={<Button size="sm" leftSection={<IconUserPlus size={16} />} onClick={() => setDialogo({ tipo: 'vendedor' })}>Nuevo vendedor</Button>} />
-                <DialogoClientesVendedor abierto={dialogo?.tipo === 'clientes'} vendedor={actual} vendedores={hoja.vendedores} onCerrar={cerrar} />
-            <DialogoNuevoVendedor abierto={dialogo?.tipo === 'vendedor'} onCerrar={cerrar} onCrear={hoja.crearVendedor} />
+                <DialogoNuevoVendedor abierto={dialogo?.tipo === 'vendedor'} onCerrar={cerrar} onCrear={hoja.crearVendedor} />
             </Stack>
         );
     }
@@ -315,6 +314,9 @@ export default function HojasVendedores() {
             )}
             {dialogo?.tipo === 'cobro' && <CambioDeudaModal cuenta={dialogo.cuenta} onCerrar={(guardado) => { cerrar(); if (guardado) queryClient.invalidateQueries({ queryKey: ['comisiones'] }); }} />}
             <DialogoAgregarLinea abierto={dialogo?.tipo === 'agregar'} inicial={dialogo?.inicial} vendedor={actual} facturas={hoja.facturas} clientes={hoja.clientes} onCerrar={cerrar} onAgregar={hoja.agregar} />
+            {/* La lista de clientes del vendedor: va aquí, junto a los demás diálogos, porque el botón «Clientes (N)» está en la barra
+                de un vendedor ya elegido (antes solo se pintaba en la pantalla de «no hay vendedores» y el botón no hacía nada) */}
+            <DialogoClientesVendedor abierto={dialogo?.tipo === 'clientes'} vendedor={actual} vendedores={hoja.vendedores} onCerrar={cerrar} />
             <DialogoNuevoVendedor abierto={dialogo?.tipo === 'vendedor'} onCerrar={cerrar} onCrear={hoja.crearVendedor} />
             <DialogoEditarVendedor abierto={dialogo?.tipo === 'datos'} vendedor={actual} onCerrar={cerrar} onGuardar={hoja.editarVendedor} />
             <DialogoPrestamo abierto={dialogo?.tipo === 'prestamo'} vendedor={actual} tasa={tasa} acumulado={acumulado} onCerrar={cerrar} onPrestar={hoja.prestar} onBorrar={hoja.borrarPrestamo} onRevertirPago={hoja.revertirPago} onAbonarSuelto={hoja.abonarPrestamo}

@@ -42,6 +42,8 @@ export default function DialogoClientesVendedor({ abierto, vendedor, vendedores 
             const a = r.comisionesAsociadas;
             notifications.show({ color: 'teal', message: a?.facturas ? `${mensaje}. Se asociaron ${a.facturas} cuenta(s) por cobrar a su hoja: comisión de $${Number(a.comisionUsd).toFixed(2)} que irá cobrando a medida que el cliente pague.` : mensaje, autoClose: a?.facturas ? 10000 : 4000 });
             queryClient.invalidateQueries({ queryKey: ['comisiones'] });
+            // El libro de cobranza y el resumen muestran el vendedor de cada factura: se refrescan en el acto para no tener que recargar
+            ['cxc-libro', 'cuentas'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
             ['clientes-de-vendedores', 'clientes-auditoria', 'clientes-pos', 'clientes'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
             setElegido(null);
         } catch (e) { notifications.show({ color: 'red', title: 'No se guardó', message: e.message }); } finally { setTrabajando(false); }
