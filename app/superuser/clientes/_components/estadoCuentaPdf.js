@@ -77,9 +77,12 @@ export function construirPdf({ jsPDF, autoTable, cliente, logo, generado }) {
         y += nota ? 7 : 3;
     };
 
-    // ---- Documentos con saldo
+    // ---- Documentos con saldo (ordenados por número de factura)
+    const pendientesOrdenados = [...ec.pendientes].sort((a, b) =>
+        String(a.numero || '').localeCompare(String(b.numero || ''), 'es', { numeric: true, sensitivity: 'base' })
+    );
     subtitulo('Documentos con saldo', 'Montos en dólares. El saldo ya descuenta abonos, retenciones y notas.');
-    if (!ec.pendientes.length) {
+    if (!pendientesOrdenados.length) {
         doc.setTextColor(...VERDE); doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
         doc.text('Este cliente no tiene saldo pendiente.', M, y + 3);
         y += 10;
@@ -88,7 +91,7 @@ export function construirPdf({ jsPDF, autoTable, cliente, logo, generado }) {
             ...estiloTabla, startY: y,
             head: [['Documento', 'Emisión', 'Vence', 'Estado', 'Total', 'Saldo']],
             body: [
-                ...ec.pendientes.flatMap((p) => [
+                ...pendientesOrdenados.flatMap((p) => [
                     [
                         `${p.numero}${DOC[p.tipoDocumento] ? `\n${DOC[p.tipoDocumento]}` : ''}`, formatearFecha(p.fecha) || '', formatearFecha(p.vence) || '—', p.etiqueta || '',
                         usd(p.total), { content: usd(p.saldo), styles: { fontStyle: 'bold', textColor: p.estado === 'vencido' ? ROJO : [35, 45, 60] } },
