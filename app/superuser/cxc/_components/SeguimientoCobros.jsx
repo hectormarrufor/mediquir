@@ -10,7 +10,7 @@ import {
 } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-    IconAlertTriangle, IconBrandWhatsapp, IconCircleCheck, IconExternalLink, IconReceiptTax, IconSearch, IconUserDollar, IconUserOff, IconUserQuestion,
+    IconAlertTriangle, IconBrandWhatsapp, IconCircleCheck, IconExternalLink, IconFileTypePdf, IconReceiptTax, IconSearch, IconUserDollar, IconUserOff, IconUserQuestion,
 } from '@tabler/icons-react';
 import { useRouter } from 'next/navigation';
 import { EstadoVacio, Esqueleto } from './Piezas';
@@ -18,6 +18,7 @@ import { bolivares, dolares, fmtFecha, sinAcentos } from './utilidades';
 import DatosRetencionModal from '../../ventas/_components/DatosRetencionModal';
 import BuscadorRetenciones from './BuscadorRetenciones';
 import SolicitudRetencionesModal from './SolicitudRetencionesModal';
+import { generarPdfRetencionesPendientes } from './retencionesPendientesPdf';
 
 function FilaCompacta({
     titulo, cliente, subtitulo, cifra, colorCifra = 'navy.9',
@@ -106,7 +107,29 @@ function RetencionesAgrupadas({ lista, abrir, onCompletar, onSolicitar }) {
                                 <Text fw={800} fz={13} truncate="end">{v.nombre}</Text>
                                 <Badge size="xs" variant="light" color="gray" style={{ flexShrink: 0 }}>{v.cantidad}</Badge>
                             </Group>
-                            <Text fw={800} fz={12.5} c="grape.9" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{bolivares(v.total)}</Text>
+                            <Group gap={8} wrap="nowrap">
+                                <Tooltip label={`Descargar PDF de ${v.nombre}`}>
+                                    <ActionIcon
+                                        component="div"
+                                        size="sm"
+                                        variant="light"
+                                        color="grape"
+                                        radius="md"
+                                        aria-label={`Descargar PDF de ${v.nombre}`}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            generarPdfRetencionesPendientes({
+                                                titulo: v.nombre,
+                                                subtitulo: `${v.cantidad} comprobante(s) pendiente(s)`,
+                                                items: v.clientes.flatMap((c) => c.items),
+                                            });
+                                        }}
+                                    >
+                                        <IconFileTypePdf size={15} />
+                                    </ActionIcon>
+                                </Tooltip>
+                                <Text fw={800} fz={12.5} c="grape.9" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{bolivares(v.total)}</Text>
+                            </Group>
                         </Group>
                     </Accordion.Control>
                     <Accordion.Panel>
@@ -121,7 +144,39 @@ function RetencionesAgrupadas({ lista, abrir, onCompletar, onSolicitar }) {
                                                 <Badge size="xs" variant="light" color="gray" style={{ flexShrink: 0 }}>{c.items.length}</Badge>
                                             </Group>
                                             <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
-                                                <Text fw={700} fz={12} c="grape.9" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{bolivares(c.total)}</Text>
+                                                <Tooltip label={`Descargar PDF de ${c.nombre}`} withArrow>
+                                                    <ActionIcon
+                                                        component="span"
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        size="sm"
+                                                        variant="light"
+                                                        color="grape"
+                                                        aria-label={`Descargar PDF de ${c.nombre}`}
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            generarPdfRetencionesPendientes({
+                                                                titulo: c.nombre,
+                                                                subtitulo: [c.rif, v.nombre].filter(Boolean).join(' · '),
+                                                                items: c.items,
+                                                            });
+                                                        }}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter' || e.key === ' ') {
+                                                                e.preventDefault();
+                                                                e.stopPropagation();
+                                                                generarPdfRetencionesPendientes({
+                                                                    titulo: c.nombre,
+                                                                    subtitulo: [c.rif, v.nombre].filter(Boolean).join(' · '),
+                                                                    items: c.items,
+                                                                });
+                                                            }
+                                                        }}
+                                                        style={{ cursor: 'pointer' }}
+                                                    >
+                                                        <IconFileTypePdf size={15} />
+                                                    </ActionIcon>
+                                                </Tooltip>
                                                 {/* Pedir por WhatsApp todas las facturas pendientes de comprobante de este cliente.
                                                     Va como span (no button) porque el encabezado del acordeón ya es un botón. */}
                                                 <Tooltip label={`Pedir por WhatsApp los comprobantes de ${c.nombre}`} withArrow>
@@ -142,6 +197,7 @@ function RetencionesAgrupadas({ lista, abrir, onCompletar, onSolicitar }) {
                                                         <IconBrandWhatsapp size={15} />
                                                     </ActionIcon>
                                                 </Tooltip>
+                                                <Text fw={700} fz={12} c="grape.9" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{bolivares(c.total)}</Text>
                                             </Group>
                                         </Group>
                                     </Accordion.Control>
