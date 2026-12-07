@@ -88,10 +88,13 @@ export function construirPdf({ jsPDF, autoTable, cliente, logo, generado }) {
             ...estiloTabla, startY: y,
             head: [['Documento', 'Emisión', 'Vence', 'Estado', 'Total', 'Saldo']],
             body: [
-                ...ec.pendientes.map((p) => [
-                    `${p.numero}${DOC[p.tipoDocumento] ? `\n${DOC[p.tipoDocumento]}` : ''}`, formatearFecha(p.fecha) || '', formatearFecha(p.vence) || '—', p.etiqueta || '',
-                    usd(p.total), { content: usd(p.saldo), styles: { fontStyle: 'bold', textColor: p.estado === 'vencido' ? ROJO : [35, 45, 60] } },
-                ]),
+                ...ec.pendientes.map((p) => {
+                    const notasTxt = (p.notasCredito || []).map((nc) => `${nc.numero} (-${usd(nc.montoUsd)})`).join('\n');
+                    return [
+                        `${p.numero}${DOC[p.tipoDocumento] ? `\n${DOC[p.tipoDocumento]}` : ''}${notasTxt ? `\n${notasTxt}` : ''}`, formatearFecha(p.fecha) || '', formatearFecha(p.vence) || '—', p.etiqueta || '',
+                        usd(p.total), { content: usd(p.saldo), styles: { fontStyle: 'bold', textColor: p.estado === 'vencido' ? ROJO : [35, 45, 60] } },
+                    ];
+                }),
                 [
                     { content: 'TOTAL ADEUDADO', colSpan: 5, styles: { fontStyle: 'bold', fillColor: AZUL_CLARO } },
                     { content: usd(ec.total), styles: { fontStyle: 'bold', fillColor: AZUL_CLARO, halign: 'right' } },

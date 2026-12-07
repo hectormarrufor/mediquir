@@ -49,10 +49,37 @@ export async function GET(req, { params }) {
         // de la cuenta por cobrar, que ya descuenta abonos, retenciones y notas) y sus últimos pagos
         const hoy = hoyCaracas();
         const abiertas = await ventasDelCliente(cliente.id, { where: { statusDespacho: { [Op.ne]: 'Cancelado' }, statusPago: { [Op.ne]: 'Pagado' } } });
+        const abiertasIds = abiertas.map((v) => v.id);
+        const notasCredRows = abiertasIds.length
+            ? await sequelize.query(
+                `SELECT id, "ventaId", "numeroDocumento", fecha, "abonoId", "afectaCxc"
+                 FROM "NotasFiscales"
+                 WHERE "ventaId" IN (:ids) AND tipo = 'CREDITO' AND origen = 'VENTA' AND estado = 'EMITIDA'`,
+                { replacements: { ids: abiertasIds }, type: sequelize.QueryTypes.SELECT }
+            )
+            : [];
+        const notasPorVenta = new Map();
+        for (const n of notasCredRows) {
+            if (!notasPorVenta.has(n.ventaId)) notasPorVenta.set(n.ventaId, []);
+            notasPorVenta.get(n.ventaId).push(n);
+        }
         const pendientes = abiertas
             .map((v) => {
                 const cobro = estadoCobro(v, hoy);
-                return { id: v.id, numero: v.numeroDocumento, fecha: v.createdAt, tipoDocumento: v.tipoDocumento, total: v.moneda === 'BS' ? Number(v.totalFinal) / (Number(v.tasaCambio) || 1) : Number(v.totalFinal), saldo: cobro.saldo, vence: cobro.vence, estado: cobro.clave, etiqueta: cobro.etiqueta };
+                const notasVenta = notasPorVenta.get(v.id) || [];
+                const notasNoAfectan = new Set(notasVenta.filter((n) => n.afectaCxc === false).map((n) => n.abonoId).filter(Boolean));
+                const notasPorAbono = new Map(notasVenta.filter((n) => n.abonoId && n.afectaCxc !== false).map((n) => [n.abonoId, n]));
+                const notasCredito = (v.abonos || [])
+                    .filter((a) => !notasNoAfectan.has(a.id) && (notasPorAbono.has(a.id) || String(a.metodoPago || '').toLowerCase() === 'nota de crédito'))
+                    .map((a) => {
+                        const nf = notasPorAbono.get(a.id);
+                        return {
+                            numero: nf?.numeroDocumento || a.referencia || 'N/C',
+                            fecha: nf?.fecha || a.fechaPago,
+                            montoUsd: Number(a.montoUsd) || 0,
+                        };
+                    });
+                return { id: v.id, numero: v.numeroDocumento, fecha: v.createdAt, tipoDocumento: v.tipoDocumento, total: v.moneda === 'BS' ? Number(v.totalFinal) / (Number(v.tasaCambio) || 1) : Number(v.totalFinal), saldo: cobro.saldo, vence: cobro.vence, estado: cobro.clave, etiqueta: cobro.etiqueta, notasCredito };
             })
             .filter((p) => p.saldo > 0);
         // Cuentas por cobrar MANUALES del cliente (deudas o facturas del sistema anterior cargadas a mano en Cuentas por cobrar):

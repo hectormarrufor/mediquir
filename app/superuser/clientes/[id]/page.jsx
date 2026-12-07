@@ -47,7 +47,18 @@ function EstadoCuenta({ cliente, router }) {
                                 <Table.Tbody>
                                     {ec.pendientes.map((p) => (
                                         <Table.Tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => router.push(p.manual ? '/superuser/cxc' : `/superuser/ventas/${p.id}`)}>
-                                            <Table.Td fw={700}>{p.numero}</Table.Td>
+                                            <Table.Td fw={700}>
+                                                {p.numero}
+                                                {p.notasCredito?.length > 0 && (
+                                                    <Stack gap={2} mt={2}>
+                                                        {p.notasCredito.map((nc, idx) => (
+                                                            <Text key={idx} size="xs" fw={500} c="teal.8">
+                                                                {nc.numero} (-{fmtUsd(nc.montoUsd)})
+                                                            </Text>
+                                                        ))}
+                                                    </Stack>
+                                                )}
+                                            </Table.Td>
                                             <Table.Td>{formatearFecha(p.fecha)}</Table.Td>
                                             <Table.Td><Text size="sm">{formatearFecha(p.vence) || '—'}</Text><Badge size="xs" variant="light" color={COLOR_COBRO[p.estado] || 'gray'}>{p.etiqueta}</Badge></Table.Td>
                                             <Table.Td ta="right">{fmtUsd(p.total)}</Table.Td>
