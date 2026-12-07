@@ -29,7 +29,14 @@ async function pedir(url, opciones) {
 // Renglones de una nota que en el sistema solo tiene su total (notas migradas): se escriben y deben sumar lo que dice la nota
 function RenglonesAMano({ nota, renglones, onCambio, productos, opciones }) {
     const suma = r2(renglones.reduce((a, r) => a + (Number(r.cantidad) || 0) * (Number(r.precioUnitario) || 0), 0));
-    const diferencia = r2(suma - nota.subtotal);
+    const iva = r2(renglones.reduce((a, r) => a + (r.exento ? 0 : (Number(r.cantidad) || 0) * (Number(r.precioUnitario) || 0) * 0.16), 0));
+    const totalConIva = r2(suma + iva);
+    const objetivo = Number(nota.totalUsd ?? nota.subtotal) || 0;
+    const difConIva = r2(totalConIva - objetivo);
+    const difSinIva = r2(suma - Number(nota.subtotal));
+    const cuadra = Math.abs(difConIva) <= 0.05 || Math.abs(difSinIva) <= 0.01;
+    const diferencia = iva > 0 ? difConIva : difSinIva;
+    const mostrado = iva > 0 ? totalConIva : suma;
     const poner = (clave, cambios) => onCambio(renglones.map((r) => (r.clave === clave ? { ...r, ...cambios } : r)));
     const filtro = ({ search, limit }) => {
         if (!search.trim()) return opciones.slice(0, limit);
@@ -39,8 +46,9 @@ function RenglonesAMano({ nota, renglones, onCambio, productos, opciones }) {
         <Card withBorder radius="md" p="sm">
             <Group justify="space-between" mb={6} wrap="nowrap">
                 <Text size="sm" fw={700}>{nota.numero} <Text span size="xs" c="dimmed">({fechaCorta(nota.fecha)})</Text></Text>
-                <Badge color={Math.abs(diferencia) <= 0.01 ? 'green' : 'orange'} variant="light">
-                    ${nf(suma)} de ${nf(nota.subtotal)}{Math.abs(diferencia) > 0.01 ? ` · ${diferencia > 0 ? 'sobran' : 'faltan'} $${nf(Math.abs(diferencia))}` : ' · cuadra'}
+                <Badge color={cuadra ? 'green' : 'orange'} variant="light">
+                    {iva > 0 ? `$${nf(suma)} + IVA = $${nf(mostrado)}` : `$${nf(mostrado)}`} de ${nf(objetivo)}
+                    {cuadra ? ' · cuadra' : ` · ${diferencia > 0 ? 'sobran' : 'faltan'} $${nf(Math.abs(diferencia))}`}
                 </Badge>
             </Group>
             <Text size="xs" c="dimmed" mb="xs">Esta nota está en el sistema solo con su total. Escribe sus renglones (precio en dólares, sin IVA): deben sumar lo que dice la nota.</Text>

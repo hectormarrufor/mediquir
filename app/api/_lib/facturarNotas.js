@@ -94,6 +94,7 @@ export async function renglonesDeNotas(cargadas, manuales = {}, transaction) {
         const propios = manuales?.[n.id];
         if (!Array.isArray(propios) || !propios.length) throw new ErrorConversion(`${n.numeroDocumento} no tiene renglones en el sistema (solo su total): escríbelos para poder facturarla`, 409);
         let suma = 0;
+        const lineasNota = [];
         for (const m of propios) {
             const cantidad = Number(m.cantidad);
             const precio = Number(m.precioUnitario);
@@ -104,16 +105,20 @@ export async function renglonesDeNotas(cargadas, manuales = {}, transaction) {
             const nombre = producto ? producto.nombre : String(m.nombre || '').trim().slice(0, 250);
             if (!nombre) throw new ErrorConversion(`${n.numeroDocumento}: escribe el nombre del renglón que no está en el inventario`);
             suma += r2(cantidad * precio);
-            lineas.push({
+            const linea = {
                 notaId: n.id, nota: n.numeroDocumento, detalleId: null, productoId: producto?.id || null, codigo: producto?.codigo || null, nombre,
                 cantidad, precioUnitario: precio, porcentajeIva: m.exento ? 0 : (producto ? Number(producto.porcentajeIva) || 0 : REGLAS.alicuotaGeneral),
                 yaSalio: false, stock: producto ? Number(producto.stockAlmacen) || 0 : null,
-            });
+            };
+            lineas.push(linea);
+            lineasNota.push(linea);
         }
-        // La nota sin renglones guarda su base sin IVA (+ exento) en el subtotal: lo escrito tiene que dar exactamente eso
-        const diferencia = r2(suma - Number(n.subtotal));
-        if (Math.abs(diferencia) > 0.01) {
-            throw new ErrorConversion(`Los renglones de ${n.numeroDocumento} suman $${r2(suma).toFixed(2)} y la nota es de $${Number(n.subtotal).toFixed(2)} (${diferencia > 0 ? 'sobran' : 'faltan'} $${Math.abs(diferencia).toFixed(2)})`, 409);
+        // Acepta que los renglones cuadren con el total con IVA de la nota (notas migradas con IVA incluido) o con su subtotal sin IVA
+        const calcNota = calcular(lineasNota);
+        const difTotal = r2(calcNota.totalFinal - Number(n.totalFinal));
+        const difSubtotal = r2(suma - Number(n.subtotal));
+        if (Math.abs(difTotal) > 0.05 && Math.abs(difSubtotal) > 0.01) {
+            throw new ErrorConversion(`Los renglones de ${n.numeroDocumento} suman $${r2(suma).toFixed(2)} ($${calcNota.totalFinal.toFixed(2)} con IVA) y la nota es de $${Number(n.totalFinal).toFixed(2)} (${difTotal > 0 ? 'sobran' : 'faltan'} $${Math.abs(difTotal).toFixed(2)})`, 409);
         }
     }
     return lineas;
