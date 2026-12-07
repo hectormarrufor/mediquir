@@ -199,7 +199,7 @@ export default function HeroSection({ searchQuery, onSearch, onVerCatalogo }) {
                     </h1>
 
                     <p className={classes.heroBajada}>
-                        Material médico-quirúrgico <strong>al mayor y al detal</strong> para clínicas, consultorios y tu hogar.
+                        <strong>Desde 1997</strong> distribuyendo material médico-quirúrgico <strong>al mayor y al detal</strong> para clínicas, consultorios y tu hogar.
                         Precios transparentes en dólares y bolívares a tasa BCV.
                     </p>
 

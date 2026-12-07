@@ -24,12 +24,12 @@ export default function SeccionSeo() {
             <div className={classes.wrap}>
                 <div className={classes.nosotrosGrid}>
                     <div className={`${classes.nosotrosTexto} ${classes.aparece}`}>
-                        <p className={classes.eyebrow}><Pulso /> Distribuidora médica · Ciudad Ojeda, Zulia</p>
+                        <p className={classes.eyebrow}><Pulso /> Distribuidora médica desde 1997 · Ciudad Ojeda, Zulia</p>
                         <h2 id="quienes-somos" className={classes.h2}>
                             Materiales y equipos médico-quirúrgicos <em>para toda Venezuela</em>
                         </h2>
                         <p className={classes.lead}>
-                            {SITIO.nombre} distribuye insumos médicos y equipos quirúrgicos: jeringas, agujas, guantes, mascarillas, catéteres, gasas, drenajes,
+                            Desde 1997, {SITIO.nombre} distribuye insumos médicos y equipos quirúrgicos: jeringas, agujas, guantes, mascarillas, catéteres, gasas, drenajes,
                             circuitos de anestesia y mucho más. Compra en la tienda en línea, escríbenos por WhatsApp o visítanos en {SITIO.ciudad}, estado {SITIO.estado}.
                         </p>
 
