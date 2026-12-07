@@ -19,6 +19,8 @@ export async function GET(req, { params }) {
     if (acceso.error) return acceso.error;
     try {
         const { id } = await params;
+        const pagosDesdeRaw = new URL(req.url).searchParams.get('pagosDesde') || '';
+        const pagosDesde = /^\d{4}-\d{2}-\d{2}$/.test(pagosDesdeRaw) ? pagosDesdeRaw : null;
         const cliente = await Cliente.findByPk(id);
         if (!cliente) return NextResponse.json({ error: 'Cliente no encontrado' }, { status: 404 });
 
@@ -104,8 +106,12 @@ export async function GET(req, { params }) {
         const pagos = await sequelize.query(
             `SELECT a."id", a."fechaPago" AS fecha, a."metodoPago" AS metodo, a."referencia", a."montoUsd"::float AS "montoUsd", a."montoVes"::float AS "montoVes",
                     v."id" AS "ventaId", v."numeroDocumento" AS documento
-             FROM "Abonos" a JOIN "Ventas" v ON v."id" = a."ventaId" WHERE v."clienteId" = :id ORDER BY a."fechaPago" DESC, a."id" DESC LIMIT 15`,
-            { replacements: { id: cliente.id }, type: sequelize.QueryTypes.SELECT }
+             FROM "Abonos" a JOIN "Ventas" v ON v."id" = a."ventaId"
+             WHERE v."clienteId" = :id
+               AND COALESCE(a."metodoPago", '') <> 'Nota de crédito'
+               ${pagosDesde ? 'AND a."fechaPago" >= :pagosDesde' : ''}
+             ORDER BY a."fechaPago" DESC, a."id" DESC LIMIT 15`,
+            { replacements: { id: cliente.id, ...(pagosDesde ? { pagosDesde } : {}) }, type: sequelize.QueryTypes.SELECT }
         );
 
         const credito = await creditoDeCliente(cliente);
@@ -177,6 +183,8 @@ export async function PUT(req, { params }) {
 export async function DELETE(req, { params }) {
     try {
         const { id } = await params;
+        const pagosDesdeRaw = new URL(req.url).searchParams.get('pagosDesde') || '';
+        const pagosDesde = /^\d{4}-\d{2}-\d{2}$/.test(pagosDesdeRaw) ? pagosDesdeRaw : null;
         const cliente = await Cliente.findByPk(id);
 
         if (!cliente) {

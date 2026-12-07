@@ -88,13 +88,20 @@ export function construirPdf({ jsPDF, autoTable, cliente, logo, generado }) {
             ...estiloTabla, startY: y,
             head: [['Documento', 'Emisión', 'Vence', 'Estado', 'Total', 'Saldo']],
             body: [
-                ...ec.pendientes.map((p) => {
-                    const notasTxt = (p.notasCredito || []).map((nc) => `${nc.numero} (-${usd(nc.montoUsd)})`).join('\n');
-                    return [
-                        `${p.numero}${DOC[p.tipoDocumento] ? `\n${DOC[p.tipoDocumento]}` : ''}${notasTxt ? `\n${notasTxt}` : ''}`, formatearFecha(p.fecha) || '', formatearFecha(p.vence) || '—', p.etiqueta || '',
+                ...ec.pendientes.flatMap((p) => [
+                    [
+                        `${p.numero}${DOC[p.tipoDocumento] ? `\n${DOC[p.tipoDocumento]}` : ''}`, formatearFecha(p.fecha) || '', formatearFecha(p.vence) || '—', p.etiqueta || '',
                         usd(p.total), { content: usd(p.saldo), styles: { fontStyle: 'bold', textColor: p.estado === 'vencido' ? ROJO : [35, 45, 60] } },
-                    ];
-                }),
+                    ],
+                    ...(p.notasCredito || []).map((nc) => [
+                        { content: `  N/C ${nc.numero}`, styles: { textColor: VERDE, fontStyle: 'italic' } },
+                        { content: formatearFecha(nc.fecha) || '', styles: { textColor: GRIS } },
+                        { content: '—', styles: { textColor: GRIS } },
+                        { content: 'Nota de crédito', styles: { textColor: VERDE } },
+                        '',
+                        { content: `-${usd(nc.montoUsd)}`, styles: { fontStyle: 'bold', textColor: VERDE } },
+                    ]),
+                ]),
                 [
                     { content: 'TOTAL ADEUDADO', colSpan: 5, styles: { fontStyle: 'bold', fillColor: AZUL_CLARO } },
                     { content: usd(ec.total), styles: { fontStyle: 'bold', fillColor: AZUL_CLARO, halign: 'right' } },
@@ -179,8 +186,9 @@ async function crearDoc(cliente) {
 export const nombreArchivoEstadoCuenta = (cliente) => `estado-de-cuenta-${String(cliente.nombre || cliente.identificacion || cliente.id || 'cliente').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}.pdf`;
 
 // El cliente con su estado de cuenta (documentos con saldo y últimos pagos), tal como lo entrega la ficha
-export async function cargarClienteConEstadoCuenta(id) {
-    const res = await fetch(`/api/clientes/${id}`);
+export async function cargarClienteConEstadoCuenta(id, pagosDesde = '') {
+    const qs = pagosDesde ? `?pagosDesde=${encodeURIComponent(pagosDesde)}` : '';
+    const res = await fetch(`/api/clientes/${id}${qs}`);
     const cuerpo = await res.json().catch(() => null);
     if (!res.ok || !cuerpo) throw new Error(cuerpo?.error || 'No se pudo cargar el estado de cuenta del cliente');
     return cuerpo;

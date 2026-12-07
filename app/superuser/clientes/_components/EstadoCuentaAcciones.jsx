@@ -6,7 +6,7 @@
 //    con resumen nativo legible del estado de cuenta y botones grandes para Descargar PDF (síncrono), Abrir PDF o Compartir por WhatsApp.
 // Los datos se piden al abrir (el estado de cuenta sale siempre al día), así que sirve desde la lista, la ficha y Cuentas por cobrar.
 import React, { useEffect, useRef, useState } from 'react';
-import { ActionIcon, Badge, Box, Button, Drawer, Group, Modal, ScrollArea, SimpleGrid, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, CloseButton, Drawer, Group, Modal, ScrollArea, SimpleGrid, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconBrandWhatsapp, IconDownload, IconExternalLink, IconFileTypePdf, IconPrinter } from '@tabler/icons-react';
@@ -22,6 +22,7 @@ const fmtUsd = (v) => `$${new Intl.NumberFormat('en-US', { minimumFractionDigits
 export default function EstadoCuentaAcciones({ clienteId, variante = 'boton', size = 'xs', color = 'navy.9', fullWidth = false }) {
     const esMovil = useMediaQuery('(max-width: 48em)');
     const [ocupado, setOcupado] = useState(false);
+    const [pagosDesde, setPagosDesde] = useState('');
     const [vista, setVista] = useState(null);       // { cliente, blob, url } mientras la vista previa está abierta
     const [compartir, setCompartir] = useState(null); // el cliente, mientras el modal de WhatsApp está abierto
     const marco = useRef(null);
@@ -29,10 +30,10 @@ export default function EstadoCuentaAcciones({ clienteId, variante = 'boton', si
 
     useEffect(() => () => { if (urlActual.current) URL.revokeObjectURL(urlActual.current); }, []);
 
-    const abrir = async () => {
+    const cargarVista = async (desde = pagosDesde) => {
         setOcupado(true);
         try {
-            const cliente = await cargarClienteConEstadoCuenta(clienteId);
+            const cliente = await cargarClienteConEstadoCuenta(clienteId, desde);
             const blob = await blobEstadoCuenta(cliente);
             const url = URL.createObjectURL(blob);
             if (urlActual.current) URL.revokeObjectURL(urlActual.current);
@@ -41,6 +42,13 @@ export default function EstadoCuentaAcciones({ clienteId, variante = 'boton', si
         } catch (e) {
             notifications.show({ color: 'red', title: 'Estado de cuenta', message: e.message || 'No se pudo generar el estado de cuenta' });
         } finally { setOcupado(false); }
+    };
+
+    const abrir = () => cargarVista(pagosDesde);
+
+    const cambiarPagosDesde = (nuevaFecha) => {
+        setPagosDesde(nuevaFecha);
+        if (vista) cargarVista(nuevaFecha);
     };
 
     const cerrar = () => {
@@ -145,6 +153,15 @@ export default function EstadoCuentaAcciones({ clienteId, variante = 'boton', si
                                 <Text size="sm" c="teal.8" fw={700} ta="center" py="xs">Este cliente no tiene saldo pendiente.</Text>
                             )}
 
+                            <TextInput
+                                type="date"
+                                size="xs"
+                                label="Mostrar pagos recibidos desde"
+                                value={pagosDesde}
+                                onChange={(e) => cambiarPagosDesde(e.currentTarget.value)}
+                                rightSection={pagosDesde ? <CloseButton size="xs" onClick={() => cambiarPagosDesde('')} aria-label="Limpiar fecha" /> : null}
+                            />
+
                             <Stack gap={8} mt={4}>
                                 <Button fullWidth size="md" color="navy.9" leftSection={<IconDownload size={18} />} onClick={descargar}>
                                     Descargar PDF
@@ -165,6 +182,18 @@ export default function EstadoCuentaAcciones({ clienteId, variante = 'boton', si
                 <Modal opened={Boolean(vista)} onClose={cerrar} size="xl" centered title={<Text fw={800}>Estado de cuenta{vista?.cliente?.nombre ? ` · ${vista.cliente.nombre}` : ''}</Text>} onClick={(e) => e.stopPropagation()}>
                     {vista && (
                         <Stack gap="sm">
+                            <Group justify="space-between" align="flex-end" wrap="wrap" gap="xs">
+                                <TextInput
+                                    type="date"
+                                    size="xs"
+                                    label="Mostrar pagos recibidos desde"
+                                    value={pagosDesde}
+                                    onChange={(e) => cambiarPagosDesde(e.currentTarget.value)}
+                                    rightSection={pagosDesde ? <CloseButton size="xs" onClick={() => cambiarPagosDesde('')} aria-label="Limpiar fecha" /> : null}
+                                    style={{ width: 220 }}
+                                />
+                                {ocupado && <Text size="xs" c="dimmed">Actualizando PDF…</Text>}
+                            </Group>
                             <iframe ref={marco} src={vista.url} title="Estado de cuenta" style={{ width: '100%', height: '65vh', border: '1px solid var(--mantine-color-gray-3)', borderRadius: 8 }} />
                             <Group justify="flex-end" gap="xs">
                                 <Button variant="default" leftSection={<IconPrinter size={16} />} onClick={imprimir}>Imprimir</Button>
