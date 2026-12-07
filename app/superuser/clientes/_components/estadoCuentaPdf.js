@@ -97,12 +97,20 @@ export function construirPdf({ jsPDF, autoTable, cliente, logo, generado }) {
                         usd(p.total), { content: usd(p.saldo), styles: { fontStyle: 'bold', textColor: p.estado === 'vencido' ? ROJO : [35, 45, 60] } },
                     ],
                     ...(p.notasCredito || []).map((nc) => [
-                        { content: `  N/C ${nc.numero}`, styles: { textColor: VERDE, fontStyle: 'italic' } },
+                        { content: `  ${nc.numero}`, styles: { textColor: VERDE, fontStyle: 'italic' } },
                         { content: formatearFecha(nc.fecha) || '', styles: { textColor: GRIS } },
                         { content: '—', styles: { textColor: GRIS } },
-                        { content: 'Nota de crédito', styles: { textColor: VERDE } },
-                        '',
+                        { content: 'Nota de crédito (aplicada)', styles: { textColor: VERDE } },
                         { content: `-${usd(nc.montoUsd)}`, styles: { fontStyle: 'bold', textColor: VERDE } },
+                        { content: '—', styles: { textColor: GRIS, halign: 'right' } },
+                    ]),
+                    ...(p.notasDebito || []).map((nd) => [
+                        { content: `  ${nd.numero}`, styles: { textColor: ROJO, fontStyle: 'italic' } },
+                        { content: formatearFecha(nd.fecha) || '', styles: { textColor: GRIS } },
+                        { content: '—', styles: { textColor: GRIS } },
+                        { content: 'Nota de débito (sumada)', styles: { textColor: ROJO } },
+                        { content: `+${usd(nd.montoUsd)}`, styles: { fontStyle: 'bold', textColor: ROJO } },
+                        { content: '—', styles: { textColor: GRIS, halign: 'right' } },
                     ]),
                 ]),
                 [

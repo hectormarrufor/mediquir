@@ -52,16 +52,16 @@ export async function GET(req, { params }) {
         const hoy = hoyCaracas();
         const abiertas = await ventasDelCliente(cliente.id, { where: { statusDespacho: { [Op.ne]: 'Cancelado' }, statusPago: { [Op.ne]: 'Pagado' } } });
         const abiertasIds = abiertas.map((v) => v.id);
-        const notasCredRows = abiertasIds.length
+        const notasRows = abiertasIds.length
             ? await sequelize.query(
-                `SELECT id, "ventaId", "numeroDocumento", fecha, "abonoId", "afectaCxc"
+                `SELECT id, "ventaId", tipo, "numeroDocumento", fecha, "abonoId", "afectaCxc", "totalFinal"::float AS "totalFinal", moneda, "tasaCambio"::float AS "tasaCambio"
                  FROM "NotasFiscales"
-                 WHERE "ventaId" IN (:ids) AND tipo = 'CREDITO' AND origen = 'VENTA' AND estado = 'EMITIDA'`,
+                 WHERE "ventaId" IN (:ids) AND tipo IN ('CREDITO', 'DEBITO') AND origen = 'VENTA' AND estado = 'EMITIDA'`,
                 { replacements: { ids: abiertasIds }, type: sequelize.QueryTypes.SELECT }
             )
             : [];
         const notasPorVenta = new Map();
-        for (const n of notasCredRows) {
+        for (const n of notasRows) {
             if (!notasPorVenta.has(n.ventaId)) notasPorVenta.set(n.ventaId, []);
             notasPorVenta.get(n.ventaId).push(n);
         }
@@ -69,8 +69,8 @@ export async function GET(req, { params }) {
             .map((v) => {
                 const cobro = estadoCobro(v, hoy);
                 const notasVenta = notasPorVenta.get(v.id) || [];
-                const notasNoAfectan = new Set(notasVenta.filter((n) => n.afectaCxc === false).map((n) => n.abonoId).filter(Boolean));
-                const notasPorAbono = new Map(notasVenta.filter((n) => n.abonoId && n.afectaCxc !== false).map((n) => [n.abonoId, n]));
+                const notasNoAfectan = new Set(notasVenta.filter((n) => n.tipo === 'CREDITO' && n.afectaCxc === false).map((n) => n.abonoId).filter(Boolean));
+                const notasPorAbono = new Map(notasVenta.filter((n) => n.tipo === 'CREDITO' && n.abonoId && n.afectaCxc !== false).map((n) => [n.abonoId, n]));
                 const notasCredito = (v.abonos || [])
                     .filter((a) => !notasNoAfectan.has(a.id) && (notasPorAbono.has(a.id) || String(a.metodoPago || '').toLowerCase() === 'nota de crédito'))
                     .map((a) => {
@@ -81,7 +81,14 @@ export async function GET(req, { params }) {
                             montoUsd: Number(a.montoUsd) || 0,
                         };
                     });
-                return { id: v.id, numero: v.numeroDocumento, fecha: v.createdAt, tipoDocumento: v.tipoDocumento, total: v.moneda === 'BS' ? Number(v.totalFinal) / (Number(v.tasaCambio) || 1) : Number(v.totalFinal), saldo: cobro.saldo, vence: cobro.vence, estado: cobro.clave, etiqueta: cobro.etiqueta, notasCredito };
+                const notasDebito = notasVenta
+                    .filter((n) => n.tipo === 'DEBITO')
+                    .map((n) => ({
+                        numero: n.numeroDocumento,
+                        fecha: n.fecha,
+                        montoUsd: n.moneda === 'BS' ? Number(n.totalFinal) / (Number(n.tasaCambio) || 1) : Number(n.totalFinal),
+                    }));
+                return { id: v.id, numero: v.numeroDocumento, fecha: v.createdAt, tipoDocumento: v.tipoDocumento, total: v.moneda === 'BS' ? Number(v.totalFinal) / (Number(v.tasaCambio) || 1) : Number(v.totalFinal), saldo: cobro.saldo, vence: cobro.vence, estado: cobro.clave, etiqueta: cobro.etiqueta, notasCredito, notasDebito };
             })
             .filter((p) => p.saldo > 0);
         // Cuentas por cobrar MANUALES del cliente (deudas o facturas del sistema anterior cargadas a mano en Cuentas por cobrar):
