@@ -41,6 +41,7 @@ import BarraBorrador from '@/app/components/ui/BarraBorrador';
 const FacturarNotasModal = dynamic(() => import('../_components/FacturarNotasModal'), { ssr: false });
 const CorregirFacturaModal = dynamic(() => import('../_components/CorregirFacturaModal'), { ssr: false });
 const GestionNcEmpaqueModal = dynamic(() => import('../_components/GestionNcEmpaqueModal'), { ssr: false });
+const DiferencialCambiarioModal = dynamic(() => import('../_components/DiferencialCambiarioModal'), { ssr: false });
 
 const fmtBsNum = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 
@@ -122,7 +123,8 @@ export default function DetallePedidoMayorPage() {
 
     const formEmpacar = useForm({ initialValues: { empacadorId: '', etiquetadorId: '' } });
     const formDespacho = useForm({ initialValues: { quienRetira: '', fechaHoraRetiro: aInputFechaHora(), costoFlete: 0 } });
-    const formAbono = useForm({ initialValues: { montoAbono: 0, metodoPago: 'Transferencia', referencia: '', monedaAbono: 'USD', retuvo: false, cierra: false } });
+    const formAbono = useForm({ initialValues: { montoAbono: 0, metodoPago: 'Transferencia', referencia: '', monedaAbono: 'USD', retuvo: false, cierra: false, diferencialPendiente: false } });
+    const [abrirDifTrasAbono, setAbrirDifTrasAbono] = useState(false);
 
     const borradorEmpacar = useBorradorMantineForm({ clave: `venta-${params.id}-empacar`, form: formEmpacar, habilitado: modalEmpacar });
     const borradorDespacho = useBorradorMantineForm({ clave: `venta-${params.id}-despacho`, form: formDespacho, habilitado: modalDespacho });
@@ -235,9 +237,14 @@ export default function DetallePedidoMayorPage() {
             tasaCambioAbono: precioBCV,
             retencion: values.retuvo && puedeRetener,
             cierraFactura: values.cierra,
+            diferencialPendiente: Boolean(values.diferencialPendiente) && pedido.tipoDocumento === 'FACTURA',
         }, setModalAbono, 'Abono registrado y saldo actualizado.').then((d) => {
+            queryClient.invalidateQueries({ queryKey: ['cxc-diferenciales'] });
             if (d?.abonoId && !/retenci|nota de cr/i.test(String(values.metodoPago || ''))) {
                 setOfertaRecibo({ abonoId: d.abonoId, resumen: `Abono registrado en ${pedido.numeroDocumento}.` });
+            }
+            if (values.diferencialPendiente && pedido.tipoDocumento === 'FACTURA') {
+                setAbrirDifTrasAbono(true);
             }
         });
     };
@@ -247,7 +254,7 @@ export default function DetallePedidoMayorPage() {
             setModalAbonoCxc(true);
             return;
         }
-        formAbono.setValues({ montoAbono: saldoCuenta, metodoPago: 'Transferencia', referencia: '', monedaAbono: monedaCuenta, retuvo: false, cierra: false });
+        formAbono.setValues({ montoAbono: saldoCuenta, metodoPago: 'Transferencia', referencia: '', monedaAbono: monedaCuenta, retuvo: false, cierra: false, diferencialPendiente: false });
         setModalAbono(true);
     };
 
@@ -1333,6 +1340,18 @@ export default function DetallePedidoMayorPage() {
                             label="El cliente indica que con este pago cierra la factura"
                             description="Si aún queda diferencia, pasa a «Dicen que pagaron completo» en Cuentas por cobrar."
                         />
+                        {pedido.tipoDocumento === 'FACTURA' && (
+                            <Switch
+                                color="indigo"
+                                fw={700}
+                                checked={formAbono.values.diferencialPendiente}
+                                onChange={(e) => formAbono.setFieldValue('diferencialPendiente', e.currentTarget.checked)}
+                                label={precioBCV > Number(pedido.tasaCambio || 0)
+                                    ? `Queda pendiente de pago el diferencial cambiario (tasa ${Number(pedido.tasaCambio || 0).toFixed(2)} → ${Number(precioBCV).toFixed(2)})`
+                                    : 'Marcar factura como pendiente de diferencial cambiario'}
+                                description="La ubica en «Diferencial cambiario» de CxC y te permite generar su Nota de Débito."
+                            />
+                        )}
 
                         <Button loading={isSubmitting} type="submit" fullWidth color="green" mt="md" leftSection={<IconCash size={18} />}>
                             Procesar Abono
@@ -1342,10 +1361,20 @@ export default function DetallePedidoMayorPage() {
             </Modal>
 
             {ofertaRecibo && <OfertaReciboAbono abonoId={ofertaRecibo.abonoId} documento={pedido.numeroDocumento} resumen={ofertaRecibo.resumen} onCerrar={() => setOfertaRecibo(null)} />}
+            {abrirDifTrasAbono && !ofertaRecibo && (
+                <DiferencialCambiarioModal
+                    opened
+                    factura={pedido}
+                    onEmitida={() => { refetch(); queryClient.invalidateQueries({ queryKey: ['cxc-diferenciales'] }); }}
+                    onClose={() => setAbrirDifTrasAbono(false)}
+                />
+            )}
             {modalAbonoCxc && cuentaPorCobrar && (
                 <CambioDeudaModal
                     cuenta={{
                         id: cuentaPorCobrar.id,
+                        ventaId: pedido.id,
+                        tasaVenta: Number(pedido.tasaCambio) || 1,
                         documento: pedido.numeroDocumento,
                         cliente: pedido.cliente?.nombre || '',
                         saldo: Number(cuentaPorCobrar.saldoPendiente) || 0,

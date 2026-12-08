@@ -550,14 +550,17 @@ export const textoDiferencial = (numeroFactura) => `Nota de débito correspondie
 
 /** Cuánto se puede cobrar de diferencial hoy y cómo se reparte. `usdSolicitado` (opcional): tramo de la factura, en dólares, que se está pagando. */
 export async function calcularDiferencial({ venta, tasaHoy, usdSolicitado, transaction }) {
-    const tasaFactura = Number(venta.tasaCambio) || 1;
+    const tasaFactura = Number(venta.tasaCambio) || 0;
     const base = { tasaFactura, tasaHoy: Number(tasaHoy) || 0, puede: false, motivoNo: null };
     if (venta.tipoDocumento !== 'FACTURA') return { ...base, motivoNo: 'El diferencial cambiario se emite sobre una factura' };
     if (venta.statusDespacho === 'Cancelado') return { ...base, motivoNo: 'La factura está anulada' };
-    if (venta.moneda !== 'USD') return { ...base, motivoNo: 'La factura está en bolívares: no hay diferencial que cobrar' };
+    if (!(tasaFactura > 0)) return { ...base, motivoNo: 'La factura no tiene tasa de cambio registrada' };
+
+    const esBs = venta.moneda === 'BS';
+    const aUsdDocLocal = (v) => (esBs ? aDolares(Number(v), tasaFactura) : r2(v));
 
     const previas = await NotaFiscal.findAll({ where: { ventaId: venta.id, esDiferencial: true, estado: 'EMITIDA' }, attributes: ['diferencialUsd'], transaction });
-    const totalUsd = r2(venta.totalFinal);
+    const totalUsd = aUsdDocLocal(venta.totalFinal);
     const cubiertoUsd = r2(previas.reduce((a, n) => a + Number(n.diferencialUsd), 0));
     const disponibleUsd = r2(Math.max(0, totalUsd - cubiertoUsd));
     const cxc = await CuentaPorCobrar.findOne({ where: { ventaId: venta.id }, attributes: ['saldoPendiente', 'moneda', 'notaId'], transaction });
@@ -574,10 +577,11 @@ export async function calcularDiferencial({ venta, tasaHoy, usdSolicitado, trans
     if (usd > disponibleUsd + 0.005) return { ...datos, usd, motivoNo: `Solo quedan ${disponibleUsd.toFixed(2)} USD de la factura sin diferencial` };
 
     const detalles = await VentaDetalle.findAll({ where: { ventaId: venta.id }, attributes: ['subtotal', 'aplicaIva'], transaction });
-    const gravadaUsd = detalles.filter((d) => d.aplicaIva).reduce((a, d) => a + Number(d.subtotal), 0);
-    const f = usd / totalUsd;
+    const gravadaUsd = aUsdDocLocal(detalles.filter((d) => d.aplicaIva).reduce((a, d) => a + Number(d.subtotal), 0));
+    const ivaDocUsd = aUsdDocLocal(venta.montoIva);
+    const f = totalUsd > 0 ? usd / totalUsd : 0;
     const total = r2(usd * difTasa);
-    const iva = Math.min(total, r2(Number(venta.montoIva) * f * difTasa));
+    const iva = Math.min(total, r2(ivaDocUsd * f * difTasa));
     const baseImponible = iva > 0 ? Math.min(r2(total - iva), r2(gravadaUsd * f * difTasa)) : 0;
     const exento = r2(total - baseImponible - iva);
     if (!(total > 0)) return { ...datos, usd, motivoNo: 'La diferencia es menor a un céntimo' };

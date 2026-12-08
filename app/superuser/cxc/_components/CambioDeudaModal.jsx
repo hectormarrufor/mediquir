@@ -6,8 +6,10 @@ import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { IconInfoCircle } from '@tabler/icons-react';
 import { fechaCaracas } from '@/app/constants/hora';
+import { useTasaBcv } from '@/hooks/useTasaBcv';
+import DiferencialCambiarioModal from '../../ventas/_components/DiferencialCambiarioModal';
 import { Dialogo } from './Piezas';
-import { dolares } from './utilidades';
+import { bolivares, dolares } from './utilidades';
 import OfertaReciboAbono from './OfertaReciboAbono';
 import classes from './cxc.module.css';
 
@@ -18,6 +20,7 @@ const METODOS_ABONO = ['Zelle', 'Efectivo ($)', 'Transferencia', 'Pago Móvil', 
 //   tipoInicial: 'ABONO' | 'AJUSTE' (desde el menú «Ajustar la deuda») · onCerrar(guardado)
 export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicial = 'ABONO', onCerrar }) {
     const queryClient = useQueryClient();
+    const { tasa: tasaHoy } = useTasaBcv();
     const diferencia = nuevoSaldo === null || nuevoSaldo === undefined ? null : Math.round((cuenta.saldo - Number(nuevoSaldo)) * 100) / 100;
     const [tipo, setTipo] = useState(tipoInicial);
     const [monto, setMonto] = useState('');
@@ -27,11 +30,14 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
     const [notas, setNotas] = useState('');
     const [retuvo, setRetuvo] = useState(false);   // el cliente retuvo el 75 % del IVA de esta factura
     const [cierra, setCierra] = useState(false);   // el cliente dice que con este pago cierra la factura
+    const [diferencialPendiente, setDiferencialPendiente] = useState(false);
     const [oferta, setOferta] = useState(null);    // abono recién asentado: se ofrece imprimir su recibo antes de cerrar
+    const [pasoDiferencial, setPasoDiferencial] = useState(null); // { ventaId, documento } tras guardar si quedó pendiente de diferencial
+    const [abrirNd, setAbrirNd] = useState(false);
 
     useEffect(() => {
         if (!cuenta) return;
-        setFecha(fechaCaracas()); setReferencia(''); setNotas(''); setRetuvo(false); setCierra(false);
+        setFecha(fechaCaracas()); setReferencia(''); setNotas(''); setRetuvo(false); setCierra(false); setDiferencialPendiente(false); setPasoDiferencial(null); setAbrirNd(false);
         if (diferencia !== null) { setTipo(diferencia >= 0 ? 'ABONO' : 'AJUSTE'); setMonto(Math.abs(diferencia)); setMetodo(diferencia >= 0 ? 'Zelle' : 'Ajuste de saldo'); }
         else { setTipo(tipoInicial); setMonto(''); setMetodo(tipoInicial === 'AJUSTE' ? 'Ajuste de saldo' : 'Zelle'); }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -43,7 +49,12 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
             if (!(importe > 0)) throw new Error('Escribe el monto');
             const res = await fetch(cuenta.manual ? `/api/finanzas/cxc/manual/${cuenta.idReal}/abonos` : `/api/finanzas/cxc/${cuenta.id}/abonos`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tipo, monto: tipo === 'AJUSTE' ? -importe : importe, fecha, metodo, referencia, notas, retencion: retuvo && puedeRetener, cierraFactura: cierra && !esAjuste }),
+                body: JSON.stringify({
+                    tipo, monto: tipo === 'AJUSTE' ? -importe : importe, fecha, metodo, referencia, notas,
+                    retencion: retuvo && puedeRetener, cierraFactura: cierra && !esAjuste,
+                    diferencialPendiente: diferencialPendiente && !esAjuste && cuenta.tipoDoc === 'FACTURA',
+                    tasaDiferencial: tasaHoy || null,
+                }),
             });
             const cuerpo = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(cuerpo.error || 'No se pudo registrar');
@@ -53,19 +64,51 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
             const saldo = Number(r.saldo);
             if (r.quedaDebiendo) notifications.show({ color: 'orange', autoClose: 9000, title: 'Ojo: dice que pagó completo y aún debe', message: `${cuenta.documento} queda debiendo ${dolares(saldo)}. Pasó a la lista «Dicen que pagaron completo».` });
             else notifications.show({ color: 'teal', title: tipo === 'AJUSTE' ? 'Ajuste registrado' : 'Abono registrado', message: saldo <= 0.005 ? `${cuenta.documento} quedó cobrada por completo` : `${cuenta.documento}: ahora debe ${dolares(saldo)}` });
-            queryClient.invalidateQueries({ queryKey: ['cxc-libro'] }); queryClient.invalidateQueries({ queryKey: ['cuentas'] });
+            queryClient.invalidateQueries({ queryKey: ['cxc-libro'] }); queryClient.invalidateQueries({ queryKey: ['cuentas'] }); queryClient.invalidateQueries({ queryKey: ['cxc-diferenciales'] });
+            const infoDif = r.diferencialPendiente && (r.ventaId || cuenta.ventaId) ? { ventaId: r.ventaId || cuenta.ventaId, documento: cuenta.documento } : null;
+            if (infoDif) setPasoDiferencial(infoDif);
             // Un abono de verdad (no un ajuste, ni una cuenta manual, ni la retención o la nota de crédito, que no son dinero recibido) ofrece su recibo
             if (tipo === 'ABONO' && !cuenta.manual && r.abono?.id && Number(monto) > 0 && !/retenci|nota de cr/i.test(metodo)) {
                 setOferta({ abonoId: r.abono.id, resumen: `Abono de ${dolares(Number(monto))} a ${cuenta.documento}. ${saldo <= 0.005 ? 'La factura quedó cobrada por completo.' : `Queda debiendo ${dolares(saldo)}.`}` });
                 return;
             }
+            if (infoDif) return;
             onCerrar(true);
         },
         onError: (e) => notifications.show({ color: 'red', title: 'No se guardó', message: e.message }),
     });
 
     if (!cuenta) return null;
-    if (oferta) return <OfertaReciboAbono abonoId={oferta.abonoId} documento={cuenta.documento} resumen={oferta.resumen} onCerrar={() => onCerrar(true)} />;
+    if (abrirNd && pasoDiferencial) {
+        return (
+            <DiferencialCambiarioModal
+                opened
+                factura={{ id: pasoDiferencial.ventaId, numeroDocumento: pasoDiferencial.documento }}
+                onEmitida={() => {
+                    queryClient.invalidateQueries({ queryKey: ['cxc-diferenciales'] });
+                    queryClient.invalidateQueries({ queryKey: ['cxc-libro'] });
+                }}
+                onClose={() => onCerrar(true)}
+            />
+        );
+    }
+    if (oferta) return <OfertaReciboAbono abonoId={oferta.abonoId} documento={cuenta.documento} resumen={oferta.resumen} onCerrar={() => { if (pasoDiferencial) setOferta(null); else onCerrar(true); }} />;
+    if (pasoDiferencial) {
+        return (
+            <Dialogo abierto onCerrar={() => onCerrar(true)} titulo={`Diferencial cambiario · ${pasoDiferencial.documento}`}>
+                <Stack gap="sm">
+                    <Text size="sm">
+                        La factura <b>{pasoDiferencial.documento}</b> quedó marcada como <b>pendiente de pago de diferencial cambiario</b> (puedes consultarla en la pestaña «Diferencial cambiario»).
+                    </Text>
+                    <Text size="sm" c="dimmed">¿Deseas emitir ahora la Nota de Débito por diferencial cambiario?</Text>
+                    <Group justify="flex-end" gap="xs" mt="xs">
+                        <Button variant="default" size="sm" onClick={() => onCerrar(true)}>Dejar pendiente sin emitir N/D</Button>
+                        <Button size="sm" color="indigo" onClick={() => setAbrirNd(true)}>Generar Nota de Débito</Button>
+                    </Group>
+                </Stack>
+            </Dialogo>
+        );
+    }
     const esAjuste = tipo === 'AJUSTE';
     const importe = Number(monto || 0);
     // Retención de IVA: solo en facturas con IVA que todavía no tienen una declarada. El 75 % lo calcula el sistema a la tasa de la factura.
@@ -76,6 +119,11 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
     const parecioRetener = puedeRetener && importe > 0 && Math.abs(importe + cuenta.retEsperada - cuenta.saldo) <= 1;
     const saldoResultante = Math.round((saldoSinRet - (esAjuste ? -importe : importe)) * 100) / 100;
     const pasaDelSaldo = !esAjuste && importe - saldoSinRet > 0.005;
+    const tasaFactura = Number(cuenta.tasaVenta || cuenta.tasa) || 0;
+    const hayDifTasa = tasaHoy > 0 && tasaFactura > 0 && tasaHoy > tasaFactura + 0.01;
+    const difBsEst = hayDifTasa && importe > 0 ? Math.round(importe * (tasaHoy - tasaFactura) * 100) / 100 : 0;
+    const difUsdEst = hayDifTasa && difBsEst > 0 ? Math.round((difBsEst / tasaHoy) * 100) / 100 : 0;
+    const resaltarDif = hayDifTasa && (saldoResultante <= 0.005 || /transferencia|pago m/i.test(metodo));
     return (
         <Dialogo abierto onCerrar={() => onCerrar(false)} titulo={`${esAjuste ? 'Ajustar la deuda' : 'Registrar abono'} · ${cuenta.documento}`}>
             <Stack gap="sm">
@@ -122,6 +170,22 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
                 )}
                 {!esAjuste && !cuenta.manual && (
                     <Switch checked={cierra} onChange={(e) => setCierra(e.currentTarget.checked)} color="teal" fw={700} label="El cliente dice que con este pago cierra la factura" description="Si después de esto todavía queda deuda, pasa a la lista «Dicen que pagaron completo»." />
+                )}
+                {!esAjuste && !cuenta.manual && cuenta.tipoDoc === 'FACTURA' && (
+                    <Box p="xs" style={{ border: `1px solid ${resaltarDif ? '#4c6ef5' : '#d5dbe5'}`, borderRadius: 8, background: resaltarDif ? '#edf2ff' : '#fff' }}>
+                        <Switch
+                            checked={diferencialPendiente}
+                            onChange={(e) => setDiferencialPendiente(e.currentTarget.checked)}
+                            color="indigo"
+                            fw={700}
+                            label={hayDifTasa
+                                ? `Queda pendiente de pago el diferencial cambiario (tasa ${tasaFactura.toFixed(2)} → ${tasaHoy.toFixed(2)})`
+                                : 'Marcar factura como pendiente de diferencial cambiario'}
+                            description={difBsEst > 0
+                                ? `Diferencial estimado sobre este abono: ${bolivares(difBsEst)} (${dolares(difUsdEst)}). Al guardar podrás generar o no la Nota de Débito.`
+                                : 'Ubica esta factura en la pestaña «Diferencial cambiario» y permite generar su Nota de Débito.'}
+                        />
+                    </Box>
                 )}
                 <TextInput label="Notas (opcional)" value={notas} onChange={(e) => setNotas(e.currentTarget.value)} maxLength={250} />
                 {pasaDelSaldo && <Alert color="orange" variant="light" p="xs">El abono es mayor que lo que debe ({dolares(cuenta.saldo)}). Revisa el monto.</Alert>}

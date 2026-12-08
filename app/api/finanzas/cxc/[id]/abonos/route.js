@@ -19,7 +19,8 @@ export async function POST(request, { params }) {
         const b = await request.json();
         const r = await registrarAbonoCxc({
             cuentaId: Number(id), fecha: b.fecha, monto: b.monto, metodo: b.metodo, referencia: b.referencia, notas: b.notas,
-            tipo: b.tipo === 'AJUSTE' ? 'AJUSTE' : 'ABONO', retencion: Boolean(b.retencion), cierraFactura: Boolean(b.cierraFactura), transaction: t,
+            tipo: b.tipo === 'AJUSTE' ? 'AJUSTE' : 'ABONO', retencion: Boolean(b.retencion), cierraFactura: Boolean(b.cierraFactura),
+            diferencialPendiente: Boolean(b.diferencialPendiente), tasaDiferencial: b.tasaDiferencial ? Number(b.tasaDiferencial) : null, transaction: t,
         });
         await t.commit();
         await emitirRealtime('cxc:cambio', {
@@ -34,7 +35,11 @@ export async function POST(request, { params }) {
             } catch (e) { console.error('No se pudo avisar el pago al cliente:', e.message); }
         }
         const saldoUsd = aUsd(r.cuenta.saldoPendiente, r.cuenta.moneda, r.cuenta.tasaCambio);
-        return NextResponse.json({ ok: true, abono: r.abono, saldo: saldoUsd, estado: r.cuenta.estado, retencion: Boolean(r.retencion), quedaDebiendo: Boolean(b.cierraFactura) && saldoUsd > 0.005 }, { status: 201 });
+        return NextResponse.json({
+            ok: true, abono: r.abono, saldo: saldoUsd, estado: r.cuenta.estado,
+            retencion: Boolean(r.retencion), quedaDebiendo: Boolean(b.cierraFactura) && saldoUsd > 0.005,
+            diferencialPendiente: Boolean(b.diferencialPendiente), ventaId: r.cuenta.ventaId,
+        }, { status: 201 });
     } catch (error) {
         if (!t.finished) await t.rollback();
         if (error instanceof ErrorCxc) return NextResponse.json({ error: error.message }, { status: error.status });

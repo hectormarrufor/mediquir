@@ -28,6 +28,7 @@ import { fechaCaracas, desdeInputFechaHora } from '@/app/constants/hora';
 import { numerosAnteriores } from '@/app/constants/documentosAnteriores';
 import { guardarChoferFrecuente } from '../choferes/route';
 import { asegurarColumnasEmpaqueNotas, analizarEmpaqueConNotas, registrarSnapshotEmpaque } from '../../_lib/empaqueNotas';
+import { marcarDiferencialPendiente } from '../../_lib/diferencialPendiente';
 import { emitirRealtime } from '../../_lib/realtime';
 import { normalizarAgenciaEnvio } from '@/app/constants/agencias';
 
@@ -754,7 +755,7 @@ export async function PUT(request, { params }) {
         }
 
         if (accion === 'ABONAR') {
-            const { montoAbono, metodoPago, referencia, monedaAbono, tasaCambioAbono, retencion, cierraFactura } = body;
+            const { montoAbono, metodoPago, referencia, monedaAbono, tasaCambioAbono, retencion, cierraFactura, diferencialPendiente } = body;
 
             // Mismo registro que usan el vínculo de pagos móviles y el pago del cliente B2B: baja el saldo y asienta el ingreso
             // repartido entre "Ingreso por Cobranza" e "IVA Recaudado"
@@ -778,6 +779,10 @@ export async function PUT(request, { params }) {
             if (cierraFactura) {
                 const ultimo = await Abono.findOne({ where: { ventaId: venta.id, metodoPago: { [Op.ne]: 'Retención IVA' } }, order: [['id', 'DESC']], transaction: t });
                 if (ultimo) await ultimo.update({ notas: [ultimo.notas, MARCA_CIERRE].filter(Boolean).join(' ') }, { transaction: t });
+            }
+            if (diferencialPendiente && venta.tipoDocumento === 'FACTURA') {
+                const tasaUsada = Number(tasaCambioAbono) > 0 ? Number(tasaCambioAbono) : Number(venta.tasaCambio);
+                await marcarDiferencialPendiente({ ventaId: venta.id, pendiente: true, tasaRef: tasaUsada, transaction: t });
             }
             await t.commit();
             await emitirRealtime('ventas:cambio', { motivo: 'abono', ventaId: venta.id, afectaCxc: true });

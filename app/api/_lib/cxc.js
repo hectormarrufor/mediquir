@@ -4,6 +4,7 @@ import { generarComisionPorPago, completarComisionAlSaldar } from './comisionesP
 import { registrarAbono, ErrorAbono } from './abonos';
 import { tasaDelDia, tasaVigente } from './tasaBcv';
 import { fechaCaracas } from '@/app/constants/hora';
+import { marcarDiferencialPendiente } from './diferencialPendiente';
 
 const { Abono, CuentaPorCobrar, MovimientoFinanciero, CategoriaFinanciera, Venta } = db;
 
@@ -16,7 +17,7 @@ export const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 // Todo cambio de la deuda de una cuenta por cobrar pasa por un ABONO (o un AJUSTE) registrado: con fecha, monto, método y referencia; nunca se sobrescribe el saldo.
 //   monto > 0: el cliente pagó (baja la deuda) · monto < 0 (solo tipo AJUSTE): sube la deuda (cargo adicional o corrección)
-export async function registrarAbonoCxc({ cuentaId, fecha, monto, metodo, referencia, notas, tipo = 'ABONO', retencion = false, cierraFactura = false, transaction: t }) {
+export async function registrarAbonoCxc({ cuentaId, fecha, monto, metodo, referencia, notas, tipo = 'ABONO', retencion = false, cierraFactura = false, diferencialPendiente = false, tasaDiferencial = null, transaction: t }) {
     const cuenta = await CuentaPorCobrar.findByPk(cuentaId, { transaction: t, lock: t.LOCK.UPDATE });
     if (!cuenta) throw new ErrorCxc('Esa cuenta por cobrar ya no existe', 404);
     const venta = await Venta.findByPk(cuenta.ventaId, { transaction: t, lock: t.LOCK.UPDATE });
@@ -51,6 +52,9 @@ export async function registrarAbonoCxc({ cuentaId, fecha, monto, metodo, refere
             throw e;
         }
         const registrado = await Abono.findOne({ where: { ventaId: venta.id }, order: [['id', 'DESC']], transaction: t });
+        if (diferencialPendiente && venta.tipoDocumento === 'FACTURA') {
+            await marcarDiferencialPendiente({ ventaId: venta.id, pendiente: true, tasaRef: tasaDiferencial || tasa, transaction: t });
+        }
         await cuenta.reload({ transaction: t });
         return { abono: registrado, cuenta, retencion: retencionDeclarada };
     }
@@ -82,6 +86,9 @@ export async function registrarAbonoCxc({ cuentaId, fecha, monto, metodo, refere
     }
     await recalcularCobro(venta, t);
     await completarComisionAlSaldar({ ventaId: venta.id, transaction: t });
+    if (diferencialPendiente && tipo === 'ABONO' && venta.tipoDocumento === 'FACTURA') {
+        await marcarDiferencialPendiente({ ventaId: venta.id, pendiente: true, tasaRef: tasaDiferencial || tasa, transaction: t });
+    }
     await cuenta.reload({ transaction: t });
     return { abono, cuenta, retencion: retencionDeclarada };
 }
