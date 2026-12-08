@@ -67,9 +67,13 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
             queryClient.invalidateQueries({ queryKey: ['cxc-libro'] }); queryClient.invalidateQueries({ queryKey: ['cuentas'] }); queryClient.invalidateQueries({ queryKey: ['cxc-diferenciales'] });
             const infoDif = r.diferencialPendiente && (r.ventaId || cuenta.ventaId) ? { ventaId: r.ventaId || cuenta.ventaId, documento: cuenta.documento } : null;
             if (infoDif) setPasoDiferencial(infoDif);
-            // Un abono de verdad (no un ajuste, ni una cuenta manual, ni la retención o la nota de crédito, que no son dinero recibido) ofrece su recibo
-            if (tipo === 'ABONO' && !cuenta.manual && r.abono?.id && Number(monto) > 0 && !/retenci|nota de cr/i.test(metodo)) {
-                setOferta({ abonoId: r.abono.id, resumen: `Abono de ${dolares(Number(monto))} a ${cuenta.documento}. ${saldo <= 0.005 ? 'La factura quedó cobrada por completo.' : `Queda debiendo ${dolares(saldo)}.`}` });
+            // Un abono de verdad (no un ajuste, ni la retención o la nota de crédito, que no son dinero recibido) ofrece su recibo
+            if (tipo === 'ABONO' && r.abono?.id && Number(monto) > 0 && !/retenci|nota de cr/i.test(metodo)) {
+                setOferta({
+                    abonoId: r.abono.id,
+                    manualCuentaId: cuenta.manual ? cuenta.idReal : null,
+                    resumen: `Abono de ${dolares(Number(monto))} a ${cuenta.documento}. ${saldo <= 0.005 ? 'La cuenta quedó cobrada por completo.' : `Queda debiendo ${dolares(saldo)}.`}`,
+                });
                 return;
             }
             if (infoDif) return;
@@ -92,7 +96,7 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
             />
         );
     }
-    if (oferta) return <OfertaReciboAbono abonoId={oferta.abonoId} documento={cuenta.documento} resumen={oferta.resumen} onCerrar={() => { if (pasoDiferencial) setOferta(null); else onCerrar(true); }} />;
+    if (oferta) return <OfertaReciboAbono abonoId={oferta.abonoId} manualCuentaId={oferta.manualCuentaId} documento={cuenta.documento} resumen={oferta.resumen} onCerrar={() => { if (pasoDiferencial) setOferta(null); else onCerrar(true); }} />;
     if (pasoDiferencial) {
         return (
             <Dialogo abierto onCerrar={() => onCerrar(true)} titulo={`Diferencial cambiario · ${pasoDiferencial.documento}`}>

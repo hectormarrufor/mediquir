@@ -9,7 +9,7 @@ import { IconPrinter } from '@tabler/icons-react';
 import { Dialogo } from './Piezas';
 import { enviar } from './utilidades';
 
-export default function OfertaReciboAbono({ abonoId, documento, resumen, onCerrar }) {
+export default function OfertaReciboAbono({ abonoId, manualCuentaId = null, documento, resumen, onCerrar }) {
     const [generando, setGenerando] = useState(false);
 
     const imprimir = async () => {
@@ -17,7 +17,10 @@ export default function OfertaReciboAbono({ abonoId, documento, resumen, onCerra
         const ventana = window.open('', '_blank');
         setGenerando(true);
         try {
-            const r = await enviar('/api/finanzas/cxc/recibo', 'POST', { abonoIds: [abonoId] });
+            const payload = manualCuentaId
+                ? { manualAbonos: [{ cuentaId: manualCuentaId, abonoId }] }
+                : { abonoIds: [abonoId] };
+            const r = await enviar('/api/finanzas/cxc/recibo', 'POST', payload);
             const url = `/superuser/recibos/${r.id}`;
             if (ventana) ventana.location.href = url; else window.open(url, '_blank');
             notifications.show({ color: 'teal', message: r.yaExistia ? `Recibo N.º ${r.numero} (ya existía)` : `Recibo N.º ${r.numero} generado` });

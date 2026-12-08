@@ -4,6 +4,7 @@ import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../../_lib/acceso';
 import { primerReciboLibre } from '../../../recibos/_lib';
 import { fechaCaracas } from '@/app/constants/hora';
+import { tasaDelDia, tasaVigente } from '../../../_lib/tasaBcv';
 import { numeroALetras } from '@/app/utils/numeroALetras';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
 
@@ -29,7 +30,69 @@ export async function POST(request) {
     if (acceso.error) return acceso.error;
     try {
         const body = await request.json();
+        const manualesReq = Array.isArray(body?.manualAbonos)
+            ? body.manualAbonos.filter((m) => Number.isInteger(Number(m?.cuentaId)) && Number(m?.cuentaId) > 0 && String(m?.abonoId || '').trim())
+            : [];
         const ids = [...new Set((Array.isArray(body?.abonoIds) ? body.abonoIds : []).map(Number))].filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+
+        if (manualesReq.length && !ids.length) {
+            const ordenados = [...manualesReq]
+                .map((m) => ({ cuentaId: Number(m.cuentaId), abonoId: String(m.abonoId).trim() }))
+                .sort((a, b) => a.cuentaId - b.cuentaId || a.abonoId.localeCompare(b.abonoId));
+            const clave = `manual:${ordenados.map((m) => `${m.cuentaId}:${m.abonoId}`).join(',')}`;
+            const previo = await Recibo.findOne({ where: { anulado: false, [db.Sequelize.Op.and]: [db.Sequelize.where(db.Sequelize.literal(`"detalle"->>'clave'`), clave)] } });
+            if (previo) return NextResponse.json({ ...previo.toJSON(), yaExistia: true });
+
+            const cuentaIds = [...new Set(ordenados.map((m) => m.cuentaId))];
+            const cuentas = await sequelize.query(
+                `SELECT m.id, m."clienteId", m."clienteTexto", m.concepto, m.fecha, m.abonos, c.nombre AS "clienteNombre", c.identificacion AS rif
+                   FROM "CuentasManuales" m LEFT JOIN "Clientes" c ON c.id = m."clienteId"
+                  WHERE m.id IN (:cuentaIds)`,
+                { replacements: { cuentaIds }, type: sequelize.QueryTypes.SELECT },
+            );
+            const porCuenta = new Map(cuentas.map((c) => [c.id, c]));
+            const tasaDef = Number(await tasaVigente()) || 1;
+            const filas = [];
+            for (const item of ordenados) {
+                const c = porCuenta.get(item.cuentaId);
+                const ab = c && Array.isArray(c.abonos) ? c.abonos.find((x) => String(x.id) === item.abonoId) : null;
+                if (!c || !ab) return NextResponse.json({ error: 'El abono de la cuenta manual ya no existe' }, { status: 404 });
+                const montoUsd = r2(ab.monto);
+                if (!(montoUsd > 0)) return NextResponse.json({ error: 'No se puede hacer recibo de un ajuste (monto negativo o en cero)' }, { status: 400 });
+                const tasa = Number(await tasaDelDia(ab.fecha).catch(() => null)) || tasaDef;
+                filas.push({
+                    id: ab.id, emision: iso(c.fecha), tipoDoc: 'MANUAL', documento: c.concepto,
+                    clienteId: c.clienteId || c.clienteTexto, cliente: c.clienteNombre || c.clienteTexto || 'Cliente',
+                    rif: c.rif || null, fecha: ab.fecha, metodo: ab.metodo || 'Abono', referencia: ab.referencia || null,
+                    montoUsd, montoBs: r2(montoUsd * tasa),
+                });
+            }
+            if (new Set(filas.map((f) => f.clienteId)).size > 1) return NextResponse.json({ error: 'Los abonos de un recibo deben ser de un solo cliente' }, { status: 400 });
+
+            const cliente = filas[0].cliente || 'Cliente';
+            const totalBs = r2(filas.reduce((t, f) => t + f.montoBs, 0));
+            const totalUsd = r2(filas.reduce((t, f) => t + f.montoUsd, 0));
+            const metodos = unicos(filas.map((f) => f.metodo));
+            const referencias = unicos(filas.map((f) => f.referencia));
+            const fechas = filas.map((f) => iso(f.fecha)).filter(Boolean).sort();
+            const concepto = `PAGO POR ${(metodos.length ? metodos.join(' / ') : 'ABONO').toUpperCase()}${referencias.length ? ` · REF. ${referencias.join(', ')}` : ''}`;
+            const detalle = {
+                clave, manualAbonos: ordenados, totalUsd,
+                lineas: filas.map((f) => ({ abonoId: f.id, emision: f.emision, tipo: 'MAN', documento: f.documento, cliente: f.cliente, montoBs: f.montoBs, montoUsd: f.montoUsd })),
+                pago: { desde: fechas[0] || fechaCaracas(), hasta: fechas[fechas.length - 1] || fechaCaracas(), metodos, referencias },
+                vendedor: null,
+            };
+            const datos = {
+                tipo: 'RECIBIDO_DE', fecha: fechaCaracas(), lugar: 'Ciudad Ojeda', personaNombre: cliente.slice(0, 200), personaIdentificacion: filas[0].rif || null,
+                moneda: 'BS', monto: totalBs, montoLetras: `${numeroALetras(totalBs)} Bolívares`, concepto: concepto.slice(0, 1500),
+                formaPago: formaDe(metodos), referencia: referencias.join(', ').slice(0, 100) || null, banco: null, detalle,
+                creadoPorId: Number(acceso.sesion?.id) || null,
+            };
+            const recibo = await Recibo.create({ ...datos, numero: await primerReciboLibre() });
+            await emitirRealtime('cxc:cambio', { motivo: 'recibo_cxc' });
+            return NextResponse.json(recibo, { status: 201 });
+        }
+
         if (!ids.length) return NextResponse.json({ error: 'Elige al menos un abono' }, { status: 400 });
         if (ids.length > 60) return NextResponse.json({ error: 'Un recibo admite hasta 60 abonos' }, { status: 400 });
         const clave = ids.join(',');
