@@ -49,6 +49,7 @@ const VENDEDOR_API = [
     ['PUT', /^\/api\/clientes\/[^/]+$/],         // solo teléfono, correo y dirección (lo limita la ruta): se completan al hacer una factura
     ['GET', /^\/api\/presupuestos(\/[^/]+)?$/],   // cotizaciones: no son un documento fiscal, cualquier vendedor puede hacerlas
     ['POST', /^\/api\/presupuestos$/],
+    ['PUT', /^\/api\/presupuestos\/[^/]+$/],
     ['GET', /^\/api\/ventas$/],
     ['POST', /^\/api\/ventas$/],
     ['GET', /^\/api\/ventas\/[^/]+$/],
