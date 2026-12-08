@@ -39,9 +39,10 @@ export async function GET(request, { params }) {
         const json = nota.toJSON();
         const ids = [...new Set((json.detalles || []).map((d) => d.productoId).filter(Boolean))];
         if (ids.length) {
-            const productos = await Producto.findAll({ where: { id: ids }, attributes: ['id'], include: [{ model: Marca, as: 'marca', attributes: ['nombre'] }] });
+            const productos = await Producto.findAll({ where: { id: ids }, attributes: ['id', 'codigo'], include: [{ model: Marca, as: 'marca', attributes: ['nombre'] }] });
             const marcas = Object.fromEntries(productos.map((p) => [p.id, p.marca?.nombre]));
-            json.detalles = json.detalles.map((d) => ({ ...d, marcaNombre: marcas[d.productoId] || null }));
+            const codigos = Object.fromEntries(productos.map((p) => [p.id, p.codigo]));
+            json.detalles = json.detalles.map((d) => ({ ...d, marcaNombre: marcas[d.productoId] || null, productoCodigo: codigos[d.productoId] || null }));
         }
         json.aprobacionPendiente = await estaPorAprobar('NOTA', nota.id);
         return NextResponse.json(json);
