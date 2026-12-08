@@ -8,6 +8,9 @@ import db from '../../../models/index.js';
 const { ComisionVenta, Cliente, Venta, Abono, CuentaPorCobrar, sequelize } = db;
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const diaCaracas = (f) => (f ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date(f)) : null);
+const comisionDe = (p) => (p.comisionUsd !== null && p.comisionUsd !== undefined
+    ? Number(p.comisionUsd)
+    : (p.baseUsd !== null && p.baseUsd !== undefined ? r2(Number(p.baseUsd) * (Number(p.porcentaje) || 0) / 100) : null));
 
 /**
  * La factura (o nota de entrega) no tiene línea de vendedor a comisión pero su cliente ES de un vendedor externo (ficha del cliente,
@@ -110,11 +113,14 @@ export async function generarComisionPorPago({ abono, transaction: t }) {
         const baseYa = await ComisionVenta.sum('baseUsd', { where: { vendedorId: p.vendedorId, ventaId: abono.ventaId, concepto: 'ABONO' }, transaction: t });
         const base = p.baseUsd !== null ? Math.min(r2(monto * razon), Math.max(0, r2(Number(p.baseUsd) - Number(baseYa || 0)))) : r2(monto * razon);
         // Tope: entre todos sus pagos, el vendedor nunca cobra más que la comisión de la factura (base sin IVA × %)
+        const comisionPadre = comisionDe(p);
+        if (p.comisionUsd === null && comisionPadre !== null) await p.update({ comisionUsd: comisionPadre }, { transaction: t });
         const previas = await ComisionVenta.sum('comisionUsd', { where: { vendedorId: p.vendedorId, ventaId: abono.ventaId, concepto: 'ABONO' }, transaction: t });
-        const disponible = Math.max(0, r2(Number(p.comisionUsd) - Number(previas || 0)));
+        const calculada = r2(base * pct / 100);
+        const disponible = comisionPadre !== null ? Math.max(0, r2(comisionPadre - Number(previas || 0))) : calculada;
         creadas.push(await ComisionVenta.create({
             vendedorId: p.vendedorId, ventaId: abono.ventaId, concepto: 'ABONO', fecha: abono.fechaPago, documentoTexto: p.documentoTexto || venta?.numeroDocumento || null,
-            clienteTexto: p.clienteTexto || cliente?.nombre || null, montoUsd: -r2(monto), baseUsd: base, porcentaje: pct, comisionUsd: Math.min(r2(base * pct / 100), disponible),
+            clienteTexto: p.clienteTexto || cliente?.nombre || null, montoUsd: -r2(monto), baseUsd: base, porcentaje: pct, comisionUsd: Math.min(calculada, disponible),
             estatusComision: 'PENDIENTE', observacion: `${marca} (${abono.metodoPago || 'pago'})`,
         }, { transaction: t }));
     }
@@ -130,9 +136,11 @@ export async function completarComisionAlSaldar({ ventaId, transaction: t }) {
     if (!cxc || Number(cxc.saldoPendiente) > 0.005) return;
     const padres = await ComisionVenta.findAll({ where: { ventaId, concepto: 'FACTURA' }, transaction: t });
     for (const p of padres) {
+        const comisionPadre = comisionDe(p);
+        if (comisionPadre === null) continue;
         const abonos = await ComisionVenta.findAll({ where: { vendedorId: p.vendedorId, ventaId, concepto: 'ABONO' }, order: [['id', 'DESC']], transaction: t });
         if (!abonos.length) continue; // sin pagos generados, la factura cobrada sin abonos ya cuenta entera
-        const falta = r2(Number(p.comisionUsd) - abonos.reduce((a, x) => a + Number(x.comisionUsd || 0), 0));
+        const falta = r2(comisionPadre - abonos.reduce((a, x) => a + Number(x.comisionUsd || 0), 0));
         const ultima = abonos.find((x) => x.estatusComision === 'PENDIENTE');
         if (falta > 0.004 && ultima) await ultima.update({ comisionUsd: r2(Number(ultima.comisionUsd) + falta) }, { transaction: t });
     }

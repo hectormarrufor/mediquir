@@ -78,11 +78,16 @@ export async function GET() {
             { type: sequelize.QueryTypes.SELECT },
         );
         const por = new Map();
-        for (const l of lineas) (por.get(l.vendedorId) || por.set(l.vendedorId, []).get(l.vendedorId)).push({
-            ...l, montoUsd: l.montoUsd === null ? null : Number(l.montoUsd), baseUsd: l.baseUsd === null ? null : Number(l.baseUsd), porcentaje: l.porcentaje === null ? null : Number(l.porcentaje),
-            comisionUsd: l.comisionUsd === null ? null : Number(l.comisionUsd), fecha: l.fecha ? new Date(l.fecha).toISOString().slice(0, 10) : null,
-            vencimiento: l.vencimiento ? new Date(l.vencimiento).toISOString().slice(0, 10) : null, fechaPagoComision: l.fechaPagoComision ? new Date(l.fechaPagoComision).toISOString().slice(0, 10) : null,
-        });
+        for (const l of lineas) {
+            const base = l.baseUsd === null ? null : Number(l.baseUsd);
+            const pct = l.porcentaje === null ? null : Number(l.porcentaje);
+            const com = l.comisionUsd !== null ? Number(l.comisionUsd) : (base !== null && pct !== null && l.concepto !== 'NOTA' ? r2(base * pct / 100) : null);
+            (por.get(l.vendedorId) || por.set(l.vendedorId, []).get(l.vendedorId)).push({
+                ...l, montoUsd: l.montoUsd === null ? null : Number(l.montoUsd), baseUsd: base, porcentaje: pct,
+                comisionUsd: com, fecha: l.fecha ? new Date(l.fecha).toISOString().slice(0, 10) : null,
+                vencimiento: l.vencimiento ? new Date(l.vencimiento).toISOString().slice(0, 10) : null, fechaPagoComision: l.fechaPagoComision ? new Date(l.fechaPagoComision).toISOString().slice(0, 10) : null,
+            });
+        }
         // Préstamos: movimientos por vendedor (si la migración prestamos-vendedores aún no corrió, se ven como sin préstamos)
         const movs = new Map();
         const pagosPor = new Map();
