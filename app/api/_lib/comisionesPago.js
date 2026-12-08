@@ -105,6 +105,7 @@ export async function generarComisionPorPago({ abono, transaction: t }) {
     const retenido = Number((await Abono.sum('montoUsd', { where: { ventaId: abono.ventaId, metodoPago: 'Retención IVA' }, transaction: t })) || 0);
     const creadas = [];
     for (const p of padres) {
+        if (p.estatusComision === 'PAGADA') continue;
         if (await ComisionVenta.count({ where: { vendedorId: p.vendedorId, ventaId: abono.ventaId, concepto: 'ABONO', observacion: { [db.Sequelize.Op.like]: `${marca}%` } }, transaction: t })) continue;
         const aCobrar = Number(p.montoUsd) - retenido; // lo que el cliente paga en dinero
         const razon = aCobrar > 0.01 && p.baseUsd !== null ? Math.min(1, Number(p.baseUsd) / aCobrar) : 1;
@@ -118,9 +119,11 @@ export async function generarComisionPorPago({ abono, transaction: t }) {
         const previas = await ComisionVenta.sum('comisionUsd', { where: { vendedorId: p.vendedorId, ventaId: abono.ventaId, concepto: 'ABONO' }, transaction: t });
         const calculada = r2(base * pct / 100);
         const disponible = comisionPadre !== null ? Math.max(0, r2(comisionPadre - Number(previas || 0))) : calculada;
+        const comisionFinal = Math.min(calculada, disponible);
+        if (!(comisionFinal > 0)) continue;
         creadas.push(await ComisionVenta.create({
             vendedorId: p.vendedorId, ventaId: abono.ventaId, concepto: 'ABONO', fecha: abono.fechaPago, documentoTexto: p.documentoTexto || venta?.numeroDocumento || null,
-            clienteTexto: p.clienteTexto || cliente?.nombre || null, montoUsd: -r2(monto), baseUsd: base, porcentaje: pct, comisionUsd: Math.min(calculada, disponible),
+            clienteTexto: p.clienteTexto || cliente?.nombre || null, montoUsd: -r2(monto), baseUsd: base, porcentaje: pct, comisionUsd: comisionFinal,
             estatusComision: 'PENDIENTE', observacion: `${marca} (${abono.metodoPago || 'pago'})`,
         }, { transaction: t }));
     }
