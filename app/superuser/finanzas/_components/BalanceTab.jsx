@@ -2,10 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Alert, Badge, Box, Card, Center, Divider, Grid, Group, Paper, ScrollArea, SegmentedControl, SimpleGrid, Skeleton, Stack, Text, ThemeIcon, Title, UnstyledButton } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Card, Center, Divider, Grid, Group, Paper, ScrollArea, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { LineChart, BarChart, DonutChart } from '@mantine/charts';
 import { DatePickerInput } from '@mantine/dates';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { notifications } from '@mantine/notifications';
 import dayjs from 'dayjs';
 import { IconInfoCircle, IconAlertTriangle, IconArrowDownRight, IconArrowUpRight, IconBuildingWarehouse, IconChevronRight, IconPercentage, IconReceiptTax, IconScale, IconUsers, IconWallet } from '@tabler/icons-react';
 import { aBolivares } from '@/app/constants/facturacion';
@@ -82,15 +83,41 @@ function Dona({ filas }) {
 // Balance del periodo: resultado (ingresos - gastos), posición actual, IVA y gráficos
 export default function BalanceTab() {
     const { tasa } = useTasaBcv();
+    const queryClient = useQueryClient();
     const [periodo, setPeriodo] = useState('MES');
     const [rango, setRango] = useState(rangoDe('MES'));
+    const [filtroCategoria, setFiltroCategoria] = useState(null);
+    const [guardandoCategoria, setGuardandoCategoria] = useState(null);
     useEffect(() => { if (periodo !== 'RANGO') setRango(rangoDe(periodo)); }, [periodo]);
 
     const [d1, d2] = rango;
     const listo = Boolean(d1 && d2);
     const desde = listo ? dayjs(d1).format('YYYY-MM-DD') : null;
     const hasta = listo ? dayjs(d2).format('YYYY-MM-DD') : null;
+    useEffect(() => { setFiltroCategoria(null); }, [desde, hasta]);
     const { data, isLoading, error } = useQuery({ queryKey: ['balance', desde, hasta], enabled: listo, queryFn: () => pedirJson(`/api/finanzas/balance?desde=${desde}&hasta=${hasta}`) });
+    const { data: categorias = [] } = useQuery({ queryKey: ['categoriasFinancieras'], queryFn: () => pedirJson('/api/finanzas/categorias'), staleTime: 60_000 });
+    const categoriasGasto = useMemo(() => (categorias || []).filter((c) => c.tipo === 'GASTO'), [categorias]);
+
+    // Cambiar la categoría de un gasto ya registrado, desde el mismo Balance.
+    const cambiarCategoria = async (gasto, categoriaId) => {
+        if (!categoriaId || Number(categoriaId) === Number(gasto.categoriaId)) return;
+        setGuardandoCategoria(gasto.id);
+        try {
+            const res = await fetch(`/api/finanzas/movimientos/${gasto.id}`, {
+                method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ categoriaId }),
+            });
+            const cuerpo = await res.json().catch(() => null);
+            if (!res.ok) throw new Error(cuerpo?.error || 'No se pudo cambiar la categoría');
+            notifications.show({ color: 'teal', message: `Categoría: ${cuerpo.categoria || 'actualizada'}`, autoClose: 2200 });
+            queryClient.invalidateQueries({ queryKey: ['balance'] });
+            queryClient.invalidateQueries({ queryKey: ['movimientos'] });
+        } catch (e) {
+            notifications.show({ color: 'red', title: 'No se pudo categorizar', message: e.message });
+        } finally {
+            setGuardandoCategoria(null);
+        }
+    };
 
     // Hasta ~2 meses se grafica día por día; un rango más largo (p. ej. "Este año") se agrupa por mes.
     // Antes se cortaba en 92 días y "Este año" solo mostraba enero a marzo.
@@ -124,6 +151,11 @@ export default function BalanceTab() {
 
     const k = data?.kpi; const p = data?.posicion; const iva = data?.iva;
     const positivo = (k?.utilidad || 0) >= 0;
+    const gastosTotal = Number(k?.gastos) || 0;
+    const totalMovsGasto = (data?.gastosPorCategoria || []).reduce((a, c) => a + (Number(c.movs) || 0), 0);
+    const gastosDetalle = data?.detalleGastos || [];
+    const gastosFiltrados = filtroCategoria ? gastosDetalle.filter((g) => g.categoria === filtroCategoria) : gastosDetalle;
+    const totalFiltrado = gastosFiltrados.reduce((a, g) => a + (Number(g.montoUsd) || 0), 0);
 
     return (
         <Stack gap="lg">
@@ -169,61 +201,129 @@ export default function BalanceTab() {
                         <BarChart h={240} data={serieMes} dataKey="mes" series={[{ name: 'Ingresos', color: 'teal.6' }, { name: 'Gastos', color: 'red.6' }]} withLegend valueFormatter={(v) => fmtUsd(v)} tickLine="none" />
                     </Tarjeta>
                 </Grid.Col>
-                <Grid.Col span={{ base: 12, md: 6 }}>
-                    <Tarjeta titulo="Gastos por categoría" cargando={isLoading} vacio={!data?.gastosPorCategoria?.length}><Dona filas={data?.gastosPorCategoria || []} /></Tarjeta>
-                </Grid.Col>
-                <Grid.Col span={{ base: 12, md: 6 }}>
-                    <Tarjeta titulo="Ingresos por método de pago" cargando={isLoading} vacio={!data?.porMetodo?.length}><Dona filas={data?.porMetodo || []} /></Tarjeta>
-                </Grid.Col>
-                <Grid.Col span={{ base: 12, md: 6 }}>
-                    <Paper withBorder radius="lg" p="md" h="100%" style={{ boxShadow: 'var(--mm-shadow-card)' }}>
-                        <Group justify="space-between" mb="sm" wrap="nowrap">
-                            <Title order={5} c="navy.9">Gastos de compra</Title>
-                            {!isLoading && (
-                                <Badge color="red" variant="light">
-                                    {(data?.detalleCompras || []).length} · {fmtUsd((data?.detalleCompras || []).reduce((a, x) => a + (Number(x.montoUsd) || 0), 0))}
-                                </Badge>
-                            )}
+                <Grid.Col span={12}>
+                    <Paper withBorder radius="lg" p="md" style={{ boxShadow: 'var(--mm-shadow-card)' }}>
+                        <Group justify="space-between" mb="xs" wrap="wrap" gap="xs">
+                            <Box>
+                                <Title order={5} c="navy.9">Gastos por categoría</Title>
+                                <Text size="xs" c="dimmed">Toca una categoría para filtrar el detalle de abajo. El porcentaje es sobre el total de gastos del periodo.</Text>
+                            </Box>
+                            {!isLoading && <Badge color="red" variant="light">{(data?.gastosPorCategoria || []).length} categorías · {fmtUsd(gastosTotal)}</Badge>}
                         </Group>
-                        {isLoading ? <Skeleton h={220} /> : !(data?.detalleCompras || []).length ? (
-                            <Center h={160}><Text size="sm" c="dimmed">Sin compras registradas en caja en este periodo.</Text></Center>
+                        {isLoading ? <Skeleton h={180} /> : !data?.gastosPorCategoria?.length ? (
+                            <Center h={140}><Text size="sm" c="dimmed">Sin gastos en este periodo.</Text></Center>
                         ) : (
-                            <ScrollArea.Autosize mah={360} offsetScrollbars>
-                                <Stack gap={0}>
-                                    {(data?.detalleCompras || []).map((c, idx) => (
-                                        <React.Fragment key={c.id}>
-                                            {idx > 0 && <Divider color="gray.2" />}
-                                            <UnstyledButton
-                                                component={Link}
-                                                href={`/superuser/compras/${c.facturaCompraId}`}
-                                                py={8}
-                                                px={6}
-                                                style={{ display: 'block', borderRadius: 8 }}
-                                                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--mantine-color-gray-0)'; }}
-                                                onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-                                            >
-                                                <Group justify="space-between" wrap="nowrap" gap="sm">
-                                                    <Box style={{ minWidth: 0 }}>
-                                                        <Text size="sm" fw={700} c="navy.9" lineClamp={1}>{c.proveedor}</Text>
-                                                        <Text size="xs" c="dimmed" lineClamp={1}>
-                                                            {formatearFecha(c.fecha)} · Doc. {c.numeroDocumento} · {c.metodoPago}
-                                                        </Text>
-                                                    </Box>
-                                                    <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
-                                                        <Box ta="right">
-                                                            <Text size="sm" fw={800} c="red.7">−{fmtUsd(c.montoUsd)}</Text>
-                                                            <Text size="xs" c="dimmed">{fmtBs(c.montoVes)}</Text>
+                            <Table.ScrollContainer minWidth={680}>
+                                <Table verticalSpacing="xs" horizontalSpacing="sm" fz="sm">
+                                    <Table.Thead>
+                                        <Table.Tr>
+                                            <Table.Th>Categoría</Table.Th>
+                                            <Table.Th ta="right">Movs.</Table.Th>
+                                            <Table.Th ta="right">Monto (USD)</Table.Th>
+                                            <Table.Th ta="right">% del gasto</Table.Th>
+                                            <Table.Th w="30%"> </Table.Th>
+                                        </Table.Tr>
+                                    </Table.Thead>
+                                    <Table.Tbody>
+                                        {(data?.gastosPorCategoria || []).map((c, i) => {
+                                            const pct = gastosTotal > 0 ? (Number(c.monto) / gastosTotal) * 100 : 0;
+                                            const activa = filtroCategoria === c.nombre;
+                                            return (
+                                                <Table.Tr key={c.nombre} onClick={() => setFiltroCategoria(activa ? null : c.nombre)}
+                                                    style={{ cursor: 'pointer', background: activa ? 'var(--mantine-color-blue-0)' : undefined }}>
+                                                    <Table.Td>
+                                                        <Group gap={8} wrap="nowrap">
+                                                            <Box w={10} h={10} bg={COLORES[i % COLORES.length]} style={{ borderRadius: 3, flexShrink: 0 }} />
+                                                            <Text fw={activa ? 800 : 600} c={activa ? 'blue.8' : undefined}>{c.nombre}</Text>
+                                                            {activa && <Badge size="xs" variant="light" color="blue">filtrando</Badge>}
+                                                        </Group>
+                                                    </Table.Td>
+                                                    <Table.Td ta="right">{Number(c.movs || 0)}</Table.Td>
+                                                    <Table.Td ta="right"><Text fw={700} c="red.7">{fmtUsd(c.monto)}</Text></Table.Td>
+                                                    <Table.Td ta="right">{pct.toFixed(1)}%</Table.Td>
+                                                    <Table.Td>
+                                                        <Box h={8} bg="gray.2" style={{ borderRadius: 999 }}>
+                                                            <Box h={8} bg={COLORES[i % COLORES.length]} style={{ borderRadius: 999, width: `${Math.max(1, Math.min(100, pct))}%` }} />
                                                         </Box>
-                                                        <IconChevronRight size={16} color="var(--mantine-color-gray-5)" />
-                                                    </Group>
-                                                </Group>
-                                            </UnstyledButton>
-                                        </React.Fragment>
-                                    ))}
-                                </Stack>
+                                                    </Table.Td>
+                                                </Table.Tr>
+                                            );
+                                        })}
+                                        <Table.Tr>
+                                            <Table.Td><Text fw={800}>Total</Text></Table.Td>
+                                            <Table.Td ta="right"><Text fw={700}>{totalMovsGasto}</Text></Table.Td>
+                                            <Table.Td ta="right"><Text fw={800} c="red.7">{fmtUsd(gastosTotal)}</Text></Table.Td>
+                                            <Table.Td ta="right"><Text fw={700}>100%</Text></Table.Td>
+                                            <Table.Td />
+                                        </Table.Tr>
+                                    </Table.Tbody>
+                                </Table>
+                            </Table.ScrollContainer>
+                        )}
+                    </Paper>
+                </Grid.Col>
+                <Grid.Col span={12}>
+                    <Paper withBorder radius="lg" p="md" style={{ boxShadow: 'var(--mm-shadow-card)' }}>
+                        <Group justify="space-between" mb="xs" wrap="wrap" gap="xs">
+                            <Box>
+                                <Group gap="xs" wrap="wrap">
+                                    <Title order={5} c="navy.9">Gastos del periodo</Title>
+                                    {filtroCategoria && <Badge color="blue" variant="light" rightSection={<Text component="span" onClick={() => setFiltroCategoria(null)} style={{ cursor: 'pointer', paddingInline: 6 }} aria-label="Quitar filtro de categoría">×</Text>}>{filtroCategoria}</Badge>}
+                                </Group>
+                                <Text size="xs" c="dimmed">Cambia la categoría de un gasto o de una compra con el selector. Si una compra entró como mercancía pero fue un flete o un servicio, reclasifícala aquí: el inventario no se toca.</Text>
+                            </Box>
+                            {!isLoading && <Badge color="red" variant="light">{gastosFiltrados.length} · {fmtUsd(totalFiltrado)}</Badge>}
+                        </Group>
+                        {isLoading ? <Skeleton h={240} /> : !gastosFiltrados.length ? (
+                            <Center h={120}><Text size="sm" c="dimmed">{filtroCategoria ? 'Esa categoría no tiene gastos en el periodo.' : 'Sin gastos en este periodo.'}</Text></Center>
+                        ) : (
+                            <ScrollArea.Autosize mah={460} offsetScrollbars>
+                                <Table verticalSpacing="xs" horizontalSpacing="sm" fz="sm">
+                                    <Table.Thead>
+                                        <Table.Tr>
+                                            <Table.Th>Fecha</Table.Th>
+                                            <Table.Th>Proveedor / descripción</Table.Th>
+                                            <Table.Th>Categoría</Table.Th>
+                                            <Table.Th ta="right">Monto (USD)</Table.Th>
+                                            <Table.Th ta="right">Monto (Bs)</Table.Th>
+                                        </Table.Tr>
+                                    </Table.Thead>
+                                    <Table.Tbody>
+                                        {gastosFiltrados.map((g) => (
+                                            <Table.Tr key={g.id}>
+                                                <Table.Td style={{ whiteSpace: 'nowrap' }}>{formatearFecha(g.fecha)}</Table.Td>
+                                                <Table.Td>
+                                                    {g.facturaCompraId ? (
+                                                        <Anchor component={Link} href={`/superuser/compras/${g.facturaCompraId}`} size="sm" fw={700} c="navy.9" display="block" lineClamp={1}>{g.proveedor}</Anchor>
+                                                    ) : (
+                                                        <Text size="sm" fw={700} c="navy.9" lineClamp={1}>{g.proveedor}</Text>
+                                                    )}
+                                                    <Text size="xs" c="dimmed" lineClamp={1}>{g.descripcion}{g.numeroDocumento ? ` · ${g.numeroDocumento}` : ''}</Text>
+                                                </Table.Td>
+                                                <Table.Td>
+                                                    <Tooltip label="Esta compra entró como mercancía. Si en realidad fue un flete o un servicio, cambia su categoría aquí; el inventario y el costo no se modifican." withArrow disabled={g.esGastoEditable !== false}>
+                                                        <Select
+                                                            size="xs" w={210} allowDeselect={false} searchable={false}
+                                                            data={(categoriasGasto || []).map((c) => ({ value: String(c.id), label: c.nombre }))}
+                                                            value={g.categoriaId ? String(g.categoriaId) : null}
+                                                            onChange={(v) => v && cambiarCategoria(g, v)}
+                                                            disabled={guardandoCategoria === g.id}
+                                                            placeholder="Sin categoría"
+                                                        />
+                                                    </Tooltip>
+                                                </Table.Td>
+                                                <Table.Td ta="right"><Text fw={700} c="red.7">−{fmtUsd(g.montoUsd)}</Text></Table.Td>
+                                                <Table.Td ta="right"><Text size="xs" c="dimmed">{fmtBs(g.montoVes)}</Text></Table.Td>
+                                            </Table.Tr>
+                                        ))}
+                                    </Table.Tbody>
+                                </Table>
                             </ScrollArea.Autosize>
                         )}
                     </Paper>
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, md: 6 }}>
+                    <Tarjeta titulo="Ingresos por método de pago" cargando={isLoading} vacio={!data?.porMetodo?.length}><Dona filas={data?.porMetodo || []} /></Tarjeta>
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, md: 6 }}>
                     <Paper withBorder radius="lg" p="md" h="100%" style={{ boxShadow: 'var(--mm-shadow-card)' }}>
@@ -278,7 +378,7 @@ export default function BalanceTab() {
             </Grid>
             )}
 
-            <Text size="xs" c="gray.5">Ingresos = cobros registrados en caja sin el IVA recaudado (que no es de la empresa). Los gastos incluyen el IVA pagado en las compras. La posición actual no depende del periodo elegido: lo por cobrar y por pagar figuran completos y el inventario se valora al costo registrado (es la existencia de hoy).</Text>
+            <Text size="xs" c="gray.5">Ingresos = cobros registrados en caja sin el IVA recaudado (que no es de la empresa). Los gastos incluyen el IVA pagado en las compras. Puedes cambiar la categoría de un gasto o de una compra en «Gastos del periodo»; si una compra entró como mercancía pero fue un flete o servicio, reclasifícala ahí sin tocar el inventario. La posición actual no depende del periodo elegido: lo por cobrar y por pagar figuran completos y el inventario se valora al costo registrado (es la existencia de hoy).</Text>
         </Stack>
     );
 }
