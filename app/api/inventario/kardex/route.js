@@ -219,7 +219,7 @@ export async function GET(request) {
 
         return NextResponse.json({ productos, hayMas: filas.length >= LIMITE });
     } catch (error) {
-        console.error('Cardex de producto:', error);
-        return NextResponse.json({ error: 'No se pudo consultar el cardex del producto' }, { status: 500 });
+        console.error('Kardex de producto:', error);
+        return NextResponse.json({ error: 'No se pudo consultar el kardex del producto' }, { status: 500 });
     }
 }

@@ -169,7 +169,7 @@ function construirKeysPorEvento(evento, payload = {}) {
                 ['tags'],
             ];
             if (productoId) {
-                keys.push(['producto', productoId], ['cardex-movimientos', productoId]);
+                keys.push(['producto', productoId], ['kardex-movimientos', productoId]);
             }
             return keys;
         }

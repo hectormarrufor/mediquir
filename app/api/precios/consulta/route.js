@@ -25,7 +25,7 @@ export async function GET(request) {
         }
         const filas = await Producto.findAll({
             where,
-            attributes: ['id', 'codigo', 'nombre', 'presentacion', 'unidadesPorCaja', 'stockAlmacen', 'stockMinimo', 'precio6', 'precio7', 'porcentajeDescuento', 'costoUsd', 'imagen'],
+            attributes: ['id', 'codigo', 'nombre', 'presentacion', 'unidadesPorCaja', 'stockAlmacen', 'stockMinimo', 'porcentajeIva', 'precio6', 'precio7', 'porcentajeDescuento', 'costoUsd', 'imagen'],
             include: [
                 { model: Marca, as: 'marca', attributes: ['nombre', 'imagen'] },
                 { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['imagen'] },
@@ -43,7 +43,7 @@ export async function GET(request) {
                 id: j.id, codigo: j.codigo, nombre: j.nombre, marca: j.marca?.nombre || null,
                 // la foto del producto, o la de su grupo de equivalencia, o la de la marca (la misma prioridad de la tienda)
                 imagen: j.imagen || null, grupoEquivalencia: j.grupoEquivalencia ? { imagen: j.grupoEquivalencia.imagen } : null, marcaImagen: j.marca?.imagen || null, presentacion: j.presentacion, unidadesPorCaja: j.unidadesPorCaja,
-                stock, bajo: stock > 0 && stock <= (Number(j.stockMinimo) || 0), descuento: b.descuento,
+                stock, bajo: stock > 0 && stock <= (Number(j.stockMinimo) || 0), porcentajeIva: Number(j.porcentajeIva) || 0, descuento: b.descuento,
                 precio7: real(j.precio7) ? precioUnitario(p7Final) : null, // con la oferta aplicada, como lo cobra el POS
                 precio7Lista: real(j.precio7) ? precioUnitario(b.p7) : null,
                 precio6: real(j.precio6) ? precioUnitario(b.p6) : null,

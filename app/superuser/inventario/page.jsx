@@ -14,14 +14,14 @@ import { useVolver } from '@/app/helpers/useVolver';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
 
 const ConsultorPrecios = dynamic(() => import('../_components/ConsultorPrecios'), { ssr: false });
-const CardexModal = dynamic(() => import('../_components/CardexModal'), { ssr: false });
+const KardexModal = dynamic(() => import('../_components/KardexModal'), { ssr: false });
 
 // Módulo de inventario: accesos a cada pantalla. Las entradas de inventario son las compras (cada compra registrada suma stock),
 // por eso ese botón lleva a Compras (antes llevaba a una página que no existía).
 // Marcas, categorías y grupos va justo después de Productos: es con lo que se ordenan los productos.
 const OPCIONES = [
     { href: '/superuser/inventario/productos', titulo: 'Productos', detalle: 'Hoja de inventario: stock, costos, precios y creación de productos.', icono: IconTable, color: 'blue' },
-    { accion: 'cardex', titulo: 'Cardex de producto', detalle: 'Busca cualquier producto y consulta cuántas ventas, unidades y entradas ha tenido.', icono: IconClipboardList, color: 'indigo' },
+    { accion: 'kardex', titulo: 'Kardex de producto', detalle: 'Busca cualquier producto y consulta cuántas ventas, unidades y entradas ha tenido.', icono: IconClipboardList, color: 'indigo' },
     { accion: 'precios', titulo: 'Consultor de precios', detalle: 'Existencia y todos los precios al instante en USD y Bs.', icono: IconTags, color: 'teal' },
     { href: '/superuser/inventario/clasificacion', titulo: 'Marcas, categorías y grupos', detalle: 'Crear, cambiar y borrar las marcas, categorías y grupos de equivalencia.', icono: IconCategory, color: 'violet' },
     { href: '/superuser/inventario/consulta', titulo: 'Consultar existencias', detalle: 'Buscar un producto y ver cuánto hay y su precio.', icono: IconSearch, color: 'cyan' },
@@ -39,11 +39,11 @@ export default function InventarioDashboardPage() {
     const volver = useVolver('/superuser');
     const { isAdmin } = useAuth();
     const telefono = useEsTelefono();
-    const [cardexAbierto, setCardexAbierto] = useState(false);
+    const [kardexAbierto, setKardexAbierto] = useState(false);
     const [consultorAbierto, setConsultorAbierto] = useState(false);
 
     const abrirOpcion = (o) => {
-        if (o.accion === 'cardex') return setCardexAbierto(true);
+        if (o.accion === 'kardex') return setKardexAbierto(true);
         if (o.accion === 'precios') return setConsultorAbierto(true);
         if (o.href) router.push(o.href);
     };
@@ -56,8 +56,8 @@ export default function InventarioDashboardPage() {
                     <Title order={telefono ? 3 : 2} c="white">Inventario</Title>
                 </Group>
                 <Group gap={6}>
-                    <Button size="xs" radius="xl" variant="white" color="indigo.8" leftSection={<IconClipboardList size={15} />} onClick={() => setCardexAbierto(true)}>
-                        Cardex
+                    <Button size="xs" radius="xl" variant="white" color="indigo.8" leftSection={<IconClipboardList size={15} />} onClick={() => setKardexAbierto(true)}>
+                        Kardex
                     </Button>
                     <Button size="xs" radius="xl" variant="white" color="teal.8" leftSection={<IconTags size={15} />} onClick={() => setConsultorAbierto(true)}>
                         Precios
@@ -89,7 +89,7 @@ export default function InventarioDashboardPage() {
                 ))}
             </SimpleGrid>
 
-            {cardexAbierto && <CardexModal opened={cardexAbierto} onClose={() => setCardexAbierto(false)} />}
+            {kardexAbierto && <KardexModal opened={kardexAbierto} onClose={() => setKardexAbierto(false)} />}
             {consultorAbierto && <ConsultorPrecios opened={consultorAbierto} onClose={() => setConsultorAbierto(false)} />}
         </Box>
     );

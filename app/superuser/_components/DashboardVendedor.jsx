@@ -17,7 +17,7 @@ import { useTasaBcv } from '@/hooks/useTasaBcv';
 import UltimasNotificacionesCard from './UltimasNotificacionesCard';
 
 const ConsultorPrecios = dynamic(() => import('./ConsultorPrecios'), { ssr: false });
-const CardexModal = dynamic(() => import('./CardexModal'), { ssr: false });
+const KardexModal = dynamic(() => import('./KardexModal'), { ssr: false });
 const PosModal = dynamic(() => import('../../components/admin/PosModal'), { ssr: false });
 const EntregaChoferForm = dynamic(() => import('../../components/admin/EntregaChoferForm'), { ssr: false });
 const GestionNcEmpaqueModal = dynamic(() => import('../ventas/_components/GestionNcEmpaqueModal'), { ssr: false });
@@ -176,7 +176,7 @@ export default function DashboardVendedor() {
 
     const [posAbierto, setPosAbierto] = useState(false);
     const [consultorAbierto, setConsultorAbierto] = useState(false);
-    const [cardexAbierto, setCardexAbierto] = useState(false);
+    const [kardexAbierto, setKardexAbierto] = useState(false);
     const [porFirmar, setPorFirmar] = useState(null); // { tarea, tipo }
     const [firmando, setFirmando] = useState(false);
     const [porEntregar, setPorEntregar] = useState(null); // tarea que se va a entregar al chofer
@@ -296,7 +296,7 @@ export default function DashboardVendedor() {
 
                 <SimpleGrid cols={{ base: 2, lg: 7 }} spacing={{ base: 6, sm: 'md' }}>
                     <Acceso icono={IconTags} color="teal.7" titulo="Consultor de precios" descripcion="Todos los precios al instante" onClick={() => setConsultorAbierto(true)} />
-                    <Acceso icono={IconClipboardList} color="indigo.7" titulo="Cardex" descripcion="Ventas y movimientos por producto" onClick={() => setCardexAbierto(true)} />
+                    <Acceso icono={IconClipboardList} color="indigo.7" titulo="Kardex" descripcion="Ventas y movimientos por producto" onClick={() => setKardexAbierto(true)} />
                     <Acceso icono={IconShoppingCart} color="navy.9" titulo="Nueva venta o pedido" descripcion="Al detal o pedido al mayor" onClick={() => setPosAbierto(true)} />
                     <Acceso icono={IconFileText} color="orange.6" titulo="Presupuestos" descripcion="Cotizaciones para tus clientes" onClick={() => router.push('/superuser/presupuestos')} />
                     <Acceso icono={IconFileDiff} color="red.6" titulo="Notas crédito / débito" descripcion="Emitir y ver tus notas" onClick={() => router.push('/superuser/notas')} />
@@ -604,7 +604,7 @@ export default function DashboardVendedor() {
             )}
 
             {consultorAbierto && <ConsultorPrecios opened={consultorAbierto} onClose={() => setConsultorAbierto(false)} />}
-            {cardexAbierto && <CardexModal opened={cardexAbierto} onClose={() => setCardexAbierto(false)} />}
+            {kardexAbierto && <KardexModal opened={kardexAbierto} onClose={() => setKardexAbierto(false)} />}
             {posAbierto && <PosModal opened={posAbierto} onClose={() => { setPosAbierto(false); queryClient.invalidateQueries({ queryKey: ['vendedor'] }); }} tasaBcv={tasa || 0} />}
         </Box>
     );

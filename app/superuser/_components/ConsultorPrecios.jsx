@@ -6,7 +6,7 @@ import { useDebouncedValue } from '@mantine/hooks';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import { IconAlertTriangle, IconArrowBackUp, IconHistory, IconPencil, IconSearch } from '@tabler/icons-react';
-import { aBolivares } from '@/app/constants/facturacion';
+import { aBolivares, precioUnitario } from '@/app/constants/facturacion';
 import { useTasaBcv } from '@/hooks/useTasaBcv';
 import { useAuth } from '@/hooks/useAuth';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
@@ -24,11 +24,12 @@ async function enviar(url, cuerpo) {
     return datos;
 }
 
-function Precio({ etiqueta, detalle, valor, color }) {
+function Precio({ etiqueta, detalle, valor, conIva, color }) {
     return (
         <Box p={6} style={{ borderRadius: 8, background: 'var(--mantine-color-gray-0)', minWidth: 0 }}>
             <Text fz={10} c="dimmed" fw={800} tt="uppercase" lh={1.2}>{etiqueta}</Text>
             <Text fw={800} size="md" c={valor === null ? 'dimmed' : color} lh={1.3}>{valor === null ? '—' : valor}</Text>
+            {conIva && <Text fz={11} fw={700} c="blue.8" lh={1.25}>c/IVA {conIva}</Text>}
             {detalle && <Text fz={10} c="dimmed" lh={1.2}>{detalle}</Text>}
         </Box>
     );
@@ -75,6 +76,7 @@ export default function ConsultorPrecios({ opened, onClose }) {
 
     const enBs = (v) => (v === null || v === undefined || !(tasa > 0) ? null : `Bs ${bs.format(aBolivares(Number(v), tasa))}`);
     const enUsd = (v) => (v === null || v === undefined ? null : `$${usd.format(v)}`);
+    const conIva = (v, iva) => (v === null || v === undefined || !(iva > 0) ? null : precioUnitario(Number(v) * (1 + iva / 100)));
 
     // Deshacer: devuelve el precio anterior (solo si nadie lo movió después)
     const revertir = async (ids) => {
@@ -179,6 +181,7 @@ export default function ConsultorPrecios({ opened, onClose }) {
                                         </Box>
                                     </Group>
                                     <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
+                                        {p.porcentajeIva > 0 ? <Badge color="blue" variant="light">IVA {p.porcentajeIva}%</Badge> : <Badge color="gray" variant="light">Exento</Badge>}
                                         {p.stock <= 0 ? <Badge color="red" variant="light">Agotado</Badge> : <Badge color={p.bajo ? 'orange' : 'teal'} variant="light">{p.stock}{p.bajo ? ' · bajo' : ''}</Badge>}
                                         {puedeCambiar && (
                                             <Tooltip label="Cambiar precios">
@@ -188,11 +191,11 @@ export default function ConsultorPrecios({ opened, onClose }) {
                                     </Group>
                                 </Group>
                                 <SimpleGrid cols={{ base: 2, sm: esVendedor ? 4 : 5 }} spacing={6}>
-                                    <Precio etiqueta="P7 · Detal" detalle={p.descuento > 0 ? `oferta -${p.descuento}%` : 'dólares'} valor={enUsd(p.precio7)} color="navy.9" />
-                                    <Precio etiqueta="P6 · Mayor" detalle="dólares" valor={enUsd(p.precio6)} color="navy.9" />
-                                    <Precio etiqueta="P4 · Detal Bs" detalle="P7 en bolívares" valor={enBs(p.precio7)} color="teal.8" />
-                                    <Precio etiqueta="P5 · Mayor Bs" detalle="P6 en bolívares" valor={enBs(p.precio6)} color="teal.8" />
-                                    {!esVendedor && <Precio etiqueta="P1" detalle="35 % sobre costo, Bs" valor={enBs(p.precio1)} color="grape.8" />}
+                                    <Precio etiqueta="P7 · Detal" detalle={p.descuento > 0 ? `oferta -${p.descuento}%` : 'dólares'} valor={enUsd(p.precio7)} conIva={enUsd(conIva(p.precio7, p.porcentajeIva))} color="navy.9" />
+                                    <Precio etiqueta="P6 · Mayor" detalle="dólares" valor={enUsd(p.precio6)} conIva={enUsd(conIva(p.precio6, p.porcentajeIva))} color="navy.9" />
+                                    <Precio etiqueta="P4 · Detal Bs" detalle="P7 en bolívares" valor={enBs(p.precio7)} conIva={enBs(conIva(p.precio7, p.porcentajeIva))} color="teal.8" />
+                                    <Precio etiqueta="P5 · Mayor Bs" detalle="P6 en bolívares" valor={enBs(p.precio6)} conIva={enBs(conIva(p.precio6, p.porcentajeIva))} color="teal.8" />
+                                    {!esVendedor && <Precio etiqueta="P1" detalle="35 % sobre costo, Bs" valor={enBs(p.precio1)} conIva={enBs(conIva(p.precio1, p.porcentajeIva))} color="grape.8" />}
                                 </SimpleGrid>
                             </Card>
                         ))}

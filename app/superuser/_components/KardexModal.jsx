@@ -44,9 +44,9 @@ const BADGE_MOV = {
 
 function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
     const { data, isLoading, error } = useQuery({
-        queryKey: ['cardex-movimientos', productoId],
+        queryKey: ['kardex-movimientos', productoId],
         queryFn: async () => {
-            const r = await fetch(`/api/inventario/cardex?productoId=${productoId}`);
+            const r = await fetch(`/api/inventario/kardex?productoId=${productoId}`);
             const c = await r.json().catch(() => null);
             if (!r.ok) throw new Error(c?.error || 'No se pudo cargar los movimientos');
             return c;
@@ -143,7 +143,7 @@ function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
     );
 }
 
-export default function CardexModal({ opened, onClose }) {
+export default function KardexModal({ opened, onClose }) {
     const router = useRouter();
     const [busqueda, setBusqueda] = useState('');
     const [q] = useDebouncedValue(busqueda.trim(), 300);
@@ -152,20 +152,20 @@ export default function CardexModal({ opened, onClose }) {
     const [abiertoId, setAbiertoId] = useState(null);
 
     const { data, isLoading, isFetching, error } = useQuery({
-        queryKey: ['cardex-productos', q],
+        queryKey: ['kardex-productos', q],
         enabled: opened,
         placeholderData: keepPreviousData,
         staleTime: 30_000,
         queryFn: async () => {
-            const res = await fetch(`/api/inventario/cardex?q=${encodeURIComponent(q)}`);
+            const res = await fetch(`/api/inventario/kardex?q=${encodeURIComponent(q)}`);
             const cuerpo = await res.json().catch(() => null);
-            if (!res.ok) throw new Error(cuerpo?.error || 'No se pudo consultar el cardex');
+            if (!res.ok) throw new Error(cuerpo?.error || 'No se pudo consultar el kardex');
             return cuerpo;
         },
     });
 
     const irADocumento = (url) => {
-        // Cierra el cardex por el historial y después navega (si no, el retroceso de limpieza cancela el cambio).
+        // Cierra el kardex por el historial y después navega (si no, el retroceso de limpieza cancela el cambio).
         accionTrasCerrarOverlay(() => {
             onClose();
             router.push(url);
@@ -182,7 +182,7 @@ export default function CardexModal({ opened, onClose }) {
             title={
                 <Group gap={8}>
                     <IconClipboardList size={20} color="var(--mantine-color-indigo-6)" />
-                    <Text fw={800}>Cardex de productos · Ventas y movimientos</Text>
+                    <Text fw={800}>Kardex de productos · Ventas y movimientos</Text>
                 </Group>
             }
         >

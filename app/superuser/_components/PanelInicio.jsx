@@ -19,7 +19,7 @@ import {
 } from '@tabler/icons-react';
 
 const ConsultorPrecios = dynamic(() => import('./ConsultorPrecios'), { ssr: false });
-const CardexModal = dynamic(() => import('./CardexModal'), { ssr: false });
+const KardexModal = dynamic(() => import('./KardexModal'), { ssr: false });
 
 const usd = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtUsd = (v) => `$${usd.format(Number(v) || 0)}`;
@@ -64,7 +64,7 @@ export default function PanelInicio({ nombre, tasa, onPos, onCompra, onAjustes, 
     const queryClient = useQueryClient();
     const { isAdmin } = useAuth();
     const [consultorAbierto, setConsultorAbierto] = useState(false);
-    const [cardexAbierto, setCardexAbierto] = useState(false);
+    const [kardexAbierto, setKardexAbierto] = useState(false);
     const [empaqueAbierto, { toggle: toggleEmpaque }] = useDisclosure(false);
     const [tomandoId, setTomandoId] = useState(null);
     const movil = useMediaQuery('(max-width: 48em)');
@@ -140,7 +140,7 @@ export default function PanelInicio({ nombre, tasa, onPos, onCompra, onAjustes, 
                         <Group gap={6} w={{ base: '100%', md: 'auto' }} wrap="wrap">
                             {isAdmin && <Button component={Link} href={`/superuser/notas/vista-previa${tasa ? `?tasa=${tasa}` : ''}`} size="xs" radius="md" tt="none" variant="white" color="navy.9" leftSection={<IconReceiptTax size={15} />} style={{ flex: '1 1 auto' }}>Vista previa nota</Button>}
                             <Button size="xs" radius="md" tt="none" variant="white" color="teal.8" leftSection={<IconTags size={15} />} onClick={() => setConsultorAbierto(true)} style={{ flex: '1 1 auto' }}>Consultor</Button>
-                            <Button size="xs" radius="md" tt="none" variant="white" color="indigo.8" leftSection={<IconClipboardList size={15} />} onClick={() => setCardexAbierto(true)} style={{ flex: '1 1 auto' }}>Cardex</Button>
+                            <Button size="xs" radius="md" tt="none" variant="white" color="indigo.8" leftSection={<IconClipboardList size={15} />} onClick={() => setKardexAbierto(true)} style={{ flex: '1 1 auto' }}>Kardex</Button>
                             <Button size="xs" radius="md" tt="none" variant="white" color="navy.9" leftSection={<IconReceipt size={15} />} onClick={onCompra} style={{ flex: '1 1 auto' }}>Compra</Button>
                             <Button size="xs" radius="md" tt="none" color="accent.6" leftSection={<IconBuildingStore size={15} />} onClick={onPos} style={{ flex: '1 1 auto' }}>Nueva venta (POS)</Button>
                         </Group>
@@ -474,7 +474,7 @@ export default function PanelInicio({ nombre, tasa, onPos, onCompra, onAjustes, 
                 )}
             </Stack>
             {consultorAbierto && <ConsultorPrecios opened={consultorAbierto} onClose={() => setConsultorAbierto(false)} />}
-            {cardexAbierto && <CardexModal opened={cardexAbierto} onClose={() => setCardexAbierto(false)} />}
+            {kardexAbierto && <KardexModal opened={kardexAbierto} onClose={() => setKardexAbierto(false)} />}
         </Box>
     );
 }
