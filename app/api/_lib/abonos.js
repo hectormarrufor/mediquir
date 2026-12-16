@@ -4,6 +4,7 @@
 import db from '../../../models/index.js';
 import { aBolivares, aDolares } from '../../constants/facturacion.js';
 import { generarComisionPorPago, completarComisionAlSaldar } from './comisionesPago.js';
+import { asegurarEsquemaTransferencias } from './cuentasDestino.js';
 
 const { Abono, CuentaPorCobrar, MovimientoFinanciero, CategoriaFinanciera, RetencionIva, NotaFiscal } = db;
 
@@ -60,7 +61,12 @@ export async function asegurarCuentaContado({ venta, transaction: t }) {
  * @param {number}  [p.toleranciaUsd] Si el pago supera el saldo por menos de esto (en dólares), se ajusta al saldo en vez de
  *                                   rechazarlo (la tasa cambia de un día para otro)
  */
-export async function registrarAbono({ venta, monto, moneda, tasa, metodoPago, referencia, pagoSms = null, toleranciaUsd = 0, fecha: fechaPago = null, notasAbono = null, transaction: t }) {
+export async function registrarAbono({
+    venta, monto, moneda, tasa, metodoPago, referencia, pagoSms = null, toleranciaUsd = 0,
+    fecha: fechaPago = null, notasAbono = null, cuentaDestinoId = null, cuentaDestinoNombre = null,
+    transferenciaId = null, montoBsExacto = null, forzarLineaAbonoComision = false, transaction: t,
+}) {
+    await asegurarEsquemaTransferencias();
     const cxc = await CuentaPorCobrar.findOne({ where: { ventaId: venta.id }, transaction: t, lock: t.LOCK.UPDATE });
     if (!cxc) throw new ErrorAbono('Esta venta no tiene una Cuenta por Cobrar asociada', 404);
     if (cxc.estado === 'Pagado') throw new ErrorAbono('Esta cuenta ya está pagada en su totalidad', 400);
@@ -72,7 +78,9 @@ export async function registrarAbono({ venta, monto, moneda, tasa, metodoPago, r
     if (!(tasaNum > 0)) throw new ErrorAbono('Tasa de cambio inválida');
 
     let abonoUsd = moneda === 'USD' ? r2(montoNum) : aDolares(montoNum, tasaNum);
-    let abonoBs = moneda === 'BS' ? r2(montoNum) : aBolivares(montoNum, tasaNum);
+    let abonoBs = montoBsExacto !== null && Number(montoBsExacto) > 0
+        ? r2(montoBsExacto)
+        : (moneda === 'BS' ? r2(montoNum) : aBolivares(montoNum, tasaNum));
 
     // En la moneda de la cuenta (la que se descuenta del saldo)
     const saldo = Number(cxc.saldoPendiente);
@@ -92,9 +100,10 @@ export async function registrarAbono({ venta, monto, moneda, tasa, metodoPago, r
     const abono = await Abono.create({
         ventaId: venta.id, fechaPago: fecha, metodoPago: metodoPago || 'No especificado', referencia: referencia || null, notas: notasAbono || null,
         montoUsd: abonoUsd, montoVes: abonoBs, montoBs: abonoBs, tasaBcvAplicada: tasaNum, tasaCambio: tasaNum,
+        cuentaDestinoId: cuentaDestinoId || null, cuentaDestinoNombre: cuentaDestinoNombre || null, transferenciaId: transferenciaId || null,
     }, { transaction: t });
 
-    await generarComisionPorPago({ abono, transaction: t });
+    const comisionesCreadas = await generarComisionPorPago({ abono, forzarLineaAbono: forzarLineaAbonoComision, transaction: t });
 
     const pendiente = Math.max(0, r2(saldo - enMonedaCuenta));
     const tasaCuenta = Number(cxc.tasaCambio) || Number(venta.tasaCambio) || 1;
@@ -137,6 +146,7 @@ export async function registrarAbono({ venta, monto, moneda, tasa, metodoPago, r
         tipo: 'INGRESO', fecha, metodoPago: metodoPago || 'No especificado',
         referencia: referencia || `Abono CxC - Doc: ${venta.numeroDocumento}`,
         tasaBcvAplicada: tasaNum, ventaId: venta.id, abonoId: abono.id, pagoSmsId: pagoSms?.id ?? null,
+        cuentaDestinoId: cuentaDestinoId || null, cuentaDestinoNombre: cuentaDestinoNombre || null,
     };
 
     const catCobranza = await categoria('Ingreso por Cobranza (CxC)', t);
@@ -153,5 +163,5 @@ export async function registrarAbono({ venta, monto, moneda, tasa, metodoPago, r
         }, { transaction: t });
     }
 
-    return { abono, abonoUsd, abonoBs, saldoRestante: cxc.saldoPendiente, monedaCuenta: cxc.moneda, liquidada };
+    return { abono, abonoUsd, abonoBs, saldoRestante: cxc.saldoPendiente, monedaCuenta: cxc.moneda, liquidada, comisionesCreadas };
 }

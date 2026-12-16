@@ -37,9 +37,11 @@ const Abono = sequelize.define('Abono', {
         type: DataTypes.UUID,
         allowNull: false
     },
-    montoUsd: { type: DataTypes.DECIMAL(10, 2), allowNull: false },
-    montoBs: { type: DataTypes.DECIMAL(10, 2), defaultValue: 0.00 },
-    tasaCambio: { type: DataTypes.DECIMAL(10, 2), allowNull: false }
+    montoBs: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0.00 },
+    tasaCambio: { type: DataTypes.DECIMAL(10, 2), allowNull: false },
+    cuentaDestinoId: { type: DataTypes.INTEGER, allowNull: true },
+    cuentaDestinoNombre: { type: DataTypes.STRING(120), allowNull: true },
+    transferenciaId: { type: DataTypes.INTEGER, allowNull: true },
 }, {
     tableName: 'Abonos',
     timestamps: true

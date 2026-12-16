@@ -4,7 +4,7 @@
 // desde la cabecera) y cada documento es una tarjeta clara y táctil. Para cambiar algo se toca un botón y se abre una hoja inferior.
 import React, { useEffect, useState } from 'react';
 import { ActionIcon, Badge, Box, Button, Collapse, Group, SimpleGrid, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconAlertTriangle, IconChevronDown, IconCoin, IconPencil, IconReceipt } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowsExchange, IconCashBanknote, IconChevronDown, IconCoin, IconPencil, IconReceipt } from '@tabler/icons-react';
 import { MenuDocumento } from './PiezasLibro';
 import NumeroFactura from './NumeroFactura';
 import EstadoCuentaAcciones from '@/app/superuser/clientes/_components/EstadoCuentaAcciones';
@@ -63,7 +63,7 @@ function TarjetaDocumento({ f, g, acc, iniciarPlegada }) {
             {f.observacion && <Text fz={12} mt={6} px={8} py={4} style={{ background: 'rgba(11,27,61,0.05)', borderRadius: 6, wordBreak: 'break-word' }}>{f.observacion}</Text>}
 
             <Group gap={6} mt={8} wrap="nowrap">
-                {!f.pagada && <Button flex={1} size="sm" color="teal" leftSection={<IconCoin size={16} />} onClick={() => acc.abonar(f)}>Abonar</Button>}
+                {!f.pagada && <Button flex={1} size="sm" color="teal" leftSection={<IconCoin size={16} />} onClick={() => acc.abonar(f)}>Abonar a esta factura</Button>}
                 <Button
                     flex={f.pagada ? 1 : undefined} size="sm" variant="default" onClick={() => setVerAbonos((v) => !v)} aria-expanded={verAbonos}
                     rightSection={<IconChevronDown size={14} style={{ transform: verAbonos ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }} />}
@@ -104,7 +104,7 @@ function TarjetaDocumento({ f, g, acc, iniciarPlegada }) {
                             >
                                 <Group justify="space-between" wrap="nowrap" gap={8}>
                                     <Box style={{ minWidth: 0 }}>
-                                        <Text fz={12.5} fw={700}>└ {fmtFecha(a.fecha)} · {a.metodo || 'Abono'}</Text>
+                                        <Text fz={12.5} fw={700}>└ {fmtFecha(a.fecha)} · {a.metodo || 'Abono'}{a.cuentaDestinoNombre ? ` · ${a.cuentaDestinoNombre}` : ''}</Text>
                                         {(a.referencia || a.notas) && <Text fz={11.5} c="#5c6675" truncate="end">{[a.referencia, a.notas].filter(Boolean).join(' · ')}</Text>}
                                     </Box>
                                     <Group gap={5} wrap="nowrap" style={{ flexShrink: 0 }}>
@@ -113,7 +113,7 @@ function TarjetaDocumento({ f, g, acc, iniciarPlegada }) {
                                     </Group>
                                 </Group>
                             </UnstyledButton>
-                            {!f.manual && a.monto > 0 && (
+                            {!f.manual && a.monto > 0 && !/retenci|nota de cr|descuento/i.test(String(a.metodo || '')) && (
                                 <Tooltip label="Recibo de este abono">
                                     <ActionIcon size={44} radius="md" variant="light" color="teal" onClick={() => acc.recibo(g, a.id)} aria-label={`Recibo del abono de ${usd(a.monto)}`}>
                                         <IconReceipt size={18} />
@@ -183,8 +183,25 @@ export default function LibroTarjetas({ grupos, acc, buscando, libro }) {
                                     {g.retUsd > 0 && <DatoTarjeta titulo="Retenido" valor={dolares(g.retUsd)} color="grape.8" />}
                                 </SimpleGrid>
 
+                                {g.filas.some((x) => !x.manual && !x.pagada) && (
+                                    <Button
+                                        fullWidth
+                                        size="sm"
+                                        color="indigo"
+                                        leftSection={<IconCashBanknote size={16} />}
+                                        onClick={() => acc.abonarVarias(g)}
+                                    >
+                                        Registrar abono para varias facturas
+                                    </Button>
+                                )}
+
                                 <Group grow gap={6}>
                                     <EstadoCuentaAcciones clienteId={g.id} size="sm" fullWidth />
+                                    {typeof g.id === 'number' && (
+                                        <Button size="sm" variant="light" color="indigo" leftSection={<IconArrowsExchange size={16} />} onClick={() => acc.verTransferencias(g.id)}>
+                                            Transferencias
+                                        </Button>
+                                    )}
                                     {tieneRecibo && (
                                         <Button size="sm" variant="light" color="teal" leftSection={<IconReceipt size={16} />} onClick={() => acc.recibo(g)}>
                                             Recibo de cobro

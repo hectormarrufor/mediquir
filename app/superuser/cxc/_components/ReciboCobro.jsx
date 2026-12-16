@@ -17,9 +17,9 @@ export function DialogoReciboCobro({ grupo, abonoInicial = null, onCerrar }) {
     const [marcados, setMarcados] = useState(() => new Set(abonoInicial ? [abonoInicial] : []));
     const [generando, setGenerando] = useState(false);
 
-    // Solo abonos de facturas reales y con monto positivo (los ajustes y las cuentas manuales no llevan recibo)
+    // Solo abonos de facturas reales en dinero (excluye ajustes, cuentas manuales, retenciones, notas de crédito y descuentos)
     const abonos = useMemo(() => grupo.filas.filter((f) => !f.manual)
-        .flatMap((f) => f.abonos.filter((a) => Number(a.monto) > 0).map((a) => ({ ...a, documento: f.documento })))
+        .flatMap((f) => f.abonos.filter((a) => Number(a.monto) > 0 && !/retenci|nota de cr|descuento/i.test(String(a.metodo || ''))).map((a) => ({ ...a, documento: f.documento })))
         .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(a.documento).localeCompare(String(b.documento))), [grupo]);
 
     const alternar = (id) => setMarcados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });

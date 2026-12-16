@@ -28,7 +28,7 @@ export function MenuDocumento({ f, acc, abonosVisibles, onVerAbonos, tamano = 'm
             </Menu.Target>
             <Menu.Dropdown>
                 <Menu.Label>{f.documento} · {f.cliente}</Menu.Label>
-                {!f.pagada && <Menu.Item leftSection={<IconCoin size={16} />} onClick={() => acc.abonar(f)}>Registrar abono</Menu.Item>}
+                {!f.pagada && <Menu.Item leftSection={<IconCoin size={16} />} onClick={() => acc.abonar(f)}>Abonar a esta factura</Menu.Item>}
                 <Menu.Item leftSection={<IconArrowBackUp size={16} />} onClick={() => acc.ajustar(f)}>Ajustar la deuda (sube)</Menu.Item>
                 <Menu.Item leftSection={<IconReceipt size={16} />} onClick={() => acc.corregirMonto(f)}>Corregir el monto del documento</Menu.Item>
                 <Menu.Item leftSection={<IconCalendarDue size={16} />} onClick={() => acc.editar(f)}>Cambiar vencimiento u observación</Menu.Item>

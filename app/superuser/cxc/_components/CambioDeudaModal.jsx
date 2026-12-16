@@ -1,19 +1,20 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Alert, Box, Button, Group, NumberInput, Switch, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActionIcon, Alert, Box, Button, Group, NumberInput, Switch, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { IconInfoCircle } from '@tabler/icons-react';
+import { IconBuildingBank, IconInfoCircle, IconPlus } from '@tabler/icons-react';
 import { fechaCaracas } from '@/app/constants/hora';
 import { useTasaBcv } from '@/hooks/useTasaBcv';
 import DiferencialCambiarioModal from '../../ventas/_components/DiferencialCambiarioModal';
 import { Dialogo } from './Piezas';
-import { bolivares, dolares } from './utilidades';
+import { bolivares, dolares, r2 } from './utilidades';
 import OfertaReciboAbono from './OfertaReciboAbono';
+import CuentasDestinoModal, { metodoSugeridoPorCuenta, useCuentasDestino } from './CuentasDestinoModal';
 import classes from './cxc.module.css';
 
-const METODOS_ABONO = ['Zelle', 'Efectivo ($)', 'Transferencia', 'Pago Móvil', 'Retención IVA', 'Nota de crédito', 'Otro'];
+const METODOS_ABONO = ['Zelle', 'Efectivo ($)', 'Transferencia', 'Pago Móvil', 'Efectivo (Bs)', 'Retención IVA', 'Nota de crédito', 'Descuento', 'Otro'];
 
 // Todo cambio de la deuda de una cuenta queda REGISTRADO como un abono (el cliente pagó) o un ajuste (la deuda sube): con fecha, método y referencia.
 //   cuenta: fila del libro · nuevoSaldo: si la persona escribió un saldo nuevo en la celda, aquí se calcula la diferencia
@@ -21,10 +22,15 @@ const METODOS_ABONO = ['Zelle', 'Efectivo ($)', 'Transferencia', 'Pago Móvil', 
 export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicial = 'ABONO', onCerrar }) {
     const queryClient = useQueryClient();
     const { tasa: tasaHoy } = useTasaBcv();
+    const { data: dataCuentas } = useCuentasDestino();
+    const cuentasDestino = useMemo(() => dataCuentas?.cuentas || [], [dataCuentas]);
     const diferencia = nuevoSaldo === null || nuevoSaldo === undefined ? null : Math.round((cuenta.saldo - Number(nuevoSaldo)) * 100) / 100;
     const [tipo, setTipo] = useState(tipoInicial);
+    const [monedaMonto, setMonedaMonto] = useState('USD');
     const [monto, setMonto] = useState('');
+    const [tasaManual, setTasaManual] = useState('');
     const [fecha, setFecha] = useState(fechaCaracas());
+    const [cuentaDestinoId, setCuentaDestinoId] = useState(null);
     const [metodo, setMetodo] = useState('Zelle');
     const [referencia, setReferencia] = useState('');
     const [notas, setNotas] = useState('');
@@ -34,23 +40,44 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
     const [oferta, setOferta] = useState(null);    // abono recién asentado: se ofrece imprimir su recibo antes de cerrar
     const [pasoDiferencial, setPasoDiferencial] = useState(null); // { ventaId, documento } tras guardar si quedó pendiente de diferencial
     const [abrirNd, setAbrirNd] = useState(false);
+    const [cuentasModalAbierto, setCuentasModalAbierto] = useState(false);
+
+    useEffect(() => {
+        if (tasaHoy > 0 && !tasaManual) setTasaManual(r2(tasaHoy));
+    }, [tasaHoy, tasaManual]);
 
     useEffect(() => {
         if (!cuenta) return;
         setFecha(fechaCaracas()); setReferencia(''); setNotas(''); setRetuvo(false); setCierra(false); setDiferencialPendiente(false); setPasoDiferencial(null); setAbrirNd(false);
+        setMonedaMonto('USD'); setCuentaDestinoId(null); setTasaManual(tasaHoy > 0 ? r2(tasaHoy) : '');
         if (diferencia !== null) { setTipo(diferencia >= 0 ? 'ABONO' : 'AJUSTE'); setMonto(Math.abs(diferencia)); setMetodo(diferencia >= 0 ? 'Zelle' : 'Ajuste de saldo'); }
         else { setTipo(tipoInicial); setMonto(''); setMetodo(tipoInicial === 'AJUSTE' ? 'Ajuste de saldo' : 'Zelle'); }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cuenta?.id, nuevoSaldo, tipoInicial]);
 
+    const tasaUsada = Number(tasaManual) > 0 ? Number(tasaManual) : (Number(tasaHoy) > 0 ? Number(tasaHoy) : 0);
+    const importeUsdCalculado = monedaMonto === 'BS'
+        ? (tasaUsada > 0 ? r2(Number(monto || 0) / tasaUsada) : 0)
+        : r2(Number(monto || 0));
+
+    const seleccionarCuenta = (val) => {
+        setCuentaDestinoId(val);
+        const cta = cuentasDestino.find((c) => String(c.id) === String(val));
+        if (!cta) return;
+        const sug = metodoSugeridoPorCuenta(cta);
+        if (sug) setMetodo(sug);
+    };
+
     const guardar = useMutation({
         mutationFn: async () => {
-            const importe = Number(monto);
+            const importe = importeUsdCalculado;
             if (!(importe > 0)) throw new Error('Escribe el monto');
             const res = await fetch(cuenta.manual ? `/api/finanzas/cxc/manual/${cuenta.idReal}/abonos` : `/api/finanzas/cxc/${cuenta.id}/abonos`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     tipo, monto: tipo === 'AJUSTE' ? -importe : importe, fecha, metodo, referencia, notas,
+                    cuentaDestinoId: cuentaDestinoId ? Number(cuentaDestinoId) : null,
+                    tasaCambio: tasaUsada || null,
                     retencion: retuvo && puedeRetener, cierraFactura: cierra && !esAjuste,
                     diferencialPendiente: diferencialPendiente && !esAjuste && cuenta.tipoDoc === 'FACTURA',
                     tasaDiferencial: tasaHoy || null,
@@ -65,14 +92,15 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
             if (r.quedaDebiendo) notifications.show({ color: 'orange', autoClose: 9000, title: 'Ojo: dice que pagó completo y aún debe', message: `${cuenta.documento} queda debiendo ${dolares(saldo)}. Pasó a la lista «Dicen que pagaron completo».` });
             else notifications.show({ color: 'teal', title: tipo === 'AJUSTE' ? 'Ajuste registrado' : 'Abono registrado', message: saldo <= 0.005 ? `${cuenta.documento} quedó cobrada por completo` : `${cuenta.documento}: ahora debe ${dolares(saldo)}` });
             queryClient.invalidateQueries({ queryKey: ['cxc-libro'] }); queryClient.invalidateQueries({ queryKey: ['cuentas'] }); queryClient.invalidateQueries({ queryKey: ['cxc-diferenciales'] });
+            queryClient.invalidateQueries({ queryKey: ['cxc-transferencias'] }); queryClient.invalidateQueries({ queryKey: ['comisiones'] });
             const infoDif = r.diferencialPendiente && (r.ventaId || cuenta.ventaId) ? { ventaId: r.ventaId || cuenta.ventaId, documento: cuenta.documento } : null;
             if (infoDif) setPasoDiferencial(infoDif);
-            // Un abono de verdad (no un ajuste, ni la retención o la nota de crédito, que no son dinero recibido) ofrece su recibo
-            if (tipo === 'ABONO' && r.abono?.id && Number(monto) > 0 && !/retenci|nota de cr/i.test(metodo)) {
+            // Un abono de verdad (no un ajuste, ni retención, nota de crédito o descuento, que no son dinero recibido) ofrece su recibo
+            if (tipo === 'ABONO' && r.abono?.id && importeUsdCalculado > 0 && !/retenci|nota de cr|descuento/i.test(metodo)) {
                 setOferta({
                     abonoId: r.abono.id,
                     manualCuentaId: cuenta.manual ? cuenta.idReal : null,
-                    resumen: `Abono de ${dolares(Number(monto))} a ${cuenta.documento}. ${saldo <= 0.005 ? 'La cuenta quedó cobrada por completo.' : `Queda debiendo ${dolares(saldo)}.`}`,
+                    resumen: `Abono de ${dolares(importeUsdCalculado)} a ${cuenta.documento}. ${saldo <= 0.005 ? 'La cuenta quedó cobrada por completo.' : `Queda debiendo ${dolares(saldo)}.`}`,
                 });
                 return;
             }
@@ -114,7 +142,8 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
         );
     }
     const esAjuste = tipo === 'AJUSTE';
-    const importe = Number(monto || 0);
+    const esNoDinero = esAjuste || /retenci|nota de cr|descuento/i.test(metodo);
+    const importe = importeUsdCalculado;
     // Retención de IVA: solo en facturas con IVA que todavía no tienen una declarada. El 75 % lo calcula el sistema a la tasa de la factura.
     const puedeRetener = !esAjuste && !cuenta.manual && cuenta.tipoDoc === 'FACTURA' && cuenta.retEsperada > 0 && !cuenta.retEstado;
     const retencionUsd = retuvo && puedeRetener ? Math.min(cuenta.retEsperada, cuenta.saldo) : 0;
@@ -128,8 +157,11 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
     const difBsEst = hayDifTasa && importe > 0 ? Math.round(importe * (tasaHoy - tasaFactura) * 100) / 100 : 0;
     const difUsdEst = hayDifTasa && difBsEst > 0 ? Math.round((difBsEst / tasaHoy) * 100) / 100 : 0;
     const resaltarDif = hayDifTasa && (saldoResultante <= 0.005 || /transferencia|pago m/i.test(metodo));
+    const cuentasOpciones = cuentasDestino.map((c) => ({ value: String(c.id), label: `${c.nombre} (${c.moneda})` }));
+
     return (
-        <Dialogo abierto onCerrar={() => onCerrar(false)} titulo={`${esAjuste ? 'Ajustar la deuda' : 'Registrar abono'} · ${cuenta.documento}`}>
+        <>
+        <Dialogo abierto onCerrar={() => onCerrar(false)} titulo={`${esAjuste ? 'Ajustar la deuda' : 'Abonar a esta factura'} · ${cuenta.documento}`}>
             <Stack gap="sm">
                 <Group justify="space-between" wrap="nowrap" p="xs" style={{ background: '#f4f7fc', borderRadius: 8, border: '1px solid #d5dbe5' }}>
                     <Box style={{ minWidth: 0 }}>
@@ -153,13 +185,67 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
                     onChange={(v) => { setTipo(v); setMetodo(v === 'AJUSTE' ? 'Ajuste de saldo' : 'Zelle'); }}
                     data={[{ value: 'ABONO', label: 'Abono: el cliente pagó' }, { value: 'AJUSTE', label: 'Ajuste: la deuda sube' }]}
                 />
+                {!esAjuste && !cuenta.manual && (
+                    <Group gap="xs" align="flex-end" wrap="wrap">
+                        <SegmentedControl
+                            size="xs"
+                            color="navy.9"
+                            value={monedaMonto}
+                            onChange={(v) => { setMonedaMonto(v); setMonto(''); }}
+                            data={[{ value: 'USD', label: 'En USD ($)' }, { value: 'BS', label: 'En Bs' }]}
+                        />
+                        {monedaMonto === 'BS' && (
+                            <NumberInput
+                                size="xs"
+                                label="Tasa BCV"
+                                min={0}
+                                decimalScale={4}
+                                value={tasaManual}
+                                onChange={setTasaManual}
+                                w={130}
+                            />
+                        )}
+                        {monedaMonto === 'BS' && Number(monto) > 0 && tasaUsada > 0 && (
+                            <Text size="xs" fw={700} c="navy.9">= {dolares(importeUsdCalculado)}</Text>
+                        )}
+                    </Group>
+                )}
                 <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
                     <NumberInput
-                        label="Monto USD" min={0} decimalScale={2} value={monto} onChange={setMonto} data-autofocus inputMode="decimal"
+                        label={monedaMonto === 'BS' && !esAjuste ? 'Monto Bs' : 'Monto USD'} min={0} decimalScale={2} value={monto} onChange={setMonto} data-autofocus inputMode="decimal"
                         rightSectionWidth={!esAjuste ? 64 : undefined}
-                        rightSection={!esAjuste && cuenta.saldo > 0 ? <UnstyledButton fz={11} fw={800} c="brand.7" px={6} onClick={() => setMonto(Math.round(saldoSinRet * 100) / 100)} aria-label="Abonar todo el saldo">TODO</UnstyledButton> : null}
+                        rightSection={!esAjuste && cuenta.saldo > 0 ? (
+                            <UnstyledButton
+                                fz={11} fw={800} c="brand.7" px={6}
+                                onClick={() => setMonto(monedaMonto === 'BS' && tasaUsada > 0 ? r2(saldoSinRet * tasaUsada) : r2(saldoSinRet))}
+                                aria-label="Abonar todo el saldo"
+                            >
+                                TODO
+                            </UnstyledButton>
+                        ) : null}
                     />
                     <TextInput type="date" label="Fecha" max={fechaCaracas()} value={fecha} onChange={(e) => setFecha(e.currentTarget.value)} />
+                    {!esNoDinero && !cuenta.manual && (
+                        <Group gap={6} align="flex-end" wrap="nowrap">
+                            <Select
+                                flex={1}
+                                label="Cuenta destino (banco)"
+                                placeholder="Ej: Banco de Venezuela, Provincial…"
+                                data={cuentasOpciones}
+                                value={cuentaDestinoId}
+                                onChange={seleccionarCuenta}
+                                searchable
+                                clearable
+                                leftSection={<IconBuildingBank size={14} />}
+                                comboboxProps={{ withinPortal: true }}
+                            />
+                            <Tooltip label="Agregar o gestionar cuentas">
+                                <ActionIcon size={36} variant="light" color="indigo" onClick={() => setCuentasModalAbierto(true)} aria-label="Gestionar cuentas destino">
+                                    <IconPlus size={16} />
+                                </ActionIcon>
+                            </Tooltip>
+                        </Group>
+                    )}
                     {esAjuste
                         ? <TextInput label="Concepto" value={metodo} onChange={(e) => setMetodo(e.currentTarget.value)} />
                         : <Select label="Cómo pagó" data={METODOS_ABONO} value={metodo} onChange={(v) => setMetodo(v || 'Zelle')} allowDeselect={false} searchable comboboxProps={{ withinPortal: true }} />}
@@ -199,9 +285,11 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
                 </Group>
                 <Group justify="flex-end" gap="xs">
                     <Button variant="default" size="sm" onClick={() => onCerrar(false)}>Cancelar</Button>
-                    <Button size="sm" color={esAjuste ? 'orange' : 'teal'} loading={guardar.isPending} disabled={!(importe > 0) || pasaDelSaldo} onClick={() => guardar.mutate()}>{esAjuste ? 'Registrar ajuste' : 'Registrar abono'}</Button>
+                    <Button size="sm" color={esAjuste ? 'orange' : 'teal'} loading={guardar.isPending} disabled={!(importe > 0) || pasaDelSaldo} onClick={() => guardar.mutate()}>{esAjuste ? 'Registrar ajuste' : 'Abonar a esta factura'}</Button>
                 </Group>
             </Stack>
         </Dialogo>
+        <CuentasDestinoModal abierto={cuentasModalAbierto} onCerrar={() => setCuentasModalAbierto(false)} onCreada={(cta) => seleccionarCuenta(String(cta.id))} />
+        </>
     );
 }

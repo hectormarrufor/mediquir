@@ -20,9 +20,9 @@ export const opcionesPct = (actual) => {
 // Por qué el «sin IVA» de un abono no es el monto ÷ 1.16: la retención de IVA (el cliente no paga ese IVA en dinero) y los renglones exentos (sin IVA)
 export function explicarSinIva(pa) {
     if (!pa || !(Number(pa.montoUsd) > 0) || pa.baseUsd === null || pa.baseUsd === undefined) return null;
-    const monto = Number(pa.montoUsd), base = Number(pa.baseUsd), retenido = Number(pa.retenidoUsd) || 0, exento = Number(pa.exentoUsd) || 0;
+    const monto = Number(pa.montoUsd), base = Number(pa.baseUsd), retenido = Number(pa.retenidoUsd) || 0, exento = Number(pa.exentoUsd) || 0, descuento = Number(pa.descuentoUsd) || 0;
     const aCobrar = monto - retenido;
-    return { monto, base, iva: r2(monto - base), retenido: r2(retenido), exento: r2(exento), aCobrar: r2(aCobrar), razon: aCobrar > 0.01 ? Math.min(1, base / aCobrar) : 1 };
+    return { monto, base, iva: r2(monto - base), retenido: r2(retenido), exento: r2(exento), descuento: r2(descuento), aCobrar: r2(aCobrar), razon: aCobrar > 0.01 ? Math.min(1, base / aCobrar) : 1 };
 }
 export const CONCEPTOS = [{ value: 'FACTURA', label: 'Factura' }, { value: 'ABONO', label: 'Abono / pago' }, { value: 'NOTA', label: 'Nota de crédito' }];
 
@@ -129,7 +129,8 @@ export function resumenComisionFactura(d) {
     }
 
     const faltaTotalFactura = Math.max(0, r2(comisionFactura - pagada));
-    const porGenerar = Math.max(0, r2(comisionFactura - acumulada));
+    const saldadaConDescuento = Boolean(d.padre && cobradaCompleta(d.padre) && (abonos.length > 0 || Number(d.padre.descuentoUsd) > 0.005 || d.padre.anuladaPorNota));
+    const porGenerar = saldadaConDescuento ? 0 : Math.max(0, r2(comisionFactura - acumulada));
     const saldoCliente = d.padre
         ? (d.padre.saldoCxc !== null && d.padre.saldoCxc !== undefined
             ? Number(d.padre.saldoCxc)
@@ -151,11 +152,13 @@ export function resumenComisionFactura(d) {
 }
 
 export function totales(filas) {
-    // comisión POR GENERAR: la que dejarán las facturas aún sin cobrar del todo (lo que ya generaron sus abonos no se cuenta dos veces)
+    // comisión POR GENERAR: la que dejarán las facturas aún sin cobrar del todo (lo que ya generaron sus abonos no se cuenta dos veces;
+    // si ya quedó saldada con descuento, no queda nada por generar)
     let futura = 0;
     for (const d of agruparFacturas(filas)) {
         const pa = d.padre;
-        if (!pa || pa.estatusComision === 'PAGADA' || porPagar(pa)) continue;
+        if (!pa || pa.estatusComision === 'PAGADA' || porPagar(pa) || pa.anuladaPorNota) continue;
+        if (cobradaCompleta(pa) && (d.pagos.length > 0 || Number(pa.descuentoUsd) > 0.005)) continue;
         futura += Math.max(0, (Number(pa.comisionUsd) || 0) - d.pagos.reduce((t, x) => t + (Number(x.comisionUsd) || 0), 0));
     }
     // Base y comisión de cada factura se cuentan UNA sola vez: con los de la factura. Los abonos son parte de esa misma factura (su comisión es un pedazo de la de la
@@ -177,13 +180,13 @@ export function totales(filas) {
         }
         base += Number(pa.baseUsd) || 0;
         comision += Number(pa.comisionUsd) || 0;
-        // pendiente de pago: con abonos, lo de sus abonos aún no pagados + lo que falta por generar; sin abonos, la de la factura si no se ha pagado
+        // pendiente de pago: con abonos, lo de sus abonos aún no pagados + lo que falta por generar (0 si ya se saldó con descuento); sin abonos, la de la factura si no se ha pagado
         if (abonos.length) {
             const generada = abonos.reduce((t, x) => t + (Number(x.comisionUsd) || 0), 0);
             pagada += abonos.filter((x) => x.estatusComision === 'PAGADA').reduce((t, x) => t + (Number(x.comisionUsd) || 0), 0);
             pendiente += abonos.filter((x) => x.estatusComision !== 'PAGADA').reduce((t, x) => t + (Number(x.comisionUsd) || 0), 0);
-            if (pa.estatusComision !== 'PAGADA') pendiente += Math.max(0, (Number(pa.comisionUsd) || 0) - generada);
-        } else {
+            if (pa.estatusComision !== 'PAGADA' && !cobradaCompleta(pa)) pendiente += Math.max(0, (Number(pa.comisionUsd) || 0) - generada);
+        } else if (!pa.anuladaPorNota) {
             if (pa.estatusComision === 'PAGADA') pagada += Number(pa.comisionUsd) || 0;
             else pendiente += Number(pa.comisionUsd) || 0;
         }
@@ -228,7 +231,8 @@ export function prepararLineas(todasSinClave, porcentajeVendedor) {
                 .reduce((t, x) => t + Math.abs(Number(x.comisionUsd) || 0), 0);
             const cubreMonto = Number(pa.montoUsd) > 0 && totalNotasMonto >= Number(pa.montoUsd) - 0.01;
             const cubreComision = !(Number(pa.montoUsd) > 0) && Number(pa.comisionUsd) > 0 && totalNotasCom >= Number(pa.comisionUsd) - 0.01;
-            if (cubreMonto || cubreComision) anuladasPorNota.add(pa.id);
+            const cubiertaSoloDescuento = cobradaCompleta(pa) && Number(pa.descuentoUsd || 0) > 0.005 && Number(pa.dineroAbonadoUsd || 0) <= 0.005;
+            if (cubreMonto || cubreComision || cubiertaSoloDescuento) anuladasPorNota.add(pa.id);
         }
         // razón = sin IVA ÷ lo que el cliente paga en dinero (el monto menos el IVA que retuvo)
         const aCobrar = pa ? Number(pa.montoUsd) - (Number(pa.retenidoUsd) || 0) : 0;

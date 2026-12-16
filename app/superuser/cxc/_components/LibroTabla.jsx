@@ -4,7 +4,7 @@
 // Cada celda con fondo al pasar el mouse se edita ahí mismo; el saldo y el monto abren su registro (abono/ajuste o corrección con motivo).
 import React from 'react';
 import { ActionIcon, Badge, Box, Button, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
-import { IconChevronDown, IconChevronRight, IconCoin, IconReceipt, IconTrash } from '@tabler/icons-react';
+import { IconArrowsExchange, IconBuildingBank, IconCashBanknote, IconChevronDown, IconChevronRight, IconCoin, IconReceipt, IconTrash } from '@tabler/icons-react';
 import CeldaEditable from './CeldaEditable';
 import { EstadoDocumento, MenuDocumento } from './PiezasLibro';
 import NumeroFactura from './NumeroFactura';
@@ -72,18 +72,37 @@ function Abonos({ f, g, acc }) {
             )}
             {f.abonos.length > 0 && (
                 <Table withRowBorders verticalSpacing={0} horizontalSpacing={6} fz="xs" my={4} style={{ color: '#1a1b1e', background: '#fff' }}>
-                    <Table.Thead><Table.Tr><Table.Th w={110}>Fecha</Table.Th><Table.Th w={110} ta="right">Monto</Table.Th><Table.Th w={170}>Método</Table.Th><Table.Th>Referencia</Table.Th><Table.Th>Notas</Table.Th><Table.Th w={64} /></Table.Tr></Table.Thead>
+                    <Table.Thead><Table.Tr><Table.Th w={100}>Fecha</Table.Th><Table.Th w={100} ta="right">Monto</Table.Th><Table.Th w={150}>Método</Table.Th><Table.Th w={155}>Cuenta destino</Table.Th><Table.Th>Referencia</Table.Th><Table.Th>Notas</Table.Th><Table.Th w={64} /></Table.Tr></Table.Thead>
                     <Table.Tbody>
-                        {f.abonos.map((a) => (
-                            <Table.Tr key={a.id}>
-                                <Table.Td><CeldaEditable tipo="fecha" valor={a.fecha} formato={fmtFecha} etiqueta={`Fecha del abono de ${f.documento}`} onGuardar={(v) => acc.guardarAbono(f, a, { fecha: v })} /></Table.Td>
-                                <Table.Td><CeldaEditable tipo="numero" valor={a.monto} align="right" formato={usd} etiqueta={`Monto del abono de ${f.documento}`} onGuardar={(v) => acc.guardarAbono(f, a, { monto: v })} color={a.monto < 0 ? '#d9480f' : '#1971c2'} negrita /></Table.Td>
-                                <Table.Td><CeldaEditable valor={a.metodo} etiqueta="Método" onGuardar={(v) => acc.guardarAbono(f, a, { metodo: v })} /></Table.Td>
-                                <Table.Td><CeldaEditable valor={a.referencia} placeholder="Referencia" etiqueta="Referencia" onGuardar={(v) => acc.guardarAbono(f, a, { referencia: v })} /></Table.Td>
-                                <Table.Td><CeldaEditable valor={a.notas} placeholder="Notas" etiqueta="Notas" onGuardar={(v) => acc.guardarAbono(f, a, { notas: v })} /></Table.Td>
-                                <Table.Td ta="center" style={{ whiteSpace: 'nowrap' }}>{!f.manual && a.monto > 0 && <Tooltip label="Recibo de cobro de este abono"><ActionIcon variant="subtle" color="teal" size="sm" onClick={() => acc.recibo(g, a.id)} aria-label={`Recibo de cobro del abono de ${usd(a.monto)}`}><IconReceipt size={14} /></ActionIcon></Tooltip>}<Tooltip label="Borrar este abono"><ActionIcon variant="subtle" color="red" size="sm" onClick={() => acc.borrarAbono(f, a)} aria-label={`Borrar el abono de ${usd(a.monto)}`}><IconTrash size={14} /></ActionIcon></Tooltip></Table.Td>
-                            </Table.Tr>
-                        ))}
+                        {f.abonos.map((a) => {
+                            const esDesc = /descuento/i.test(String(a.metodo || ''));
+                            const esNoCash = /retenci|nota de cr|descuento/i.test(String(a.metodo || ''));
+                            return (
+                                <Table.Tr key={a.id} bg={esDesc ? '#f8f5ff' : undefined}>
+                                    <Table.Td><CeldaEditable tipo="fecha" valor={a.fecha} formato={fmtFecha} etiqueta={`Fecha del abono de ${f.documento}`} onGuardar={(v) => acc.guardarAbono(f, a, { fecha: v })} /></Table.Td>
+                                    <Table.Td><CeldaEditable tipo="numero" valor={a.monto} align="right" formato={usd} etiqueta={`Monto del abono de ${f.documento}`} onGuardar={(v) => acc.guardarAbono(f, a, { monto: v })} color={a.monto < 0 ? '#d9480f' : esDesc ? '#6741d9' : '#1971c2'} negrita /></Table.Td>
+                                    <Table.Td>
+                                        {esDesc ? (
+                                            <Badge size="xs" variant="light" color="violet">{a.metodo}</Badge>
+                                        ) : (
+                                            <CeldaEditable valor={a.metodo} etiqueta="Método" onGuardar={(v) => acc.guardarAbono(f, a, { metodo: v })} />
+                                        )}
+                                    </Table.Td>
+                                    <Table.Td>
+                                        {a.cuentaDestinoNombre ? (
+                                            <Badge size="xs" variant="light" color="indigo" leftSection={<IconBuildingBank size={10} />}>
+                                                {a.cuentaDestinoNombre}
+                                            </Badge>
+                                        ) : (
+                                            <Text fz={11} c="dimmed" px={4}>—</Text>
+                                        )}
+                                    </Table.Td>
+                                    <Table.Td><CeldaEditable valor={a.referencia} placeholder="Referencia" etiqueta="Referencia" onGuardar={(v) => acc.guardarAbono(f, a, { referencia: v })} /></Table.Td>
+                                    <Table.Td><CeldaEditable valor={a.notas} placeholder="Notas" etiqueta="Notas" onGuardar={(v) => acc.guardarAbono(f, a, { notas: v })} /></Table.Td>
+                                    <Table.Td ta="center" style={{ whiteSpace: 'nowrap' }}>{!f.manual && a.monto > 0 && !esNoCash && <Tooltip label="Recibo de cobro de este abono"><ActionIcon variant="subtle" color="teal" size="sm" onClick={() => acc.recibo(g, a.id)} aria-label={`Recibo de cobro del abono de ${usd(a.monto)}`}><IconReceipt size={14} /></ActionIcon></Tooltip>}<Tooltip label="Borrar este abono"><ActionIcon variant="subtle" color="red" size="sm" onClick={() => acc.borrarAbono(f, a)} aria-label={`Borrar el abono de ${usd(a.monto)}`}><IconTrash size={14} /></ActionIcon></Tooltip></Table.Td>
+                                </Table.Tr>
+                            );
+                        })}
                     </Table.Tbody>
                 </Table>
             )}
@@ -133,7 +152,7 @@ export default function LibroTabla({ grupos, totales, acc, libro }) {
                     <Table.Th w={112} ta="right">Saldo</Table.Th>
                     {grande && <Table.Th w={130}>Vendedor</Table.Th>}
                     <Table.Th>Observación</Table.Th>
-                    <Table.Th w={118} ta="right">Acciones</Table.Th>
+                    <Table.Th w={175} ta="right">Acciones</Table.Th>
                 </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -156,6 +175,31 @@ export default function LibroTabla({ grupos, totales, acc, libro }) {
                             <Table.Td ta="right"><Text size="sm" fw={800} pr={6} c={g.vencido > 0 ? 'red.8' : 'navy.9'}>{usd(g.saldo)}</Text></Table.Td>
                             <Table.Td colSpan={colsTrailing} ta="right">
                                 <Group gap={4} wrap="nowrap" justify="flex-end">
+                                    {g.filas.some((f) => !f.manual && !f.pagada) && (
+                                        <Button
+                                            size="compact-xs"
+                                            variant="filled"
+                                            color="indigo"
+                                            leftSection={<IconCashBanknote size={13} />}
+                                            onClick={(e) => { e.stopPropagation(); acc.abonarVarias(g); }}
+                                            aria-label={`Registrar abono para varias facturas de ${g.nombre}`}
+                                        >
+                                            Registrar abono para varias facturas
+                                        </Button>
+                                    )}
+                                    {typeof g.id === 'number' && (
+                                        <Tooltip label="Ver historial de transferencias de este cliente">
+                                            <ActionIcon
+                                                size="sm"
+                                                variant="subtle"
+                                                color="indigo"
+                                                onClick={(e) => { e.stopPropagation(); acc.verTransferencias(g.id); }}
+                                                aria-label={`Ver transferencias de ${g.nombre}`}
+                                            >
+                                                <IconArrowsExchange size={15} />
+                                            </ActionIcon>
+                                        </Tooltip>
+                                    )}
                                     <EstadoCuentaAcciones clienteId={g.id} variante="icono" />
                                     {g.filas.some((f) => !f.manual && f.abonos.some((a) => a.monto > 0)) && <Button size="compact-xs" variant="light" color="teal" leftSection={<IconReceipt size={13} />} onClick={(e) => { e.stopPropagation(); acc.recibo(g); }} aria-label={`Recibo de cobro de ${g.nombre}`}>Recibo</Button>}
                                 </Group>
@@ -222,7 +266,7 @@ export default function LibroTabla({ grupos, totales, acc, libro }) {
                                     <Table.Td><CeldaEditable valor={f.observacion} placeholder="Observación" etiqueta={`Observación de ${f.documento}`} onGuardar={(v) => acc.guardar(f, { observacion: v })} /></Table.Td>
                                     <Table.Td>
                                         <Group gap={2} wrap="nowrap" justify="flex-end">
-                                            {!f.pagada && <Button size="compact-xs" variant="light" color="teal" leftSection={<IconCoin size={13} />} onClick={() => acc.abonar(f)} aria-label={`Registrar abono de ${f.documento}`}>Abonar</Button>}
+                                            {!f.pagada && <Button size="compact-xs" variant="light" color="teal" leftSection={<IconCoin size={13} />} onClick={() => acc.abonar(f)} aria-label={`Abonar a esta factura ${f.documento}`}>Abonar a esta factura</Button>}
                                             <MenuDocumento f={f} acc={acc} abonosVisibles={abonosVisibles(f)} onVerAbonos={() => alternarPlegada(f.id)} />
                                         </Group>
                                     </Table.Td>

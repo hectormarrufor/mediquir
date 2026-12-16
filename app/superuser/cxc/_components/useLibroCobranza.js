@@ -112,7 +112,12 @@ export function useLibroCobranza() {
         };
     }, [todas]);
 
-    const refrescar = () => { queryClient.invalidateQueries({ queryKey: ['cxc-libro'] }); queryClient.invalidateQueries({ queryKey: ['cuentas'] }); };
+    const refrescar = () => {
+        queryClient.invalidateQueries({ queryKey: ['cxc-libro'] });
+        queryClient.invalidateQueries({ queryKey: ['cuentas'] });
+        queryClient.invalidateQueries({ queryKey: ['cxc-transferencias'] });
+        queryClient.invalidateQueries({ queryKey: ['comisiones'] });
+    };
     // al fallar se avisa y se vuelve a lanzar: la celda que lo pidió regresa a su valor anterior
     const avisar = (e) => { notifications.show({ color: 'red', title: 'No se guardó', message: e.message }); throw e; };
     const urlCuenta = (cuenta) => (cuenta.manual ? `/api/finanzas/cxc/manual/${cuenta.idReal}` : `/api/finanzas/cxc/${cuenta.id}`);

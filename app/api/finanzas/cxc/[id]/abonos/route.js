@@ -20,7 +20,10 @@ export async function POST(request, { params }) {
         const r = await registrarAbonoCxc({
             cuentaId: Number(id), fecha: b.fecha, monto: b.monto, metodo: b.metodo, referencia: b.referencia, notas: b.notas,
             tipo: b.tipo === 'AJUSTE' ? 'AJUSTE' : 'ABONO', retencion: Boolean(b.retencion), cierraFactura: Boolean(b.cierraFactura),
-            diferencialPendiente: Boolean(b.diferencialPendiente), tasaDiferencial: b.tasaDiferencial ? Number(b.tasaDiferencial) : null, transaction: t,
+            diferencialPendiente: Boolean(b.diferencialPendiente), tasaDiferencial: b.tasaDiferencial ? Number(b.tasaDiferencial) : null,
+            cuentaDestinoId: b.cuentaDestinoId || null, cuentaDestinoNombre: b.cuentaDestinoNombre || null,
+            tasaPersonalizada: b.tasaCambio ? Number(b.tasaCambio) : null,
+            transaction: t,
         });
         await t.commit();
         await emitirRealtime('cxc:cambio', {
@@ -28,7 +31,7 @@ export async function POST(request, { params }) {
             ventaId: r.cuenta?.ventaId || undefined,
             clienteId: r.cuenta?.clienteId || undefined,
         });
-        if (b.tipo !== 'AJUSTE' && Number(b.monto) > 0 && !/retenci|nota de cr/i.test(String(b.metodo || ''))) {
+        if (b.tipo !== 'AJUSTE' && Number(b.monto) > 0 && !/retenci|nota de cr|descuento/i.test(String(b.metodo || ''))) {
             try {
                 const venta = await db.Venta.findByPk(r.cuenta.ventaId);
                 if (venta?.tipoVenta === 'MAYOR') await avisarCliente(venta, 'PAGO_RECIBIDO', { abonoUsd: Number(r.abono.montoUsd), liquidada: Number(r.cuenta.saldoPendiente) <= 0.005, saldoRestante: Number(r.cuenta.saldoPendiente), monedaCuenta: r.cuenta.moneda, tasa: Number(venta.tasaCambio) });

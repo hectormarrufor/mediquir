@@ -79,13 +79,14 @@ export async function asociarCuentasPendientesDelCliente({ clienteId, transactio
 }
 
 /**
- * @param {object} p.abono  Abono recién creado (necesita id, ventaId, montoUsd, fechaPago, metodoPago)
+ * @param {object} p.abono             Abono recién creado (necesita id, ventaId, montoUsd, fechaPago, metodoPago)
+ * @param {boolean} [p.forzarLineaAbono] True cuando este pago viene acompañado de un descuento en el mismo lote: obliga a crear línea ABONO por el dinero real para que la línea FACTURA no libere el 100%.
  * Devuelve las líneas creadas (una por vendedor de la factura). No duplica: la línea lleva el id del abono en su observación.
  */
-export async function generarComisionPorPago({ abono, transaction: t }) {
+export async function generarComisionPorPago({ abono, forzarLineaAbono = false, transaction: t }) {
     const monto = Number(abono.montoUsd);
     if (!(monto > 0) || !abono.ventaId) return [];
-    if (/nota de cr|retenci/i.test(abono.metodoPago || '')) return []; // ni una nota de crédito ni la retención de IVA son dinero que comisiona
+    if (/nota de cr|retenci|descuento/i.test(abono.metodoPago || '')) return []; // ni nota de crédito, ni retención de IVA, ni descuento son dinero que comisiona
     let padres = await ComisionVenta.findAll({ where: { ventaId: abono.ventaId, concepto: 'FACTURA' }, transaction: t });
     if (!padres.length) {
         // La factura no estaba en la hoja del vendedor, pero el cliente es suyo: se le crea la línea antes de comisionar el pago
@@ -93,32 +94,36 @@ export async function generarComisionPorPago({ abono, transaction: t }) {
         if (await asegurarComisionFactura({ venta, transaction: t })) padres = await ComisionVenta.findAll({ where: { ventaId: abono.ventaId, concepto: 'FACTURA' }, transaction: t });
     }
     if (!padres.length) return [];
-    // Un solo pago que salda la factura completa (con la retención ya descontada) NO es un abono: la comisión es la de la propia línea de la factura
+    const descontado = Number((await Abono.sum('montoUsd', { where: { ventaId: abono.ventaId, metodoPago: { [db.Sequelize.Op.iLike]: '%descuento%' } }, transaction: t })) || 0);
+    // Un solo pago que salda la factura completa (con la retención ya descontada y SIN descuentos) NO es un abono: la comisión es la de la propia línea de la factura
     const cxc = await CuentaPorCobrar.findOne({ where: { ventaId: abono.ventaId }, transaction: t });
-    if (cxc && cxc.moneda === 'USD' && Number(cxc.saldoPendiente) - monto <= 0.01) {
-        const previos = await Abono.count({ where: { ventaId: abono.ventaId, id: { [db.Sequelize.Op.ne]: abono.id }, metodoPago: { [db.Sequelize.Op.notRegexp]: 'etenci|ota de cr' } }, transaction: t });
+    if (!forzarLineaAbono && descontado <= 0.005 && cxc && cxc.moneda === 'USD' && Number(cxc.saldoPendiente) - monto <= 0.01) {
+        const previos = await Abono.count({ where: { ventaId: abono.ventaId, id: { [db.Sequelize.Op.ne]: abono.id }, metodoPago: { [db.Sequelize.Op.notIRegexp]: 'retenci|nota de cr|descuento' } }, transaction: t });
         if (!previos) return [];
     }
     const marca = `Pago #${abono.id}`;
     const venta = await Venta.findByPk(abono.ventaId, { attributes: ['numeroDocumento', 'clienteId'], transaction: t });
     const cliente = venta?.clienteId ? await Cliente.findByPk(venta.clienteId, { attributes: ['nombre'], transaction: t }) : null;
-    const retenido = Number((await Abono.sum('montoUsd', { where: { ventaId: abono.ventaId, metodoPago: 'Retención IVA' }, transaction: t })) || 0);
+    const retenido = Number((await Abono.sum('montoUsd', { where: { ventaId: abono.ventaId, metodoPago: { [db.Sequelize.Op.iLike]: '%retenci%' } }, transaction: t })) || 0);
     const creadas = [];
     for (const p of padres) {
         if (p.estatusComision === 'PAGADA') continue;
         if (await ComisionVenta.count({ where: { vendedorId: p.vendedorId, ventaId: abono.ventaId, concepto: 'ABONO', observacion: { [db.Sequelize.Op.like]: `${marca}%` } }, transaction: t })) continue;
-        const aCobrar = Number(p.montoUsd) - retenido; // lo que el cliente paga en dinero
+        const aCobrar = Number(p.montoUsd) - retenido; // lo que el cliente debía pagar en dinero (sin el IVA retenido)
         const razon = aCobrar > 0.01 && p.baseUsd !== null ? Math.min(1, Number(p.baseUsd) / aCobrar) : 1;
+        const fraccionCobrable = aCobrar > 0.01 ? Math.max(0, Math.min(1, (aCobrar - descontado) / aCobrar)) : 0;
         const pct = Number(p.porcentaje) || 0;
-        // Tope: el sin IVA de TODOS los abonos de la factura (los que vienen del Excel también) nunca supera el sin IVA de la factura
+        // Tope: el sin IVA de TODOS los abonos de la factura nunca supera el sin IVA efectivamente cobrable (descontando cualquier descuento otorgado)
+        const baseMax = p.baseUsd !== null ? r2(Number(p.baseUsd) * fraccionCobrable) : null;
         const baseYa = await ComisionVenta.sum('baseUsd', { where: { vendedorId: p.vendedorId, ventaId: abono.ventaId, concepto: 'ABONO' }, transaction: t });
-        const base = p.baseUsd !== null ? Math.min(r2(monto * razon), Math.max(0, r2(Number(p.baseUsd) - Number(baseYa || 0)))) : r2(monto * razon);
-        // Tope: entre todos sus pagos, el vendedor nunca cobra más que la comisión de la factura (base sin IVA × %)
+        const base = baseMax !== null ? Math.min(r2(monto * razon), Math.max(0, r2(baseMax - Number(baseYa || 0)))) : r2(monto * razon);
+        // Tope: entre todos sus pagos, el vendedor nunca cobra más que la comisión sobre lo efectivamente cobrable en dinero
         const comisionPadre = comisionDe(p);
         if (p.comisionUsd === null && comisionPadre !== null) await p.update({ comisionUsd: comisionPadre }, { transaction: t });
+        const comisionMax = baseMax !== null ? r2(baseMax * pct / 100) : (comisionPadre !== null ? r2(comisionPadre * fraccionCobrable) : null);
         const previas = await ComisionVenta.sum('comisionUsd', { where: { vendedorId: p.vendedorId, ventaId: abono.ventaId, concepto: 'ABONO' }, transaction: t });
         const calculada = r2(base * pct / 100);
-        const disponible = comisionPadre !== null ? Math.max(0, r2(comisionPadre - Number(previas || 0))) : calculada;
+        const disponible = comisionMax !== null ? Math.max(0, r2(comisionMax - Number(previas || 0))) : calculada;
         const comisionFinal = Math.min(calculada, disponible);
         if (!(comisionFinal > 0)) continue;
         creadas.push(await ComisionVenta.create({
@@ -131,19 +136,32 @@ export async function generarComisionPorPago({ abono, transaction: t }) {
 }
 
 /**
- * Cuando la factura queda saldada (el cliente ya pagó todo, retención incluida), la comisión del vendedor debe ser exactamente la de la factura:
- * si por redondeo o por haber declarado la retención después faltó algo, se completa en su último pago por pagar. Llamar DESPUÉS de dejar el saldo al día.
+ * Cuando la factura queda saldada (el cliente ya pagó todo, retención incluida), la comisión del vendedor debe ser exactamente la correspondiente
+ * al dinero realmente cobrado (si hubo un descuento, ese descuento NO genera comisión; si faltó algo por redondeo o retención declarada después,
+ * se completa en su último pago por pagar). Llamar DESPUÉS de dejar el saldo al día.
  */
 export async function completarComisionAlSaldar({ ventaId, transaction: t }) {
     const cxc = await CuentaPorCobrar.findOne({ where: { ventaId }, transaction: t });
     if (!cxc || Number(cxc.saldoPendiente) > 0.005) return;
     const padres = await ComisionVenta.findAll({ where: { ventaId, concepto: 'FACTURA' }, transaction: t });
+    if (!padres.length) return;
+    const retenido = Number((await Abono.sum('montoUsd', { where: { ventaId, metodoPago: { [db.Sequelize.Op.iLike]: '%retenci%' } }, transaction: t })) || 0);
+    const descontado = Number((await Abono.sum('montoUsd', { where: { ventaId, metodoPago: { [db.Sequelize.Op.iLike]: '%descuento%' } }, transaction: t })) || 0);
     for (const p of padres) {
         const comisionPadre = comisionDe(p);
         if (comisionPadre === null) continue;
         const abonos = await ComisionVenta.findAll({ where: { vendedorId: p.vendedorId, ventaId, concepto: 'ABONO' }, order: [['id', 'DESC']], transaction: t });
-        if (!abonos.length) continue; // sin pagos generados, la factura cobrada sin abonos ya cuenta entera
-        const falta = r2(comisionPadre - abonos.reduce((a, x) => a + Number(x.comisionUsd || 0), 0));
+        if (!abonos.length) continue; // sin pagos generados, la factura cobrada sin abonos ya cuenta entera (o $0 si fue 100% descuento)
+        const aCobrar = Number(p.montoUsd) - retenido;
+        const fraccionCobrable = descontado > 0.005
+            ? (aCobrar > 0.01 ? Math.max(0, Math.min(1, (aCobrar - descontado) / aCobrar)) : 0)
+            : 1;
+        const pct = Number(p.porcentaje) || 0;
+        const baseEfectiva = p.baseUsd !== null ? r2(Number(p.baseUsd) * fraccionCobrable) : null;
+        const comisionObjetivo = descontado > 0.005
+            ? (baseEfectiva !== null ? r2(baseEfectiva * pct / 100) : r2(comisionPadre * fraccionCobrable))
+            : comisionPadre;
+        const falta = r2(comisionObjetivo - abonos.reduce((a, x) => a + Number(x.comisionUsd || 0), 0));
         const ultima = abonos.find((x) => x.estatusComision === 'PENDIENTE');
         if (falta > 0.004 && ultima) await ultima.update({ comisionUsd: r2(Number(ultima.comisionUsd) + falta) }, { transaction: t });
     }

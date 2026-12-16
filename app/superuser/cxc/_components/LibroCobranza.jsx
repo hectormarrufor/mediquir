@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { ActionIcon, Alert, Box, Button, CloseButton, Group, Menu, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { IconAlertTriangle, IconArrowsSort, IconCash, IconClockExclamation, IconDotsVertical, IconDownload, IconFileInvoice, IconInbox, IconPlus, IconSearch, IconUsers } from '@tabler/icons-react';
 import CambioDeudaModal from './CambioDeudaModal';
+import AbonoMultipleModal from './AbonoMultipleModal';
 import { IconFold } from '@tabler/icons-react';
 import { DialogoGrupos, PestanasGrupos } from './GruposLibro';
 import LibroTabla from './LibroTabla';
@@ -18,11 +19,11 @@ import { ORDENES_LIBRO, VISTAS_LIBRO, useLibroCobranza } from './useLibroCobranz
 import { dolares, useAltoElemento, useVistaTarjetas } from './utilidades';
 import classes from './cxc.module.css';
 
-export default function LibroCobranza() {
+export default function LibroCobranza({ onVerTransferencias = null }) {
     const libro = useLibroCobranza();
     const tarjetas = useVistaTarjetas();
     const [refBarra, altoBarra] = useAltoElemento();
-    const [dialogo, setDialogo] = useState(null); // { tipo: 'deuda' | 'monto' | 'editar' | 'abono' | 'manual', ... }
+    const [dialogo, setDialogo] = useState(null); // { tipo: 'deuda' | 'multiple' | 'monto' | 'editar' | 'abono' | 'manual' | 'recibo', ... }
     const { confirmar, dialogo: confirmacion } = useConfirmar();
     const [gruposAbierto, setGruposAbierto] = useState(false); // diálogo «Administrar grupos»
     const cerrar = () => setDialogo(null);
@@ -30,6 +31,8 @@ export default function LibroCobranza() {
     // Lo que se puede hacer con un documento: igual desde la tabla o desde la tarjeta
     const acc = {
         abonar: (cuenta, nuevoSaldo = null) => setDialogo({ tipo: 'deuda', cuenta, nuevoSaldo }),
+        abonarVarias: (grupo) => setDialogo({ tipo: 'multiple', grupo }),
+        verTransferencias: (clienteId) => onVerTransferencias?.(clienteId),
         ajustar: (cuenta) => setDialogo({ tipo: 'deuda', cuenta, nuevoSaldo: null, tipoInicial: 'AJUSTE' }),
         corregirMonto: (cuenta, nuevo = null) => setDialogo({ tipo: 'monto', cuenta, nuevo }),
         editar: (cuenta) => setDialogo({ tipo: 'editar', cuenta }),
@@ -162,6 +165,7 @@ export default function LibroCobranza() {
 
             <DialogoCuentaManual abierto={dialogo?.tipo === 'manual'} onCerrar={cerrar} onCrear={libro.crearManual} />
             {dialogo?.tipo === 'deuda' && <CambioDeudaModal cuenta={dialogo.cuenta} nuevoSaldo={dialogo.nuevoSaldo} tipoInicial={dialogo.tipoInicial} onCerrar={cerrar} />}
+            {dialogo?.tipo === 'multiple' && <AbonoMultipleModal grupo={dialogo.grupo} onCerrar={cerrar} onVerTransferencias={onVerTransferencias} />}
             {dialogo?.tipo === 'monto' && <DialogoCorregirMonto cuenta={dialogo.cuenta} nuevo={dialogo.nuevo} onCerrar={cerrar} onGuardar={libro.editarCuenta} />}
             {dialogo?.tipo === 'editar' && <DialogoEditarCuenta cuenta={dialogo.cuenta} onCerrar={cerrar} onGuardar={libro.editarCuenta} />}
             {dialogo?.tipo === 'abono' && <DialogoEditarAbono cuenta={dialogo.cuenta} abono={dialogo.abono} onCerrar={cerrar} onGuardar={libro.editarAbono} onBorrar={acc.borrarAbono} />}

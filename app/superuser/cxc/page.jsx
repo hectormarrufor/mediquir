@@ -21,6 +21,7 @@ const LLAVE_PESTANA = 'mq:cxc:pestana';
 export default function CuentasPorCobrarPage() {
     const telefono = useEsTelefono();
     const [pestana, setPestana] = useState('libro');
+    const [clienteTransferenciasId, setClienteTransferenciasId] = useState(null);
     const [tutorial, setTutorial] = useState({ abierto: false, seccion: 'libro' });
 
     // La pestaña de la última vez y el tutorial de la primera vez se leen al montar (no en el servidor: evita diferencias de hidratación)
@@ -31,6 +32,10 @@ export default function CuentasPorCobrarPage() {
         if (!tutorialYaVisto()) setTutorial({ abierto: true, seccion: inicial });
     }, []);
     const cambiarPestana = (v) => { if (!v) return; setPestana(v); guardarLocal(LLAVE_PESTANA, v); };
+    const abrirTransferenciasCliente = (clienteId) => {
+        setClienteTransferenciasId(clienteId ? Number(clienteId) : null);
+        cambiarPestana('transferencias');
+    };
 
     return (
         <Box px={{ base: 8, sm: 12, lg: 16 }} pt={{ base: 8, sm: 10 }} pb="md">
@@ -57,8 +62,8 @@ export default function CuentasPorCobrarPage() {
                     <Tabs.Tab value="diferencial" leftSection={telefono ? null : <IconCurrencyDollar size={16} />}>{telefono ? 'Diferencial' : 'Diferencial cambiario'}</Tabs.Tab>
                     <Tabs.Tab value="resumen" leftSection={telefono ? null : <IconChartBar size={16} />}>{telefono ? 'Resumen' : 'Resumen y antigüedad'}</Tabs.Tab>
                 </Tabs.List>
-                <Tabs.Panel value="libro"><LibroCobranza /></Tabs.Panel>
-                <Tabs.Panel value="transferencias"><TransferenciasCliente /></Tabs.Panel>
+                <Tabs.Panel value="libro"><LibroCobranza onVerTransferencias={abrirTransferenciasCliente} /></Tabs.Panel>
+                <Tabs.Panel value="transferencias"><TransferenciasCliente clienteInicialId={clienteTransferenciasId} /></Tabs.Panel>
                 <Tabs.Panel value="vendedores"><HojasVendedores /></Tabs.Panel>
                 <Tabs.Panel value="seguimiento"><SeguimientoCobros /></Tabs.Panel>
                 <Tabs.Panel value="diferencial"><DiferencialesPendientes /></Tabs.Panel>

@@ -69,8 +69,10 @@ export async function GET() {
                     v."tipoDocumento"::text AS "tipoDoc",
                     (SELECT r.estado FROM "RetencionesIva" r WHERE r."ventaId" = cv."ventaId" LIMIT 1) AS "retEstado",
                     (v."montoIva" / (CASE WHEN v.moneda::text = 'BS' THEN NULLIF(v."tasaCambio", 0) ELSE 1 END))::float AS "ivaUsd",
-                    -- IVA que el cliente retuvo (75 %): no lo paga en dinero. Y lo exento de la factura (renglones sin IVA), en USD: explican por qué el «sin IVA» prorrateado no es monto ÷ 1.16
-                    (SELECT COALESCE(SUM(a."montoUsd"), 0)::float FROM "Abonos" a WHERE a."ventaId" = cv."ventaId" AND a."metodoPago" = 'Retención IVA') AS "retenidoUsd",
+                    -- IVA que el cliente retuvo (75 %): no lo paga en dinero. Descuentos otorgados: tampoco generan comisión.
+                    (SELECT COALESCE(SUM(a."montoUsd"), 0)::float FROM "Abonos" a WHERE a."ventaId" = cv."ventaId" AND LOWER(COALESCE(a."metodoPago", '')) LIKE '%retenci%') AS "retenidoUsd",
+                    (SELECT COALESCE(SUM(a."montoUsd"), 0)::float FROM "Abonos" a WHERE a."ventaId" = cv."ventaId" AND LOWER(COALESCE(a."metodoPago", '')) LIKE '%descuento%') AS "descuentoUsd",
+                    (SELECT COALESCE(SUM(a."montoUsd"), 0)::float FROM "Abonos" a WHERE a."ventaId" = cv."ventaId" AND LOWER(COALESCE(a."metodoPago", '')) NOT LIKE '%retenci%' AND LOWER(COALESCE(a."metodoPago", '')) NOT LIKE '%nota de cr%' AND LOWER(COALESCE(a."metodoPago", '')) NOT LIKE '%descuento%') AS "dineroAbonadoUsd",
                     COALESCE((CASE WHEN v."montoIva" > 0 THEN (SELECT COALESCE(SUM(d.subtotal), 0) FROM "VentaDetalles" d WHERE d."ventaId" = v.id AND d."aplicaIva" = false) ELSE 0 END)
                         / (CASE WHEN v.moneda::text = 'BS' THEN NULLIF(v."tasaCambio", 0) ELSE 1 END), 0)::float AS "exentoUsd"
                FROM "ComisionesVenta" cv LEFT JOIN "Ventas" v ON v.id = cv."ventaId" LEFT JOIN "Clientes" cl ON cl.id = v."clienteId"

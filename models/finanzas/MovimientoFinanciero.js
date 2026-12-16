@@ -34,6 +34,14 @@ const MovimientoFinanciero = sequelize.define('MovimientoFinanciero', {
     descripcion: {
         type: DataTypes.TEXT,
         allowNull: true
+    },
+    cuentaDestinoId: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+    },
+    cuentaDestinoNombre: {
+        type: DataTypes.STRING(120),
+        allowNull: true
     }
 }, { tableName: 'MovimientosFinancieros', timestamps: true });
 

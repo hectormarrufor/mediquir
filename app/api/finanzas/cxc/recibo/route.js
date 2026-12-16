@@ -7,6 +7,7 @@ import { fechaCaracas } from '@/app/constants/hora';
 import { tasaDelDia, tasaVigente } from '../../../_lib/tasaBcv';
 import { numeroALetras } from '@/app/utils/numeroALetras';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
+import { asegurarEsquemaTransferencias } from '../../../_lib/cuentasDestino';
 
 export const dynamic = 'force-dynamic';
 const { Recibo } = db;
@@ -100,9 +101,11 @@ export async function POST(request) {
         const previo = await Recibo.findOne({ where: { anulado: false, [db.Sequelize.Op.and]: [db.Sequelize.where(db.Sequelize.literal(`"detalle"->>'clave'`), clave)] } });
         if (previo) return NextResponse.json({ ...previo.toJSON(), yaExistia: true });
 
+        await asegurarEsquemaTransferencias();
         const filas = await sequelize.query(
             `SELECT a.id, a."fechaPago" AS fecha, a."metodoPago" AS metodo, a.referencia, a."montoUsd"::float AS "montoUsd",
                     COALESCE(NULLIF(a."montoBs", 0), a."montoUsd" * a."tasaCambio")::float AS "montoBs",
+                    a."cuentaDestinoNombre" AS banco,
                     v."numeroDocumento" AS documento, v."tipoDocumento"::text AS "tipoDoc", (COALESCE(v."fechaEmision", v."createdAt") AT TIME ZONE 'America/Caracas')::date AS emision,
                     v."clienteId", cl.nombre AS cliente, cl.identificacion AS rif,
                     (SELECT ve.nombre FROM "ComisionesVenta" cv JOIN "VendedoresComision" ve ON ve.id = cv."vendedorId" WHERE cv."ventaId" = v.id AND cv.concepto = 'FACTURA' LIMIT 1) AS vendedor
@@ -119,19 +122,21 @@ export async function POST(request) {
         const totalUsd = r2(filas.reduce((t, f) => t + f.montoUsd, 0));
         const metodos = unicos(filas.map((f) => f.metodo));
         const referencias = unicos(filas.map((f) => f.referencia));
+        const bancos = unicos(filas.map((f) => f.banco));
+        const bancoFinal = bancos.join(' / ').slice(0, 120) || null;
         const fechas = filas.map((f) => iso(f.fecha)).sort();
         const vendedores = unicos(filas.map((f) => f.vendedor));
-        const concepto = `PAGO POR ${(metodos.length ? metodos.join(' / ') : 'ABONO').toUpperCase()}${referencias.length ? ` · REF. ${referencias.join(', ')}` : ''}`;
+        const concepto = `PAGO POR ${(metodos.length ? metodos.join(' / ') : 'ABONO').toUpperCase()}${bancoFinal ? ` (${bancoFinal.toUpperCase()})` : ''}${referencias.length ? ` · REF. ${referencias.join(', ')}` : ''}`;
         const detalle = {
             clave, abonoIds: ids, totalUsd,
             lineas: filas.map((f) => ({ abonoId: f.id, emision: iso(f.emision), tipo: TIPOS[f.tipoDoc] || String(f.tipoDoc || '').slice(0, 3), documento: f.documento, cliente: f.cliente, montoBs: r2(f.montoBs), montoUsd: r2(f.montoUsd) })),
-            pago: { desde: fechas[0], hasta: fechas[fechas.length - 1], metodos, referencias },
+            pago: { desde: fechas[0], hasta: fechas[fechas.length - 1], metodos, referencias, bancos },
             vendedor: vendedores.length === 1 ? vendedores[0] : null,
         };
         const datos = {
             tipo: 'RECIBIDO_DE', fecha: fechaCaracas(), lugar: 'Ciudad Ojeda', personaNombre: cliente.slice(0, 200), personaIdentificacion: filas[0].rif || null,
             moneda: 'BS', monto: totalBs, montoLetras: `${numeroALetras(totalBs)} Bolívares`, concepto: concepto.slice(0, 1500),
-            formaPago: formaDe(metodos), referencia: referencias.join(', ').slice(0, 100) || null, banco: null, detalle,
+            formaPago: formaDe(metodos), referencia: referencias.join(', ').slice(0, 100) || null, banco: bancoFinal, detalle,
             creadoPorId: Number(acceso.sesion?.id) || null,
         };
         const recibo = await Recibo.create({ ...datos, numero: await primerReciboLibre() });

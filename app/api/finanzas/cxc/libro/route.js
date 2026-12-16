@@ -3,6 +3,7 @@ import sequelize from '@/sequelize';
 import { requerirNoVendedor } from '../../../_lib/acceso';
 import { listarGrupos } from '../../../_lib/cxcGrupos';
 import { MARCA_CIERRE } from '../../../_lib/retencionesVenta';
+import { asegurarEsquemaTransferencias } from '../../../_lib/cuentasDestino';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,7 @@ export async function GET(request) {
     const acceso = await requerirNoVendedor();
     if (acceso.error) return acceso.error;
     try {
+        await asegurarEsquemaTransferencias();
         const pagadas = new URL(request.url).searchParams.get('pagadas') === '1';
         const q = (sql, replacements) => sequelize.query(sql, { type: sequelize.QueryTypes.SELECT, replacements });
         const filtro = pagadas ? '' : `WHERE c.estado <> 'Pagado'`;
@@ -32,7 +34,9 @@ export async function GET(request) {
                     EXISTS (SELECT 1 FROM "Abonos" a WHERE a."ventaId" = c."ventaId" AND a.notas LIKE '%${MARCA_CIERRE}%') AS "cierreDeclarado"
                FROM "CuentasPorCobrar" c JOIN "Ventas" v ON v.id = c."ventaId" JOIN "Clientes" cl ON cl.id = c."clienteId"
                ${filtro} ORDER BY cl.nombre, c."fechaVencimiento", v."numeroDocumento"`),
-            q(`SELECT a.id, a."ventaId", a."fechaPago" AS fecha, a."montoUsd"::float AS monto, a."metodoPago" AS metodo, a.referencia, a.notas FROM "Abonos" a
+            q(`SELECT a.id, a."ventaId", a."fechaPago" AS fecha, a."montoUsd"::float AS monto, a."metodoPago" AS metodo, a.referencia, a.notas,
+                      a."cuentaDestinoId", a."cuentaDestinoNombre", a."transferenciaId"
+                 FROM "Abonos" a
                WHERE a."ventaId" IN (SELECT "ventaId" FROM "CuentasPorCobrar" ${filtroSub}) ORDER BY a."fechaPago", a.id`),
             q(`SELECT cv."ventaId", ve.nombre FROM "ComisionesVenta" cv JOIN "VendedoresComision" ve ON ve.id = cv."vendedorId" WHERE cv."ventaId" IS NOT NULL AND cv.concepto = 'FACTURA'`),
             q(`SELECT m.*, c.nombre AS "clienteNombre", c.identificacion AS rif FROM "CuentasManuales" m LEFT JOIN "Clientes" c ON c.id = m."clienteId" ORDER BY m.id`),

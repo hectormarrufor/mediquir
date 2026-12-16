@@ -3,6 +3,7 @@ import db from '@/models';
 import { requerirNoVendedor } from '../../../../_lib/acceso';
 import { recalcularCobro } from '../../../../_lib/retencionesVenta';
 import { ErrorCxc, FECHA } from '../../../../_lib/cxc';
+import { asegurarEsquemaTransferencias, resolverCuentaDestino } from '../../../../_lib/cuentasDestino';
 import { tasaDelDia } from '../../../../_lib/tasaBcv';
 import { fechaCaracas } from '@/app/constants/hora';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
@@ -25,6 +26,7 @@ export async function PUT(request, { params }) {
     if (acceso.error) return acceso.error;
     const t = await sequelize.transaction();
     try {
+        await asegurarEsquemaTransferencias();
         const { abonoId } = await params;
         const b = await request.json();
         const { abono, venta } = await cargar(abonoId, t);
@@ -41,6 +43,11 @@ export async function PUT(request, { params }) {
         if (b.metodo !== undefined) cambios.metodoPago = String(b.metodo || '').trim().slice(0, 60) || abono.metodoPago;
         if (b.referencia !== undefined) cambios.referencia = String(b.referencia || '').trim().slice(0, 100) || null;
         if (b.notas !== undefined) cambios.notas = String(b.notas || '').trim().slice(0, 250) || null;
+        if (b.cuentaDestinoId !== undefined || b.cuentaDestinoNombre !== undefined) {
+            const dest = await resolverCuentaDestino({ cuentaDestinoId: b.cuentaDestinoId, cuentaDestinoNombre: b.cuentaDestinoNombre, transaction: t });
+            cambios.cuentaDestinoId = dest.id;
+            cambios.cuentaDestinoNombre = dest.nombre;
+        }
         let montoVesCaja;
         if (cambios.fechaPago || cambios.montoUsd !== undefined) {
             const tasa = (await tasaDelDia(cambios.fechaPago || abono.fechaPago, { transaction: t })) || Number(abono.tasaBcvAplicada) || 1;
@@ -53,9 +60,22 @@ export async function PUT(request, { params }) {
         }
         await abono.update(cambios, { transaction: t });
         // Si el abono tenía su ingreso de caja, ese movimiento sigue al abono
-        const mov = await MovimientoFinanciero.findOne({ where: { abonoId: abono.id }, transaction: t });
-        if (mov && (cambios.fechaPago || cambios.montoUsd !== undefined)) {
-            await mov.update({ fecha: abono.fechaPago, montoUsd: abono.montoUsd, montoVes: montoVesCaja ?? abono.montoVes, tasaBcvAplicada: abono.tasaBcvAplicada }, { transaction: t });
+        const movs = await MovimientoFinanciero.findAll({ where: { abonoId: abono.id }, transaction: t });
+        if (movs.length && (cambios.fechaPago || cambios.montoUsd !== undefined || cambios.cuentaDestinoId !== undefined || cambios.cuentaDestinoNombre !== undefined)) {
+            for (const mov of movs) {
+                const upd = {};
+                if (cambios.fechaPago) upd.fecha = abono.fechaPago;
+                if (cambios.montoUsd !== undefined && movs.length === 1) {
+                    upd.montoUsd = abono.montoUsd;
+                    upd.montoVes = montoVesCaja ?? abono.montoVes;
+                    upd.tasaBcvAplicada = abono.tasaBcvAplicada;
+                }
+                if (cambios.cuentaDestinoId !== undefined || cambios.cuentaDestinoNombre !== undefined) {
+                    upd.cuentaDestinoId = abono.cuentaDestinoId;
+                    upd.cuentaDestinoNombre = abono.cuentaDestinoNombre;
+                }
+                if (Object.keys(upd).length) await mov.update(upd, { transaction: t });
+            }
         }
         await recalcularCobro(venta, t);
         await t.commit();
