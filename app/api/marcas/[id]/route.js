@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { borrarBlob } from '@/app/lib/blob';
 import { Marca, Producto, sequelize } from '@/models';
 import { requerirEditorInventario } from '@/app/api/inventario/_lib';
 import { nombreRepetido } from '@/app/api/_lib/nombreRepetido';
