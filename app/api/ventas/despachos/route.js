@@ -1,5 +1,5 @@
 import { after, NextResponse } from 'next/server';
-import { put } from '@vercel/blob';
+import { subirBlob } from '@/app/lib/blob';
 import db from '@/models/index';
 import { requerirStaff } from '../../inventario/_lib';
 import { puedeCorregirFacturas } from '../../_lib/corregirFactura';
@@ -219,8 +219,7 @@ export async function POST(request) {
     const [, , blob] = await Promise.all([
         asegurarColumnasEmpaqueNotas(),
         asegurarTablaDespachos(),
-        put(`entregas/lotes/firma-chofer-${Date.now()}.png`, bytes, {
-            access: 'public',
+        subirBlob(`entregas/lotes/firma-chofer-${Date.now()}.png`, bytes, {
             contentType: 'image/png',
             addRandomSuffix: true,
         }),

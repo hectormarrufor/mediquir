@@ -1,6 +1,6 @@
 // Eliminación completa de una venta y de TODO lo que cuelga de ella. Lo usa DELETE /api/ventas/[id].
 // Imports relativos con extensión (sin alias "@/") para poder probarlo con un script de Node.
-import { list, del } from '@vercel/blob';
+import { listarBlob, borrarBlob } from '@/app/lib/blob';
 import db from '../../../models/index.js';
 import { sinEfectosAplicados } from './_sinEfectos.js';
 
@@ -104,11 +104,11 @@ export async function borrarArchivosDeVenta(numeroDocumento, archivosConocidos =
     for (const prefix of [].concat(numeroDocumento).filter(Boolean).flatMap((n) => [`retenciones/${n}/`, `empaques/${n}/`])) {
         let cursor;
         do {
-            const pagina = await list({ prefix, cursor });
+            const pagina = await listarBlob({ prefix, cursor });
             pagina.blobs.forEach((b) => urls.add(b.url));
             cursor = pagina.hasMore ? pagina.cursor : undefined;
         } while (cursor);
     }
-    if (urls.size) await del([...urls]);
+    if (urls.size) await borrarBlob([...urls]);
     return urls.size;
 }

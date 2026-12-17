@@ -1,0 +1,35 @@
+[
+  {
+    "id": 1084,
+    "antes": {
+      "baseUsd": 278.98,
+      "comisionUsd": 8.37
+    },
+    "despues": {
+      "baseUsd": 271.58,
+      "comisionUsd": 8.15
+    }
+  },
+  {
+    "id": 1085,
+    "antes": {
+      "baseUsd": 278,
+      "comisionUsd": 8.34
+    },
+    "despues": {
+      "baseUsd": 270.62,
+      "comisionUsd": 8.12
+    }
+  },
+  {
+    "id": 1091,
+    "antes": {
+      "baseUsd": 3.16,
+      "comisionUsd": 0
+    },
+    "despues": {
+      "baseUsd": 3.16,
+      "comisionUsd": 0.16
+    }
+  }
+]

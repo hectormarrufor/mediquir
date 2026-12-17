@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { del } from '@vercel/blob';
+import { borrarBlob } from '@/app/lib/blob';
 import { sequelize } from '@/models';
 import { puedeEditarInventario, requerirStaff } from '../_lib';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
@@ -97,7 +97,7 @@ export async function POST(request) {
         // quitarla la foto anterior queda huérfana si no se borra: se borra siempre, sea automática o puesta a mano.
         const borrarAnterior = async () => {
             if (!fila.imagen) return;
-            try { await del(`${BLOB}/${fila.imagen}`); } catch { /* ya no estaba */ }
+            await borrarBlob(fila.imagen);
         };
 
         if (accion === 'APROBAR') {

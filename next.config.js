@@ -1,14 +1,10 @@
 // next.config.js
-// Las fotos se piden a /blob/* (mismo dominio): el CDN de Vercel las guarda y el Blob casi no recibe peticiones.
-// La URL real del Blob sigue en NEXT_PUBLIC_BLOB_BASE_URL (se usa en el servidor para borrar).
+// Las fotos se sirven directo desde Cloudflare R2 (NEXT_PUBLIC_BLOB_BASE_URL) para que Vercel no cargue con el tráfico.
 const BLOB_ORIGIN = (process.env.NEXT_PUBLIC_BLOB_BASE_URL || '').replace(/\/+$/, '');
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  env: { NEXT_PUBLIC_IMG_BASE: BLOB_ORIGIN ? '/blob' : '' },
-  async rewrites() {
-    return BLOB_ORIGIN ? [{ source: '/blob/:path*', destination: `${BLOB_ORIGIN}/:path*` }] : [];
-  },
+  env: { NEXT_PUBLIC_IMG_BASE: BLOB_ORIGIN },
   reactStrictMode: true,
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: true },
@@ -63,7 +59,17 @@ const nextConfig = {
       },
       {
         protocol: 'https',
-        hostname: '*.public.blob.vercel-storage.com', // Autoriza tus imágenes subidas al Vercel Blob
+        hostname: 'media.mediquir.com',
+        pathname: '/**',
+      },
+      {
+        protocol: 'https',
+        hostname: '*.r2.dev',
+        pathname: '/**',
+      },
+      {
+        protocol: 'https',
+        hostname: '*.public.blob.vercel-storage.com', // Compatibilidad temporal con URLs previas
         pathname: '/**',
       },
       {

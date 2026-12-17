@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { put } from '@vercel/blob';
+import { subirBlob } from '@/app/lib/blob';
 import { getSesion } from '@/app/api/notificaciones/_lib';
 
 const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
@@ -43,8 +43,8 @@ export async function POST(req) {
         const nombreSeguro = nombreOriginal.replace(/[^a-zA-Z0-9._-]/g, '_');
         const pathname = `chat/${Date.now()}-${nombreSeguro}`;
 
-        const blob = await put(pathname, file, {
-            access: 'public',
+        const blob = await subirBlob(pathname, file, {
+            contentType: tipo,
             addRandomSuffix: true,
             cacheControlMaxAge: 60 * 60 * 24 * 365,
         });

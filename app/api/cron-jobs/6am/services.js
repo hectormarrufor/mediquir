@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import { list, del } from '@vercel/blob';
+import { listarBlob, borrarBlob } from '@/app/lib/blob';
 import axios from 'axios';
 import https from 'https';
 import * as cheerio from 'cheerio';
@@ -490,7 +490,7 @@ export async function podarEvidenciasBlob(dias = DIAS_RETENCION_EVIDENCIAS) {
             if (actasViejas.length) {
                 const urls = [...new Set(actasViejas.map((a) => a.firmaChoferUrl).filter(Boolean))];
                 const ids = actasViejas.map((a) => a.id);
-                if (urls.length) await del(urls);
+                if (urls.length) await borrarBlob(urls);
                 await sequelize.query(`UPDATE "DespachosAgencia" SET "firmaChoferUrl" = '' WHERE "id" IN (:ids)`, { replacements: { ids } });
                 if (urls.length) {
                     await sequelize.query(`UPDATE "Ventas" SET "firmaChoferUrl" = NULL WHERE "firmaChoferUrl" IN (:urls)`, { replacements: { urls } });
@@ -516,7 +516,7 @@ export async function podarEvidenciasBlob(dias = DIAS_RETENCION_EVIDENCIAS) {
         if (ventasViejas.length) {
             const urls = [...new Set(ventasViejas.map((v) => v.firmaChoferUrl).filter(Boolean))];
             const ids = ventasViejas.map((v) => v.id);
-            if (urls.length) await del(urls);
+            if (urls.length) await borrarBlob(urls);
             await sequelize.query(`UPDATE "Ventas" SET "firmaChoferUrl" = NULL WHERE "id" IN (:ids)`, { replacements: { ids } });
             firmasBorradas += urls.length;
         }
@@ -538,7 +538,7 @@ export async function podarEvidenciasBlob(dias = DIAS_RETENCION_EVIDENCIAS) {
             if (msgsViejos.length) {
                 const urls = [...new Set(msgsViejos.map((m) => m.adjuntoUrl).filter(Boolean))];
                 const ids = msgsViejos.map((m) => m.id);
-                if (urls.length) await del(urls);
+                if (urls.length) await borrarBlob(urls);
                 await sequelize.query(
                     `UPDATE "ChatMensajes"
                      SET "adjuntoUrl" = NULL,
@@ -590,12 +590,12 @@ export async function podarEvidenciasBlob(dias = DIAS_RETENCION_EVIDENCIAS) {
         }
 
         for (const prefix of ['empaques/', 'entregas/', 'chat/']) {
-            const pagina = await list({ prefix, limit: 100 });
+            const pagina = await listarBlob({ prefix, limit: 100 });
             const vencidos = (pagina.blobs || [])
                 .filter((b) => b.uploadedAt && new Date(b.uploadedAt) < corte && !refs.has(b.url))
                 .map((b) => b.url);
             if (vencidos.length) {
-                await del(vencidos);
+                await borrarBlob(vencidos);
                 huerfanosBorrados += vencidos.length;
             }
         }

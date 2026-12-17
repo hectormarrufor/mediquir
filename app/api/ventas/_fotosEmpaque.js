@@ -1,4 +1,4 @@
-import { list, del } from '@vercel/blob';
+import { listarBlob, borrarBlob } from '@/app/lib/blob';
 import { numerosAnteriores } from '../../constants/documentosAnteriores.js';
 
 // Política de retención de las fotos de empaque:
@@ -23,7 +23,7 @@ async function fotosEnBlob(venta) {
     for (const prefix of prefijosDe(venta)) {
         let cursor;
         do {
-            const pagina = await list({ prefix, cursor });
+            const pagina = await listarBlob({ prefix, cursor });
             urls.push(...pagina.blobs.map((b) => b.url));
             cursor = pagina.hasMore ? pagina.cursor : undefined;
         } while (cursor);
@@ -35,7 +35,7 @@ async function fotosEnBlob(venta) {
 export async function borrarFotosSobrantes(venta) {
     const definitivas = new Set([venta.fotoCajaAbiertaUrl, venta.fotoCajaSelladaUrl].filter(Boolean));
     const sobrantes = (await fotosEnBlob(venta)).filter((u) => !definitivas.has(u));
-    if (sobrantes.length) await del(sobrantes);
+    if (sobrantes.length) await borrarBlob(sobrantes);
     return sobrantes.length;
 }
 
@@ -43,7 +43,7 @@ export async function borrarFotosSobrantes(venta) {
 export async function borrarTodasLasFotos(venta) {
     const urls = new Set(await fotosEnBlob(venta));
     [venta.fotoCajaAbiertaUrl, venta.fotoCajaSelladaUrl].filter(Boolean).forEach((u) => urls.add(u));
-    if (urls.size) await del([...urls]);
+    if (urls.size) await borrarBlob([...urls]);
     venta.fotoCajaAbiertaUrl = null;
     venta.fotoCajaSelladaUrl = null;
     return urls.size;

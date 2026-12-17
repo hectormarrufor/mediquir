@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { del } from '@vercel/blob';
+import { borrarBlob } from '@/app/lib/blob';
 import { Producto, Categoria, Marca, GrupoEquivalencia, Tag } from '@/models';
 import sequelize from '@/sequelize';
 import { requerirStaff } from '@/app/api/inventario/_lib';
@@ -94,7 +94,7 @@ export async function PUT(req, { params }) {
         // El nombre del archivo es único (lleva el timestamp): si se reemplazó, la foto anterior queda huérfana en el
         // Blob si no se borra. Se hace fuera de la transacción para no retener la conexión durante el I/O de red.
         if ('imagen' in productData && imagenAnterior && imagenAnterior !== productData.imagen) {
-            try { await del(`${BLOB}/${imagenAnterior}`); } catch { /* ya no estaba */ }
+            await borrarBlob(imagenAnterior);
         }
 
         return NextResponse.json({ message: 'Producto actualizado exitosamente', producto }, { status: 200 });

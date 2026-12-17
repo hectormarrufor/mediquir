@@ -1,4 +1,4 @@
-import { put } from '@vercel/blob';
+import { subirBlob } from '@/app/lib/blob';
 import { after, NextResponse } from 'next/server';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 import db from '@/models/index';
@@ -62,8 +62,8 @@ export async function POST(request, { params }) {
         if (bytes.length > MAX_BYTES) return NextResponse.json({ error: 'La foto es demasiado grande' }, { status: 413 });
 
         // Cada foto queda con su propio nombre (las repetidas se conservan como historial de la evidencia)
-        const blob = await put(`empaques/${venta.numeroDocumento}/${tipo}-${Date.now()}.${formato}`, bytes, {
-            access: 'public', contentType: `image/${formato === 'jpg' ? 'jpeg' : formato}`,
+        const blob = await subirBlob(`empaques/${venta.numeroDocumento}/${tipo}-${Date.now()}.${formato}`, bytes, {
+            contentType: `image/${formato === 'jpg' ? 'jpeg' : formato}`,
         });
         venta[TIPOS[tipo]] = blob.url;
         await venta.save({ fields: [TIPOS[tipo]] });

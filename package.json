@@ -11,6 +11,7 @@
     "startbuild": "Remove-Item -Recurse -Force .next; next build --turbopack; next start"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1192.0",
     "@floating-ui/dom": "^1.7.6",
     "@google/generative-ai": "^0.24.1",
     "@mantine/carousel": "7.15.3",

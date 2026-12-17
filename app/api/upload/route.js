@@ -1,4 +1,4 @@
-import { put, del } from '@vercel/blob';
+import { subirBlob, borrarBlob } from '@/app/lib/blob';
 import { NextResponse } from 'next/server';
 import { requerirStaff } from '@/app/api/inventario/_lib';
 
@@ -20,9 +20,7 @@ export async function POST(request) {
   }
 
   try {
-    const blob = await put(filename, request.body, {
-      access: 'public',
-      allowOverwrite: true, // Permitir sobrescribir archivos con el mismo nombre
+    const blob = await subirBlob(filename, request.body, {
       cacheControlMaxAge: 60 * 60 * 24 * 365, // 1 año: las subidas llevan nombre único
     });
 
@@ -59,8 +57,7 @@ export async function DELETE(request, { params }) {
 
         // El Blob se elimina fuera de la transacción para no retener la conexión durante I/O de red.
         if (urlImagenAEliminar) {
-            try { await del(urlImagenAEliminar); }
-            catch (e) { console.error('Blob huérfano, no se pudo borrar:', urlImagenAEliminar, e.message); }
+            await borrarBlob(urlImagenAEliminar);
         }
         console.log(`\x1b[32m [SUCCESS]: Activo ${id} eliminado correctamente. \x1b[0m`);
         return NextResponse.json({ message: 'Activo eliminado correctamente.' }, { status: 200 });

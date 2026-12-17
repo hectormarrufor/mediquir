@@ -14,7 +14,7 @@ import { RetencionIva } from '@/models';
 import { faltantesDeEmpaque, reiniciarEmpaque } from '../_empaque';
 import { borrarFotosSobrantes } from '../_fotosEmpaque';
 import { Op } from 'sequelize';
-import { put } from '@vercel/blob';
+import { subirBlob } from '@/app/lib/blob';
 import { registrarAbono, asegurarCuentaContado, ErrorAbono } from '../../_lib/abonos';
 import { recalcularCobro, declararRetencion, MARCA_CIERRE } from '../../_lib/retencionesVenta';
 import { eliminarVenta, borrarArchivosDeVenta } from '../_eliminar';
@@ -622,7 +622,7 @@ export async function PUT(request, { params }) {
                 const bytes = Buffer.from(m[1], 'base64');
                 if (bytes.length < 200) throw new ErrorLogistica('La firma está en blanco');
                 if (bytes.length > 1024 * 1024) throw new ErrorLogistica('La firma es demasiado grande');
-                const blob = await put(`entregas/${venta.numeroDocumento}/firma-chofer-${Date.now()}.png`, bytes, { access: 'public', contentType: 'image/png', addRandomSuffix: true });
+                const blob = await subirBlob(`entregas/${venta.numeroDocumento}/firma-chofer-${Date.now()}.png`, bytes, { contentType: 'image/png', addRandomSuffix: true });
                 await guardarChoferFrecuente({ nombre: choferNombre, cedula: choferCedula, empresa: choferEmpresa }, t).catch(() => null);
                 venta.choferNombre = choferNombre;
                 venta.choferCedula = choferCedula;

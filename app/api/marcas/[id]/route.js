@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { del } from '@vercel/blob';
+import { borrarBlob } from '@/app/lib/blob';
 import { Marca, Producto, sequelize } from '@/models';
 import { requerirEditorInventario } from '@/app/api/inventario/_lib';
 import { nombreRepetido } from '@/app/api/_lib/nombreRepetido';
@@ -29,7 +29,7 @@ export async function PUT(req, { params }) {
 
         // El nombre del archivo es único: si se reemplazó, la foto anterior queda huérfana en el Blob si no se borra.
         if (imagen && imagenAnterior && imagenAnterior !== imagen) {
-            try { await del(`${BLOB}/${imagenAnterior}`); } catch { /* ya no estaba */ }
+            await borrarBlob(imagenAnterior);
         }
         await emitirRealtime('inventario:cambio', { motivo: 'marca_editada' });
 
