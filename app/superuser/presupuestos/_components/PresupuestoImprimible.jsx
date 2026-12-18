@@ -82,14 +82,16 @@ const contarLineas = (texto, fuente, ancho) => {
     }
     return Math.min(3, lineas);
 };
-const ESPACIO = { primera: 600, siguientes: 840 }; // px de renglones por hoja (hoja carta = 1056 px)
+// Espacio real para renglones + cierre por hoja (hoja carta = 1056 px, menos la cabecera, la tabla y los márgenes del cuerpo).
+// El cierre (conteo + condiciones + totales + pie) ya va compacto en el CSS: primero 410 px de renglones y siguientes 640 px.
+const ESPACIO = { primera: 680, siguientes: 910 };
 function paginar(renglones, notas) {
     const filas = renglones.map((r, i) => ({ r, i, alto: RELLENO_FILA + ALTO_LINEA * Math.max(
         contarLineas(r.nombre, '600 9.5px Arial, sans-serif', ANCHO_DESC_PX + (r.aplicaIva ? 0 : -44)),
         contarLineas(r.marca || '—', '500 8.5px Arial, sans-serif', ANCHO_MARCA_PX),
     ) }));
     const notasPx = notas ? 28 + 12.5 * String(notas).split(/\r?\n/).reduce((a, l) => a + Math.max(1, Math.ceil(l.length / 95)), 0) : 0;
-    const cierre = 300 + notasPx; // conteo + condiciones + totales + pie
+    const cierre = 270 + notasPx; // conteo + condiciones + totales + pie
     const paginas = [[]];
     let usado = 0;
     for (const f of filas) {
@@ -426,10 +428,10 @@ export default function PresupuestoImprimible({ presupuesto, accionesExtra = nul
                 .pp-art { font-size: 9.5px; font-weight: 600; color: var(--tinta); line-height: 12.6px; }
                 .pp-sub { display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 8px; color: var(--gris-claro); letter-spacing: .02em; }
                 .pp-chip { font-size: 7px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #15803d; background: #dcfce7; border-radius: 999px; padding: 1px 7px; }
-                .pp-conteo { text-align: right; font-size: 8px; color: var(--gris-claro); letter-spacing: .04em; padding: 6px 8px 0; }
+                .pp-conteo { text-align: right; font-size: 8px; color: var(--gris-claro); letter-spacing: .04em; padding: 3px 8px 0; }
 
                 .pp-final { margin-top: auto; break-inside: avoid; page-break-inside: avoid; }
-                .pp-cierre { padding-top: 22px; display: grid; grid-template-columns: 1fr 260px; gap: 32px; align-items: end; break-inside: avoid; page-break-inside: avoid; }
+                .pp-cierre { padding-top: 14px; display: grid; grid-template-columns: 1fr 260px; gap: 32px; align-items: end; break-inside: avoid; page-break-inside: avoid; }
                 .pp-bloque + .pp-bloque { margin-top: 14px; }
                 .pp-notas { margin: 0; font-size: 9.5px; color: #334155; white-space: pre-line; }
                 .pp-condiciones ul { margin: 0; padding: 0; list-style: none; }
@@ -437,19 +439,19 @@ export default function PresupuestoImprimible({ presupuesto, accionesExtra = nul
                 .pp-condiciones li::before { content: ''; position: absolute; left: 0; top: 5px; width: 5px; height: 5px; border-radius: 50%; background: linear-gradient(135deg, var(--cian), var(--verde)); }
                 .pp-condiciones li b { color: var(--tinta); }
 
-                .pp-fila { display: flex; justify-content: space-between; align-items: flex-start; padding: 7px 4px; border-bottom: 1px solid var(--linea); }
+                .pp-fila { display: flex; justify-content: space-between; align-items: flex-start; padding: 5px 4px; border-bottom: 1px solid var(--linea); }
                 .pp-fila > span { font-size: 8px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--gris); padding-top: 2px; }
                 .pp-fila > div { text-align: right; display: flex; flex-direction: column; }
                 .pp-fila b { font-size: 11px; font-weight: 650; color: var(--tinta); }
                 .pp-fila small { font-size: 8px; color: var(--gris-claro); }
-                .pp-total { margin-top: 10px; border-radius: 12px; padding: 14px 16px 13px; color: #fff; text-align: right; position: relative; overflow: hidden;
+                .pp-total { margin-top: 8px; border-radius: 12px; padding: 11px 14px 10px; color: #fff; text-align: right; position: relative; overflow: hidden;
                     background: radial-gradient(120% 140% at 0% 0%, #1d4ed8 0%, rgba(29,78,216,0) 55%), radial-gradient(90% 120% at 100% 100%, rgba(14,165,233,.55) 0%, rgba(14,165,233,0) 60%), var(--navy); }
                 .pp-total::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(90deg, var(--cian), var(--verde)); }
                 .pp-total-et { font-size: 7.5px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: #bae6fd; text-align: left; }
                 .pp-total-monto { font-size: 25px; font-weight: 800; font-stretch: 108%; letter-spacing: -.02em; line-height: 1.1; margin-top: 4px; white-space: nowrap; }
                 .pp-total-eq { font-size: 8.5px; color: #cbd5e1; margin-top: 2px; }
 
-                .pp-pie { margin-top: 22px; padding-top: 10px; border-top: 1px solid var(--linea); display: flex; justify-content: space-between; gap: 12px; font-size: 7.5px; color: var(--gris-claro); letter-spacing: .04em; }
+                .pp-pie { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--linea); display: flex; justify-content: space-between; gap: 12px; font-size: 7.5px; color: var(--gris-claro); letter-spacing: .04em; }
                 .pp-pie-marca { font-weight: 800; font-stretch: 112%; color: var(--navy); letter-spacing: .12em; text-transform: uppercase; }
 
                 @media print {
