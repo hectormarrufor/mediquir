@@ -138,8 +138,8 @@ export async function esNotaAprobadaDe(notaId, usuarioId) {
     try {
         const [f] = await sequelize.query(
             `SELECT 1 AS ok FROM "NotasFiscales" n LEFT JOIN "Ventas" v ON v."id" = COALESCE(n."ventaId", (n."facturasAfectadas"->0->>'ventaId')::uuid)
-              WHERE n."id" = :id AND n."origen" = 'VENTA' AND n."estado" = 'EMITIDA' AND n."aprobacionEstado" = 'APROBADA'
-                AND COALESCE(n."registradoPorId", v."vendedorId") = :u`,
+              WHERE n."id" = :id AND n."origen" = 'VENTA' AND n."estado" = 'EMITIDA' AND (n."aprobacionEstado" IS NULL OR n."aprobacionEstado" <> 'PENDIENTE')
+                AND (n."registradoPorId" = :u OR v."vendedorId" = :u)`,
             { replacements: { id: notaId, u: Number(usuarioId) }, type: sequelize.QueryTypes.SELECT },
         );
         return Boolean(f);

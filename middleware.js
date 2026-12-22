@@ -69,6 +69,7 @@ const VENDEDOR_API = [
     ['POST', /^\/api\/ventas\/[^/]+\/empaque(\/foto)?$/],
     ['GET', /^\/api\/notas$/],                    // listado de sus notas de venta (lo filtra la ruta)
     ['GET', /^\/api\/notas\/[^/]+$/],               // la nota que el vendedor imprime: solo las SUYAS ya aprobadas (lo valida la ruta)
+    ['GET', /^\/api\/control$/],                 // consulta de seguidilla y huecos antes de imprimir (la ruta limita decisiones a administración)
     ['POST', /^\/api\/control$/],                // número de control al imprimir: solo de SUS facturas ya aprobadas (lo valida la ruta)
     ['POST', /^\/api\/ventas\/[^/]+\/impresa$/],   // marca de impresa: igual, solo SUS facturas aprobadas
     // Los vendedores NO registran compras: solo ventas (y esas las aprueba jolexi antes de imprimirse)
