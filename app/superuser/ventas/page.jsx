@@ -15,11 +15,12 @@ import { useRouter } from 'next/navigation';
 import dayjs from 'dayjs';
 import {
     IconAdjustmentsHorizontal, IconAlertTriangle, IconCash, IconChartBar, IconChevronDown, IconChevronUp, IconCircleCheck, IconClockHour4, IconPackage, IconPlus, IconPrinter,
-    IconReceipt2, IconSearch, IconShoppingBag, IconTrash, IconTruckDelivery, IconFileInvoice, IconListNumbers, IconCashRegister,
+    IconReceipt, IconReceipt2, IconSearch, IconShoppingBag, IconTrash, IconTruckDelivery, IconFileInvoice, IconListNumbers, IconCashRegister,
 } from '@tabler/icons-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useTasaBcv } from '@/hooks/useTasaBcv';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
+import { abrirReciboNota } from './_components/emitirReciboNota';
 
 const PosModal = dynamic(() => import('../../components/admin/PosModal'), { ssr: false });
 
@@ -177,6 +178,11 @@ function TarjetaVenta({ v, esVendedor, isAdmin, onAbrir, onEliminar }) {
                         {sePuedeImprimir(v, esVendedor) && (
                             <ActionIcon size={36} radius="md" variant="light" color="navy" aria-label="Imprimir" onClick={() => window.open(urlImprimir(v), '_blank')}>
                                 <IconPrinter size={18} />
+                            </ActionIcon>
+                        )}
+                        {!esVendedor && v.tipoDocumento === 'NOTA_DEBITO' && sePuedeImprimir(v, esVendedor) && (
+                            <ActionIcon size={36} radius="md" variant="light" color="teal" aria-label="Recibo de pago" onClick={() => abrirReciboNota(v.id)}>
+                                <IconReceipt size={18} />
                             </ActionIcon>
                         )}
                         {isAdmin && !esNota(v) && (
@@ -626,6 +632,7 @@ export default function VentasDashboard() {
                                                     {(!esNota(v) || sePuedeImprimir(v, esVendedor)) && (
                                                         <Group gap={4} wrap="nowrap" justify="flex-end">
                                                             {sePuedeImprimir(v, esVendedor) && <Tooltip label="Imprimir"><ActionIcon variant="subtle" color="gray" onClick={() => window.open(urlImprimir(v), '_blank')}><IconPrinter size={16} /></ActionIcon></Tooltip>}
+                                                            {!esVendedor && v.tipoDocumento === 'NOTA_DEBITO' && sePuedeImprimir(v, esVendedor) && <Tooltip label="Recibo de pago"><ActionIcon variant="subtle" color="teal" onClick={() => abrirReciboNota(v.id)}><IconReceipt size={16} /></ActionIcon></Tooltip>}
                                                             {isAdmin && !esNota(v) && <Tooltip label="Eliminar"><ActionIcon variant="subtle" color="red" onClick={() => setPorEliminar(v)}><IconTrash size={16} /></ActionIcon></Tooltip>}
                                                         </Group>
                                                     )}

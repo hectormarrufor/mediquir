@@ -114,7 +114,7 @@ export default function EmitirNotaModal({ opened, onClose, factura, tipo, onEmit
                 }),
             });
             limpiarBorrador();
-            avisarNotaEmitida({ titulo: `${esCredito ? 'Nota de crédito' : 'Nota de débito'} emitida`, mensaje: `${r.nota.numeroDocumento} por ${simbolo}${nf(r.nota.totalFinal)}`, notas: [{ id: r.nota.id, numero: r.nota.numeroDocumento }], porAprobar: r.nota.porAprobar });
+            avisarNotaEmitida({ titulo: `${esCredito ? 'Nota de crédito' : 'Nota de débito'} emitida`, mensaje: `${r.nota.numeroDocumento} por ${simbolo}${nf(r.nota.totalFinal)}`, notas: [{ id: r.nota.id, numero: r.nota.numeroDocumento }], porAprobar: r.nota.porAprobar, mostrarRecibo: !esCredito && !r.nota.porAprobar });
             onEmitida?.(r.nota);
             onClose();
         } catch (e) {

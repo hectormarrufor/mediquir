@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 const { Recibo } = db;
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
-const TIPOS = { FACTURA: 'FAC', NOTA_ENTREGA: 'N/E', VENTA_RAPIDA: 'V/R' };
+const TIPOS = { FACTURA: 'FAC', NOTA_ENTREGA: 'N/E', VENTA_RAPIDA: 'V/R', NOTA_DEBITO: 'N/D' };
 
 // «Pago móvil», «Transferencia», «Efectivo» del abono → la forma de pago del recibo
 const formaDe = (metodos) => {
@@ -34,7 +34,58 @@ export async function POST(request) {
         const manualesReq = Array.isArray(body?.manualAbonos)
             ? body.manualAbonos.filter((m) => Number.isInteger(Number(m?.cuentaId)) && Number(m?.cuentaId) > 0 && String(m?.abonoId || '').trim())
             : [];
+        const notaIdReq = typeof body?.notaId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.notaId.trim())
+            ? body.notaId.trim()
+            : null;
         const ids = [...new Set((Array.isArray(body?.abonoIds) ? body.abonoIds : []).map(Number))].filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+
+        if (notaIdReq && !ids.length && !manualesReq.length) {
+            const clave = `nota:${notaIdReq}`;
+            const previo = await Recibo.findOne({ where: { anulado: false, [db.Sequelize.Op.and]: [db.Sequelize.where(db.Sequelize.literal(`"detalle"->>'clave'`), clave)] } });
+            if (previo) return NextResponse.json({ ...previo.toJSON(), yaExistia: true });
+
+            const [nota] = await sequelize.query(
+                `SELECT n.id, n.tipo, n.origen, n.estado, n."numeroDocumento" AS documento, n.fecha::text AS emision,
+                        n.moneda::text AS moneda, n."tasaCambio"::float AS tasa, n."totalFinal"::float AS total, n.motivo,
+                        n."ventaId", v."numeroDocumento" AS "ventaDocumento",
+                        cl.nombre AS cliente, cl.identificacion AS rif,
+                        (SELECT ve.nombre FROM "ComisionesVenta" cv JOIN "VendedoresComision" ve ON ve.id = cv."vendedorId" WHERE cv."ventaId" = n."ventaId" AND cv.concepto = 'FACTURA' LIMIT 1) AS vendedor
+                   FROM "NotasFiscales" n
+                   LEFT JOIN "Ventas" v ON v.id = n."ventaId"
+                   LEFT JOIN "Clientes" cl ON cl.id = COALESCE(n."clienteId", v."clienteId")
+                  WHERE n.id = :notaIdReq
+                  LIMIT 1`,
+                { replacements: { notaIdReq }, type: sequelize.QueryTypes.SELECT },
+            );
+            if (!nota) return NextResponse.json({ error: 'Nota de débito no encontrada' }, { status: 404 });
+            if (nota.origen !== 'VENTA' || nota.tipo !== 'DEBITO') return NextResponse.json({ error: 'Solo las notas de débito de venta admiten recibo de pago' }, { status: 400 });
+            if (nota.estado !== 'EMITIDA') return NextResponse.json({ error: 'Esta nota de débito está anulada' }, { status: 400 });
+
+            const tasa = Number(nota.tasa) > 0 ? Number(nota.tasa) : (Number(await tasaVigente()) || 1);
+            const totalBs = nota.moneda === 'BS' ? r2(nota.total) : r2(nota.total * tasa);
+            const totalUsd = nota.moneda === 'BS' ? r2(nota.total / tasa) : r2(nota.total);
+            if (!(totalBs > 0)) return NextResponse.json({ error: 'La nota de débito no tiene un monto válido' }, { status: 400 });
+
+            const cliente = nota.cliente || 'Cliente';
+            const emision = iso(nota.emision) || fechaCaracas();
+            const refDoc = nota.ventaDocumento ? ` · FACTURA ${nota.ventaDocumento}` : '';
+            const concepto = `PAGO DE NOTA DE DÉBITO ${nota.documento}${refDoc}${nota.motivo ? ` — ${nota.motivo}` : ''}`;
+            const detalle = {
+                clave, notaId: nota.id, totalUsd,
+                lineas: [{ notaId: nota.id, emision, tipo: 'N/D', documento: nota.documento, cliente, montoBs: totalBs, montoUsd: totalUsd }],
+                pago: { desde: emision, hasta: emision, metodos: ['Pago de nota de débito'], referencias: [nota.documento], bancos: [] },
+                vendedor: nota.vendedor || null,
+            };
+            const datos = {
+                tipo: 'RECIBIDO_DE', fecha: fechaCaracas(), lugar: 'Ciudad Ojeda', personaNombre: cliente.slice(0, 200), personaIdentificacion: nota.rif || null,
+                moneda: 'BS', monto: totalBs, montoLetras: `${numeroALetras(totalBs)} Bolívares`, concepto: concepto.slice(0, 1500),
+                formaPago: 'OTRO', referencia: nota.documento.slice(0, 100), banco: null, detalle,
+                creadoPorId: Number(acceso.sesion?.id) || null,
+            };
+            const recibo = await Recibo.create({ ...datos, numero: await primerReciboLibre() });
+            await emitirRealtime('cxc:cambio', { motivo: 'recibo_cxc' });
+            return NextResponse.json(recibo, { status: 201 });
+        }
 
         if (manualesReq.length && !ids.length) {
             const ordenados = [...manualesReq]
@@ -106,10 +157,16 @@ export async function POST(request) {
             `SELECT a.id, a."fechaPago" AS fecha, a."metodoPago" AS metodo, a.referencia, a."montoUsd"::float AS "montoUsd",
                     COALESCE(NULLIF(a."montoBs", 0), a."montoUsd" * a."tasaCambio")::float AS "montoBs",
                     a."cuentaDestinoNombre" AS banco,
-                    v."numeroDocumento" AS documento, v."tipoDocumento"::text AS "tipoDoc", (COALESCE(v."fechaEmision", v."createdAt") AT TIME ZONE 'America/Caracas')::date AS emision,
+                    COALESCE(nf."numeroDocumento", v."numeroDocumento") AS documento,
+                    CASE WHEN nf.id IS NOT NULL THEN 'NOTA_DEBITO' ELSE v."tipoDocumento"::text END AS "tipoDoc",
+                    COALESCE(nf.fecha, (COALESCE(v."fechaEmision", v."createdAt") AT TIME ZONE 'America/Caracas')::date) AS emision,
                     v."clienteId", cl.nombre AS cliente, cl.identificacion AS rif,
                     (SELECT ve.nombre FROM "ComisionesVenta" cv JOIN "VendedoresComision" ve ON ve.id = cv."vendedorId" WHERE cv."ventaId" = v.id AND cv.concepto = 'FACTURA' LIMIT 1) AS vendedor
-               FROM "Abonos" a JOIN "Ventas" v ON v.id = a."ventaId" LEFT JOIN "Clientes" cl ON cl.id = v."clienteId"
+               FROM "Abonos" a
+               JOIN "Ventas" v ON v.id = a."ventaId"
+               LEFT JOIN "CuentasPorCobrar" cxc ON cxc."ventaId" = v.id AND cxc."notaId" IS NOT NULL AND a."createdAt" >= cxc."createdAt"
+               LEFT JOIN "NotasFiscales" nf ON nf.id = cxc."notaId"
+               LEFT JOIN "Clientes" cl ON cl.id = v."clienteId"
               WHERE a.id IN (:ids) ORDER BY v."fechaEmision", v."numeroDocumento", a.id`,
             { replacements: { ids }, type: sequelize.QueryTypes.SELECT },
         );

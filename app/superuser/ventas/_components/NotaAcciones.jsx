@@ -3,9 +3,10 @@
 import React, { useState } from 'react';
 import { ActionIcon, Alert, Button, Group, Menu, Modal, NumberInput, Select, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBan, IconCash, IconDotsVertical, IconHash, IconPrinter, IconArrowsSplit2, IconTrash } from '@tabler/icons-react';
+import { IconBan, IconCash, IconDotsVertical, IconHash, IconPrinter, IconReceipt, IconArrowsSplit2, IconTrash } from '@tabler/icons-react';
 import { useAuth } from '@/hooks/useAuth';
 import CompensarNotaModal from './CompensarNotaModal';
+import { abrirReciboNota } from './emitirReciboNota';
 
 async function pedirJson(url, opciones) {
     const res = await fetch(url, opciones);
@@ -61,6 +62,9 @@ export default function NotaAcciones({ nota, onCambio }) {
                 <Menu.Dropdown>
                     {nota.origen === 'VENTA' && vigente && (
                         <Menu.Item leftSection={<IconPrinter size={14} />} component="a" href={`/superuser/notas/${nota.id}/imprimir`} target="_blank">Imprimir</Menu.Item>
+                    )}
+                    {nota.origen === 'VENTA' && nota.tipo === 'DEBITO' && vigente && rolUsuario !== 'vendedor' && (
+                        <Menu.Item leftSection={<IconReceipt size={14} />} onClick={() => abrirReciboNota(nota.id)}>Recibo de pago</Menu.Item>
                     )}
                     {vigente && nota.origen !== 'VENTA' && <Menu.Item leftSection={<IconHash size={14} />} onClick={() => abrir('control')}>Número de control</Menu.Item>}
                     {esDeLaEmpresa && rolUsuario !== 'vendedor' && <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={() => abrir('eliminar')}>{sinControl ? 'Eliminar nota (aún sin control)' : 'Eliminar nota (forma dañada o no impresa)'}</Menu.Item>}

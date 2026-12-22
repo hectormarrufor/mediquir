@@ -48,7 +48,7 @@ export default function DiferencialCambiarioModal({ opened, onClose, factura, on
         },
         onSuccess: (r) => {
             limpiarBorrador();
-            avisarNotaEmitida({ titulo: 'Nota de débito emitida', mensaje: `${r.nota.numeroDocumento} por diferencial cambiario. Ya está en el libro de ventas.`, notas: [{ id: r.nota.id, numero: r.nota.numeroDocumento }], color: 'green' });
+            avisarNotaEmitida({ titulo: 'Nota de débito emitida', mensaje: `${r.nota.numeroDocumento} por diferencial cambiario. Ya está en el libro de ventas.`, notas: [{ id: r.nota.id, numero: r.nota.numeroDocumento }], color: 'green', mostrarRecibo: true });
             onClose();
             onEmitida?.();
         },
