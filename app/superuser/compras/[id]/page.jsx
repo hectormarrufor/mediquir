@@ -15,6 +15,7 @@ import { useTasaBcv } from '@/hooks/useTasaBcv';
 import { useAuth } from '@/hooks/useAuth';
 import { OPCIONES_PAGO_PROVEEDOR } from '@/app/constants/metodosPago';
 import PagarRetenerModal, { estadoRetencion } from '../_components/PagarRetenerModal';
+import NotasCompraCard from '../_components/NotasCompraCard';
 import { useVolver } from '@/app/helpers/useVolver';
 
 async function pedirJson(url) {
@@ -397,6 +398,8 @@ export default function DetalleCompraPage() {
                     </Card>
 
                     {!esVendedor && <PagoProveedorCard compra={c} onCambio={refrescar} onPagarTodo={() => setAccion('pagar')} isAdmin={isAdmin} />}
+
+                    {!esVendedor && esFactura && <NotasCompraCard compra={c} onCambio={refrescar} />}
 
                     {esFactura && (CONFIG_FISCAL.agenteRetencionIva || Boolean(ret)) && (
                         <Card withBorder radius="lg" p="md" bg="white">

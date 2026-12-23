@@ -13,10 +13,10 @@ const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
 // Registra una nota de crédito o de débito que EMITIÓ el proveedor sobre una factura de compra.
 // Baja (crédito) o sube (débito) lo que la empresa le debe al proveedor, y entra al libro de compras.
-export default function NotaCompraModal({ opened, onClose, compra, onRegistrada }) {
+export default function NotaCompraModal({ opened, onClose, compra, tipoInicial = 'CREDITO', onRegistrada }) {
     const simbolo = compra.moneda === 'BS' ? 'Bs' : '$';
     const alicuota = Number(compra.alicuotaIva) || 16;
-    const [tipo, setTipo] = useState('CREDITO');
+    const [tipo, setTipo] = useState(tipoInicial);
     const [numero, setNumero] = useState('');
     const [control, setControl] = useState('');
     const [fecha, setFecha] = useState(hoy());
@@ -29,8 +29,8 @@ export default function NotaCompraModal({ opened, onClose, compra, onRegistrada 
 
     useEffect(() => {
         if (!opened) return;
-        setTipo('CREDITO'); setNumero(''); setControl(''); setFecha(hoy()); setBase(''); setExento(''); setIva(''); setMotivo(''); setError(null);
-    }, [opened]);
+        setTipo(tipoInicial); setNumero(''); setControl(''); setFecha(hoy()); setBase(''); setExento(''); setIva(''); setMotivo(''); setError(null);
+    }, [opened, tipoInicial]);
 
     const estadoBorrador = useMemo(
         () => ({ tipo, numero, control, fecha, base, exento, iva, motivo }),

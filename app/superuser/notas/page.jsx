@@ -112,8 +112,10 @@ export default function NotasPage() {
                                         {fmtFecha(n.fecha)} · Factura{' '}
                                         {n.origen === 'VENTA' && n.ventaId
                                             ? <Anchor size="xs" onClick={() => router.push(`/superuser/ventas/${n.ventaId}`)}>{n.facturaAfectada}</Anchor>
-                                            : n.facturaAfectada}
-                                        {' · '}{n.numeroControl ? `Control ${n.numeroControl}` : 'Sin imprimir'}
+                                            : n.origen === 'COMPRA' && n.facturaCompraId
+                                                ? <Anchor size="xs" onClick={() => router.push(`/superuser/compras/${n.facturaCompraId}`)}>{n.facturaAfectada}</Anchor>
+                                                : n.facturaAfectada}
+                                        {' · '}{n.numeroControl ? `Control ${n.numeroControl}` : (n.origen === 'COMPRA' ? 'Sin control' : 'Sin imprimir')}
                                     </Text>
                                     {n.motivo && <Text size="xs" lineClamp={2} mt={2}>{n.motivo}</Text>}
                                 </Paper>
@@ -142,9 +144,11 @@ export default function NotasPage() {
                                             <Table.Td>
                                                 {n.origen === 'VENTA' && n.ventaId
                                                     ? <Anchor size="sm" onClick={() => router.push(`/superuser/ventas/${n.ventaId}`)}>{n.facturaAfectada}</Anchor>
-                                                    : n.facturaAfectada}
+                                                    : n.origen === 'COMPRA' && n.facturaCompraId
+                                                        ? <Anchor size="sm" onClick={() => router.push(`/superuser/compras/${n.facturaCompraId}`)}>{n.facturaAfectada}</Anchor>
+                                                        : n.facturaAfectada}
                                             </Table.Td>
-                                            <Table.Td>{n.numeroControl || <Text span size="xs" c="dimmed" title="Se asigna solo al imprimir la nota">Sin imprimir</Text>}</Table.Td>
+                                            <Table.Td>{n.numeroControl || <Text span size="xs" c="dimmed" title={n.origen === 'COMPRA' ? undefined : 'Se asigna solo al imprimir la nota'}>{n.origen === 'COMPRA' ? 'Sin control' : 'Sin imprimir'}</Text>}</Table.Td>
                                             <Table.Td><Text size="xs" lineClamp={2} maw={260}>{n.motivo}</Text></Table.Td>
                                             <Table.Td ta="right" fw={700} c={n.tipo === 'CREDITO' ? 'red.7' : 'blue.7'}>{n.tipo === 'CREDITO' ? '−' : '+'}{n.moneda === 'BS' ? 'Bs ' : '$'}{nf(n.total)}</Table.Td>
                                             <Table.Td>

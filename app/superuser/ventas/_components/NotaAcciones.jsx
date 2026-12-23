@@ -116,7 +116,13 @@ export default function NotaAcciones({ nota, onCambio }) {
 
             <Modal opened={modal === 'anular'} onClose={() => setModal(null)} centered title={<Text fw={800}>Anular {nota.numeroDocumento}</Text>}>
                 <Stack>
-                    <Text size="sm">Se revierten sus efectos: {nota.tipo === 'CREDITO' ? 'lo que el cliente debe vuelve a subir (y la mercancía sale del inventario si se había reintegrado)' : 'lo que el cliente debe vuelve a bajar'}. La numeración queda usada.</Text>
+                    <Text size="sm">
+                        Se revierten sus efectos:{' '}
+                        {nota.origen === 'COMPRA'
+                            ? (nota.tipo === 'CREDITO' ? 'lo que se le debe al proveedor vuelve a subir' : 'lo que se le debe al proveedor vuelve a bajar')
+                            : (nota.tipo === 'CREDITO' ? 'lo que el cliente debe vuelve a subir (y la mercancía sale del inventario si se había reintegrado)' : 'lo que el cliente debe vuelve a bajar')}
+                        . La numeración queda usada.
+                    </Text>
                     {error && <Alert color="red">{error}</Alert>}
                     <Group justify="flex-end"><Button variant="default" onClick={() => setModal(null)}>Volver</Button><Button color="red" loading={enviando} onClick={() => enviar({ accion: 'ANULAR' }, 'Nota anulada')}>Sí, anular</Button></Group>
                 </Stack>

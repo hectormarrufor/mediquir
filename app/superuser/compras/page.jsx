@@ -246,7 +246,7 @@ export default function ComprasDashboardPage() {
                         {/* Pedido de administración: un botón aparte para las facturas a las que nunca se les hará retención */}
                         {!esVendedor && esAgenteRet && vista === 'retenciones' && est === 'pendiente' && <Button size="xs" variant="default" leftSection={<IconReceiptOff size={14} />} onClick={() => noAplica(compra)}>No aplica retención</Button>}
                         {est === 'retenida' && vista !== 'por_pagar' && <Button size="xs" variant="light" color="green" onClick={() => router.push(`/superuser/compras/${compra.id}/retencion`)}>Comprobante</Button>}
-                        {compra.tipoDocumento === 'FACTURA' && vista === 'periodo' && <Button size="xs" variant="subtle" color="grape" onClick={() => setNotaDe(compra)}>Nota del proveedor</Button>}
+                        {compra.tipoDocumento === 'FACTURA' && !esVendedor && (vista === 'periodo' || vista === 'por_pagar') && <Button size="xs" variant="subtle" color="grape" onClick={() => setNotaDe(compra)}>Nota del proveedor</Button>}
                         <Button size="xs" variant="light" color="blue" rightSection={<IconArrowRight size={14} />} onClick={() => router.push(`/superuser/compras/${compra.id}`)}>Ver</Button>
                     </Group>
                 </Table.Td>
@@ -509,7 +509,7 @@ export default function ComprasDashboardPage() {
             {accion && <PagarRetenerModal facturas={accion.facturas} modo={accion.modo} onClose={() => setAccion(null)} onListo={() => setSeleccion([])} />}
             {gastoAbierto && <CompraModal opened={gastoAbierto} iniciarComoGasto onClose={() => { setGastoAbierto(false); alCerrar(); }} tasaBcv={tasaBcv || 0} />}
             {compraAbierta && <CompraModal opened={compraAbierta} onClose={() => { setCompraAbierta(false); alCerrar(); }} tasaBcv={tasaBcv || 0} />}
-            {notaDe && <NotaCompraModal opened onClose={() => setNotaDe(null)} compra={notaDe} />}
+            {notaDe && <NotaCompraModal opened onClose={() => setNotaDe(null)} compra={notaDe} onRegistrada={alCerrar} />}
         </Box>
     );
 }

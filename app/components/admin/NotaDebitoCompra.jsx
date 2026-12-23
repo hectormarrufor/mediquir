@@ -7,8 +7,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { IconAlertTriangle, IconCheck } from '@tabler/icons-react';
 import { fechaCaracas } from '@/app/constants/hora';
 
-// Nota de débito de un proveedor (formato del sistema anterior: «Nota de débito a Proveedores»).
-// Sube lo que se le debe al proveedor por la factura que afecta y entra al libro de compras. Se guarda con el mismo servicio que las
+// Nota de crédito o de débito de un proveedor.
+// Baja (crédito) o sube (débito) lo que se le debe al proveedor por la factura que afecta y entra al libro de compras. Se guarda con el mismo servicio que las
 // notas registradas desde la lista de compras (POST /api/compras/[id]/notas), así que los montos van en la moneda de esa factura.
 const ALICUOTA = 16; // la única alícuota vigente
 const nf = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
@@ -16,7 +16,10 @@ const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const limpiar = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+/, '');
 
 // ia (opcional): lo que leyó la IA { numero, control, fecha, concepto, facturaAfectada, bases: [{ porcentaje, base }], exento, iva, moneda, tasa }
-export default function NotaDebitoCompra({ proveedorId, ia, onRegistrada, onCancelar }) {
+export default function NotaDebitoCompra({ proveedorId, tipo = 'DEBITO', ia, onRegistrada, onCancelar }) {
+    const esCredito = tipo === 'CREDITO';
+    const etiqueta = esCredito ? 'Nota de crédito' : 'Nota de débito';
+    const color = esCredito ? 'red' : 'blue';
     const queryClient = useQueryClient();
     const [numero, setNumero] = useState('');
     const [control, setControl] = useState('');
@@ -82,13 +85,22 @@ export default function NotaDebitoCompra({ proveedorId, ia, onRegistrada, onCanc
         try {
             const res = await fetch(`/api/compras/${factura.id}/notas`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tipo: 'DEBITO', numeroDocumento: numero, numeroControl: control, fecha, baseImponible: baseTotal, montoExento: Number(exento) || 0, montoIva: ivaFinal, motivo: concepto }),
+                body: JSON.stringify({ tipo, numeroDocumento: numero, numeroControl: control, fecha, baseImponible: baseTotal, montoExento: Number(exento) || 0, montoIva: ivaFinal, motivo: concepto }),
             });
             const cuerpo = await res.json().catch(() => null);
-            if (!res.ok) throw new Error(cuerpo?.error || 'No se pudo registrar la nota de débito');
-            notifications.show({ color: 'teal', title: 'Nota de débito registrada', message: `${numero} por ${simbolo}${nf(total)}: sube lo que le debes al proveedor y entra al libro de compras.` });
+            if (!res.ok) throw new Error(cuerpo?.error || `No se pudo registrar la ${etiqueta.toLowerCase()}`);
+            notifications.show({
+                color: 'teal',
+                title: `${etiqueta} registrada`,
+                message: `${numero} por ${simbolo}${nf(total)}: ${esCredito ? 'baja lo que le debes al proveedor y resta en el libro de compras.' : 'sube lo que le debes al proveedor y entra al libro de compras.'}`,
+            });
             queryClient.invalidateQueries({ queryKey: ['compras'] });
             queryClient.invalidateQueries({ queryKey: ['compras-proveedor'] });
+            queryClient.invalidateQueries({ queryKey: ['historial-compras'] });
+            queryClient.invalidateQueries({ queryKey: ['compras-pendientes'] });
+            queryClient.invalidateQueries({ queryKey: ['notas'] });
+            queryClient.invalidateQueries({ queryKey: ['notas-compra', factura.id] });
+            queryClient.invalidateQueries({ queryKey: ['cuentas'] });
             onRegistrada?.(cuerpo.nota);
         } catch (e) {
             setError(e.message);
@@ -97,19 +109,19 @@ export default function NotaDebitoCompra({ proveedorId, ia, onRegistrada, onCanc
         }
     };
 
-    if (!proveedorId) return <Alert color="blue" variant="light">Elige primero el proveedor que emitió la nota de débito.</Alert>;
+    if (!proveedorId) return <Alert color={color} variant="light">Elige primero el proveedor que emitió la {etiqueta.toLowerCase()}.</Alert>;
 
     return (
         <Paper withBorder p="md" radius="md" maw={820} mx="auto" w="100%">
             <Stack gap="sm">
-                <Text fw={800} size="lg" c="blue.9">Nota de débito del proveedor</Text>
+                <Text fw={800} size="lg" c={`${color}.9`}>{etiqueta} del proveedor</Text>
                 {avisos.length > 0 && (
                     <Alert p="xs" color="yellow" variant="light" icon={<IconAlertTriangle size={18} />} title="Revisa lo que leyó la IA" withCloseButton onClose={() => setAvisos([])}>
                         <Stack gap={2}>{avisos.map((a, i) => <Text key={i} size="xs">{a}</Text>)}</Stack>
                     </Alert>
                 )}
                 <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="xs">
-                    <TextInput label="N° de la nota de débito (del proveedor)" withAsterisk value={numero} onChange={(e) => setNumero(e.currentTarget.value)} maxLength={50} />
+                    <TextInput label={`N° de la ${etiqueta.toLowerCase()} (del proveedor)`} withAsterisk value={numero} onChange={(e) => setNumero(e.currentTarget.value)} maxLength={50} />
                     <TextInput label="N° de control" value={control} onChange={(e) => setControl(e.currentTarget.value)} maxLength={30} />
                     <TextInput type="date" label="Fecha" max={fechaCaracas()} value={fecha} onChange={(e) => setFecha(e.currentTarget.value)} />
                 </SimpleGrid>
@@ -120,7 +132,9 @@ export default function NotaDebitoCompra({ proveedorId, ia, onRegistrada, onCanc
                 />
                 {factura && <Text size="xs" c="dimmed">Los montos van en <b>{factura.moneda === 'BS' ? 'bolívares (Bs)' : 'dólares ($)'}</b>, la moneda de la factura{Number(factura.tasaCambio) > 1 ? ` · factor de cambio ${nf(factura.tasaCambio)}` : ''}.</Text>}
                 {desajusteMoneda && <Alert p="xs" color="orange" variant="light" icon={<IconAlertTriangle size={18} />}>La nota está en {monedaLeida === 'BS' ? 'bolívares' : 'dólares'} y la factura en {factura.moneda === 'BS' ? 'bolívares' : 'dólares'}: pasa los montos a la moneda de la factura antes de registrar.</Alert>}
-                <Textarea label="Concepto" withAsterisk minRows={2} autosize maxRows={4} maxLength={200} placeholder="Ej: diferencial cambiario, intereses por mora, cargo por flete…" value={concepto} onChange={(e) => setConcepto(e.currentTarget.value)} />
+                <Textarea label="Concepto" withAsterisk minRows={2} autosize maxRows={4} maxLength={200}
+                    placeholder={esCredito ? 'Ej: devolución de mercancía, descuento por pronto pago, ajuste de precio…' : 'Ej: diferencial cambiario, intereses por mora, cargo por flete…'}
+                    value={concepto} onChange={(e) => setConcepto(e.currentTarget.value)} />
 
                 <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="xs">
                     <NumberInput label={`Base imponible ${ALICUOTA}%${simbolo ? ` (${simbolo})` : ''}`} min={0} decimalScale={2} hideControls value={base} onChange={setBase}
@@ -129,8 +143,8 @@ export default function NotaDebitoCompra({ proveedorId, ia, onRegistrada, onCanc
                     <NumberInput label={`Total impuestos (IVA)${simbolo ? ` (${simbolo})` : ''}`} min={0} decimalScale={2} hideControls value={ivaImpreso} onChange={setIvaImpreso}
                         description={`Vacío = calculado (${simbolo}${nf(ivaCalculado)}). Escríbelo si la nota trae otro por céntimos.`} />
                 </SimpleGrid>
-                <Alert color="blue" variant="light" title={`Total de la operación: ${simbolo}${nf(total)}`}>
-                    <Text size="xs">Sube lo que le debes a este proveedor por la factura y suma en el libro de compras.</Text>
+                <Alert color={color} variant="light" title={`Total de la operación: ${simbolo}${nf(total)}`}>
+                    <Text size="xs">{esCredito ? 'Baja lo que le debes a este proveedor por la factura y resta en el libro de compras.' : 'Sube lo que le debes a este proveedor por la factura y suma en el libro de compras.'}</Text>
                 </Alert>
                 {error && <Alert color="red" icon={<IconAlertTriangle size={18} />}>{error}</Alert>}
                 <Group justify="flex-end">

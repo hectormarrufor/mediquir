@@ -21,9 +21,10 @@ const PROMPT_FACTURA = `
   Los montos en dólares, si están, van aparte en precioUnitarioUsd y totalUsd.
 
   1. tipoDocumento: "FACTURA" si dice factura (lleva número de control e IVA), "NOTA_ENTREGA" si es nota de entrega, presupuesto u orden sin valor fiscal,
-     "NOTA_DEBITO" si es una NOTA DE DÉBITO emitida por el proveedor (o el formulario "Nota de débito a Proveedores" del sistema administrativo).
-     En una nota de débito NO hay renglones de artículos: lineas va vacío y se llenan concepto, facturaAfectada y bases (ver abajo).
-  2. numeroFactura: el "Nº de factura" (sin ceros de más ni prefijos como "Nro"); en una nota de débito, el número de la nota que asignó el proveedor.
+     "NOTA_DEBITO" si es una NOTA DE DÉBITO emitida por el proveedor (o el formulario "Nota de débito a Proveedores" del sistema administrativo),
+     "NOTA_CREDITO" si es una NOTA DE CRÉDITO emitida por el proveedor.
+     En una nota de débito o de crédito NO hay renglones de artículos: lineas va vacío y se llenan concepto, facturaAfectada y bases (ver abajo).
+  2. numeroFactura: el "Nº de factura" (sin ceros de más ni prefijos como "Nro"); en una nota de débito o de crédito, el número de la nota que asignó el proveedor.
   3. numeroControl: el "Nº de control". En facturas de formato libre suele empezar con "00-". En las facturas emitidas por
      impresora o máquina fiscal aparece ABAJO, al final del documento, con las letras "MH" a su izquierda (por ejemplo
      "MH Z7C7005010"): devuelve SOLO el código que sigue a "MH", sin las letras "MH". Mira siempre el pie de la factura.
@@ -60,13 +61,13 @@ const PROMPT_FACTURA = `
   12. montoIva: monto del IVA (o null).
   13. total: total a pagar de la factura, en la moneda de la factura (bolívares si los hay).
   14. totalUsd: el total en dólares si la factura también lo imprime; si no, null.
-  15. SOLO en NOTA_DEBITO (en los demás tipos null): concepto = el motivo o descripción de la nota; facturaAfectada = el número de la
+  15. SOLO en NOTA_DEBITO o NOTA_CREDITO (en los demás tipos null): concepto = el motivo o descripción de la nota; facturaAfectada = el número de la
       factura que afecta ("Referencia/Fac. Afec."); bases = la base imponible de la nota: [{ "porcentaje": 16, "base": 100.5 }]
       (hoy solo está vigente la alícuota del 16 %; ignora cualquier base al 8 % o 27 % con monto cero).
 
   Responde SOLO este JSON válido:
   {
-    "tipoDocumento": "FACTURA" | "NOTA_ENTREGA" | "NOTA_DEBITO",
+    "tipoDocumento": "FACTURA" | "NOTA_ENTREGA" | "NOTA_DEBITO" | "NOTA_CREDITO",
     "numeroFactura": "string" | null,
     "numeroControl": "string" | null,
     "fechaEmision": "YYYY-MM-DD" | null,
@@ -121,7 +122,7 @@ export async function analizarFactura(buffer, mimeType) {
         }))
         .filter((l) => l.descripcion && l.cantidad > 0);
     return {
-        tipoDocumento: ['NOTA_ENTREGA', 'NOTA_DEBITO'].includes(d.tipoDocumento) ? d.tipoDocumento : 'FACTURA',
+        tipoDocumento: ['NOTA_ENTREGA', 'NOTA_DEBITO', 'NOTA_CREDITO'].includes(d.tipoDocumento) ? d.tipoDocumento : 'FACTURA',
         numeroFactura: d.numeroFactura ? String(d.numeroFactura).trim() : null,
         numeroControl: d.numeroControl ? String(d.numeroControl).trim() : null,
         fechaEmision: /^\d{4}-\d{2}-\d{2}$/.test(d.fechaEmision || '') ? d.fechaEmision : null,

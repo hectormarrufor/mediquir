@@ -359,9 +359,9 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
             if (!res.ok) throw new Error(d.error || 'No se pudo leer la factura');
             const avisos = [];
 
-            // Nota de débito del proveedor: no lleva renglones ni va por el flujo de la factura; se llena su propio formulario
-            if (d.tipoDocumento === 'NOTA_DEBITO') {
-                formCompra.setFieldValue('tipoDocumento', 'NOTA_DEBITO');
+            // Nota de débito o de crédito del proveedor: no lleva renglones ni va por el flujo de la factura; se llena su propio formulario
+            if (d.tipoDocumento === 'NOTA_DEBITO' || d.tipoDocumento === 'NOTA_CREDITO') {
+                formCompra.setFieldValue('tipoDocumento', d.tipoDocumento);
                 const rifNota = normRif(d.proveedorRif);
                 const provNota = rifNota ? (proveedores || []).find((p) => normRif(p.identificacion) === rifNota) : null;
                 if (provNota) {
@@ -380,7 +380,12 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
                     bases: d.bases?.length ? d.bases : (d.baseImponible ? [{ porcentaje: d.porcentajeIva || 16, base: d.baseImponible }] : []),
                     exento: d.montoExento, iva: d.montoIva, moneda: d.moneda,
                 });
-                notifications.update({ id, title: 'Nota de débito leída', message: 'Revisa los datos y elige la factura que afecta antes de procesar.', color: 'teal', loading: false, autoClose: 5000 });
+                notifications.update({
+                    id,
+                    title: d.tipoDocumento === 'NOTA_CREDITO' ? 'Nota de crédito leída' : 'Nota de débito leída',
+                    message: 'Revisa los datos y elige la factura que afecta antes de procesar.',
+                    color: 'teal', loading: false, autoClose: 5000,
+                });
                 return;
             }
 
@@ -864,7 +869,7 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
                 </Grid.Col>
                 <Grid.Col span={{ base: 6, md: 3 }}>
                     <Select size={tamDoc} label="Tipo de documento" allowDeselect={false}
-                        data={[{ value: 'FACTURA', label: 'Factura (aplica IVA)' }, { value: 'NOTA_ENTREGA', label: 'Nota de entrega' }, { value: 'NOTA_DEBITO', label: 'Nota de débito del proveedor' }]}
+                        data={[{ value: 'FACTURA', label: 'Factura (aplica IVA)' }, { value: 'NOTA_ENTREGA', label: 'Nota de entrega' }, { value: 'NOTA_DEBITO', label: 'Nota de débito del proveedor' }, { value: 'NOTA_CREDITO', label: 'Nota de crédito del proveedor' }]}
                         {...formCompra.getInputProps('tipoDocumento')} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 6, md: 2 }}>
@@ -1176,12 +1181,15 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
                     </Grid.Col>
                     <Grid.Col span={{ base: 12, md: 5 }}>
                         <Select size="sm" label="Tipo de documento" allowDeselect={false}
-                            data={[{ value: 'FACTURA', label: 'Factura (aplica IVA)' }, { value: 'NOTA_ENTREGA', label: 'Nota de entrega' }, { value: 'NOTA_DEBITO', label: 'Nota de débito del proveedor' }]}
+                            data={[{ value: 'FACTURA', label: 'Factura (aplica IVA)' }, { value: 'NOTA_ENTREGA', label: 'Nota de entrega' }, { value: 'NOTA_DEBITO', label: 'Nota de débito del proveedor' }, { value: 'NOTA_CREDITO', label: 'Nota de crédito del proveedor' }]}
                             {...formCompra.getInputProps('tipoDocumento')} />
                     </Grid.Col>
                 </Grid>
             </Paper>
-            <NotaDebitoCompra key={notaIA ? JSON.stringify(notaIA) : 'manual'} proveedorId={formCompra.values.proveedorId} ia={notaIA}
+            <NotaDebitoCompra key={`${formCompra.values.tipoDocumento}-${notaIA ? JSON.stringify(notaIA) : 'manual'}`}
+                proveedorId={formCompra.values.proveedorId}
+                tipo={formCompra.values.tipoDocumento === 'NOTA_CREDITO' ? 'CREDITO' : 'DEBITO'}
+                ia={notaIA}
                 onCancelar={onClose} onRegistrada={() => { setNotaIA(null); formCompra.setFieldValue('tipoDocumento', 'FACTURA'); onClose(); }} />
         </Stack>
     );
@@ -1209,7 +1217,7 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
                     ? { content: { padding: 0, borderRadius: 0 }, header: { padding: '6px 10px', minHeight: 42, background: '#fff', zIndex: 30 }, body: { padding: 0 } }
                     : { content: { borderRadius: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }, header: { padding: '6px 12px', minHeight: 44 }, body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '0 6px 6px', overflow: 'hidden' } }}>
 
-                {formCompra.values.tipoDocumento === 'NOTA_DEBITO' ? cuerpoNota : isMobile ? (
+                {['NOTA_DEBITO', 'NOTA_CREDITO'].includes(formCompra.values.tipoDocumento) ? cuerpoNota : isMobile ? (
                     <Box p={0}>
                         {declaracion}
                         {avisoRetencion && <Box mb={6}>{avisoRetencion}</Box>}
