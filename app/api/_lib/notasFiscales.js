@@ -15,6 +15,7 @@ import { hoyCaracas, recalcularCobro } from './retencionesVenta.js';
 import { fechaCaracas } from '../../constants/hora.js';
 import { controlAlNacer } from './numeracion.js';
 import { sincronizarLogisticaTrasNota, reconciliarLogisticaTrasAnularNota } from './empaqueNotas.js';
+import { ajustarComisionPorNotaCredito } from './comisionesPago.js';
 
 const {
     sequelize, NotaFiscal, NotaFiscalDetalle, Venta, VentaDetalle, Producto, Abono, CuentaPorCobrar, CuentaPorPagar, Correlativo,
@@ -260,6 +261,7 @@ async function efectosNota({ nota, venta, afectaCxc, transaction: t }) {
             nota.saldoAFavorUsd = Math.min(totalUsd, r2(Math.max(0, abonado - debidoUsd)));
         }
         await nota.save({ transaction: t });
+        if (afectaCxc) await ajustarComisionPorNotaCredito({ venta, nota, transaction: t });
         const avisoPostEmpaque = await sincronizarLogisticaTrasNota({ venta, nota, afectaCxc: Boolean(afectaCxc), deNotas: false, transaction: t });
         if (avisoPostEmpaque) nota._avisoPostEmpaque = avisoPostEmpaque;
     } else {

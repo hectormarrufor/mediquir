@@ -166,3 +166,66 @@ export async function completarComisionAlSaldar({ ventaId, transaction: t }) {
         if (falta > 0.004 && ultima) await ultima.update({ comisionUsd: r2(Number(ultima.comisionUsd) + falta) }, { transaction: t });
     }
 }
+
+/**
+ * Ajusta (o elimina si se acredita la totalidad) la comisión PENDIENTE de una venta cuando se emite una nota de crédito
+ * que SÍ afecta la cuenta por cobrar (`afectaCxc = true`). Las comisiones ya PAGADAS nunca se borran automáticamente.
+ * Si la nota NO afecta la cuenta por cobrar, no debe llamarse esta función.
+ */
+export async function ajustarComisionPorNotaCredito({ venta, nota, transaction: t }) {
+    if (!venta?.id || !nota || nota.tipo !== 'CREDITO') return { eliminadas: 0, ajustadas: 0 };
+    const { Op } = db.Sequelize;
+    const tasa = Number(nota.tasaCambio) || Number(venta.tasaCambio) || 1;
+    const enUsd = (monto) => (nota.moneda === 'BS' ? r2(Number(monto) / tasa) : r2(monto));
+    const notaTotalUsd = enUsd(nota.totalFinal);
+    const notaBaseUsd = enUsd(nota.subtotal);
+
+    // Total acreditado con NC vigentes que afectan CxC en esta factura (incluye la nota actual, ya persistida)
+    const [tot] = await sequelize.query(
+        `SELECT COALESCE(SUM("totalFinal"), 0)::float AS total
+           FROM "NotasFiscales"
+          WHERE "ventaId" = :ventaId AND tipo = 'CREDITO' AND estado = 'EMITIDA' AND "afectaCxc" = true`,
+        { replacements: { ventaId: venta.id }, type: sequelize.QueryTypes.SELECT, transaction: t },
+    );
+    const totalFactura = Number(venta.totalFinal) || 0;
+    const esTotal = totalFactura > 0 && Number(tot?.total || 0) >= totalFactura - 0.01;
+
+    if (esTotal) {
+        const eliminadas = await ComisionVenta.destroy({
+            where: { ventaId: venta.id, estatusComision: { [Op.ne]: 'PAGADA' } },
+            transaction: t,
+        });
+        return { eliminadas, ajustadas: 0 };
+    }
+
+    const pendientes = await ComisionVenta.findAll({
+        where: { ventaId: venta.id, concepto: 'FACTURA', estatusComision: { [Op.ne]: 'PAGADA' } },
+        transaction: t,
+    });
+    let eliminadas = 0;
+    let ajustadas = 0;
+    const etiqueta = `Ajustada por ${nota.numeroDocumento || 'NC'}`;
+    for (const p of pendientes) {
+        const nuevoMonto = Math.max(0, r2(Number(p.montoUsd) - notaTotalUsd));
+        const tieneBase = p.baseUsd !== null && p.baseUsd !== undefined;
+        const nuevaBase = tieneBase ? Math.max(0, r2(Number(p.baseUsd) - notaBaseUsd)) : null;
+        if (nuevoMonto <= 0.01 || (tieneBase && nuevaBase <= 0.01)) {
+            await p.destroy({ transaction: t });
+            eliminadas += 1;
+            continue;
+        }
+        const pct = Number(p.porcentaje) || 0;
+        const nuevaComision = tieneBase
+            ? r2((nuevaBase * pct) / 100)
+            : Math.max(0, r2(Number(p.comisionUsd || 0) - r2((notaBaseUsd * pct) / 100)));
+        const obs = p.observacion ? `${p.observacion} · ${etiqueta}` : etiqueta;
+        await p.update({
+            montoUsd: nuevoMonto,
+            ...(tieneBase ? { baseUsd: nuevaBase } : {}),
+            comisionUsd: nuevaComision,
+            observacion: obs.slice(0, 500),
+        }, { transaction: t });
+        ajustadas += 1;
+    }
+    return { eliminadas, ajustadas };
+}
