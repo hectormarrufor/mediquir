@@ -197,6 +197,17 @@ export async function POST(request) {
             const costoActual = Number(producto.costoUsd) || 0;
             const cantidadComprada = Number(item.cantidad) || 0;
             const precioCompraUsd = precioUsdDe(item);
+            const p6Ref = Number(producto.precio6) || 0;
+
+            // Guarda anti-error de moneda: si se marcó BS pero los precios estaban en USD, el costo convertido queda ~900× menor
+            if (moneda === 'BS' && precioCompraUsd > 0) {
+                const ref = Math.max(costoActual >= 0.5 ? costoActual : 0, p6Ref >= 0.5 ? p6Ref / 2 : 0);
+                if (ref > 0 && precioCompraUsd < ref / 20) {
+                    return NextResponse.json({
+                        error: `El costo de «${producto.nombre}» convertido a USD quedó en $${precioCompraUsd.toFixed(5)} (costo actual $${costoActual.toFixed(2)}, tasa ${Number(tasaCambio)}). Parece que la factura está en USD pero se marcó en Bs. Verifica la moneda antes de continuar.`,
+                    }, { status: 400 });
+                }
+            }
 
             let nuevoCostoPonderado = costoActual;
             if (stockActual + cantidadComprada > 0) {
