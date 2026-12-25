@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Group, Text } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconArrowsSort } from '@tabler/icons-react';
 import { CAMPOS, CAMPOS_GRUPO, parseNumero, validarCampo } from '@/app/constants/inventarioCampos';
+import { estadoAuditoriaProducto } from '@/app/constants/estadoInventario';
 import { editableEn, estadoDe, resolverOpcion, textoEdicion, valorDe } from '../_lib/columnas';
 import CeldaEditor from './CeldaEditor';
 import { renderCelda } from './renderCelda';
@@ -19,7 +20,7 @@ const specsDe = (edit) => (edit.tabla === 'grupo' ? CAMPOS_GRUPO : CAMPOS);
 export default function InventarioGrid({
     items, columnas, opciones, puedeEditar, estados, orden, onOrden,
     onEditar, onPegarBloque, onDeshacer, onFicha, onEliminar, onFoto, onToggleGrupo, cargando,
-    onAncho, onRestablecerAncho, onMoverColumna,
+    onAncho, onRestablecerAncho, onMoverColumna, onAuditar, onMarcarFalla, onRevertirAuditoria,
 }) {
     const [sobre, setSobre] = useState(null); // columna sobre la que se está arrastrando otra
     const navegables = useMemo(() => columnas.filter((c) => !c.fija), [columnas]);
@@ -189,9 +190,12 @@ export default function InventarioGrid({
     const movible = (col) => !col.fija && !col.sticky;
 
     const iconoOrden = (col) => (orden.sort !== col.orden ? <IconArrowsSort size={12} opacity={0.4} /> : orden.dir === 'asc' ? <IconArrowUp size={12} /> : <IconArrowDown size={12} />);
-    const ctx = { onFoto, onToggleGrupo, onFicha, onEliminar, puedeEditar };
+    const ctx = { onFoto, onToggleGrupo, onFicha, onEliminar, onAuditar, onMarcarFalla, onRevertirAuditoria, puedeEditar };
 
     const estadoFila = (item) => (item.k === 'grupo' ? item.grupo.estado : item.k === 'hijo' ? 'hijo' : estadoDe(item.fila.stockAlmacen, item.fila.stockMinimo));
+    const estadoAuditoriaFila = (item) => (item.k === 'grupo'
+        ? (item.grupo.estadoAuditoria || 'pendiente')
+        : (item.fila.estadoAuditoria || estadoAuditoriaProducto(item.fila)));
     const claveEstado = (item, campo) => (item.k === 'grupo' ? `g${item.grupo.id}:${campo}` : `p${item.fila.id}:${campo}`);
 
     return (
@@ -228,7 +232,7 @@ export default function InventarioGrid({
                         <tr><td colSpan={columnas.length}><Box p="xl" ta="center"><Text c="dimmed">No hay productos que coincidan con los filtros.</Text></Box></td></tr>
                     )}
                     {items.map((item, r) => (
-                        <tr key={item.key} className={cls(classes.fila, item.k === 'grupo' && classes.filaGrupo)} data-stock={estadoFila(item)}>
+                        <tr key={item.key} className={cls(classes.fila, item.k === 'grupo' && classes.filaGrupo)} data-stock={estadoFila(item)} data-auditoria={estadoAuditoriaFila(item)}>
                             {columnas.map((col) => {
                                 const c = navegables.indexOf(col);
                                 const esActiva = activa?.r === r && activa?.c === c;

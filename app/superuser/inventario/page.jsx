@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic';
 import { Box, Button, Card, Group, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { useRouter } from 'next/navigation';
 import {
-    IconArrowLeft, IconArrowUpRight, IconBarcode, IconCategory, IconChartBar,
+    IconArrowLeft, IconArrowUpRight, IconBarcode, IconCategory, IconChartBar, IconClipboardCheck,
     IconClipboardList, IconLink, IconPhotoCheck, IconReceipt2, IconSearch, IconTable, IconTags,
 } from '@tabler/icons-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -21,6 +21,7 @@ const KardexModal = dynamic(() => import('../_components/KardexModal'), { ssr: f
 // Marcas, categorías y grupos va justo después de Productos: es con lo que se ordenan los productos.
 const OPCIONES = [
     { href: '/superuser/inventario/productos', titulo: 'Productos', detalle: 'Hoja de inventario: stock, costos, precios y creación de productos.', icono: IconTable, color: 'blue' },
+    { href: '/superuser/inventario/auditar-stock', titulo: 'Fallas y auditar existencias', detalle: 'Marca fallas en 0 (rojo), cuenta productos por grupo y pásalos a verde.', icono: IconClipboardCheck, color: 'orange' },
     { accion: 'kardex', titulo: 'Kardex de producto', detalle: 'Busca cualquier producto y consulta cuántas ventas, unidades y entradas ha tenido.', icono: IconClipboardList, color: 'indigo' },
     { accion: 'precios', titulo: 'Consultor de precios', detalle: 'Existencia y todos los precios al instante en USD y Bs.', icono: IconTags, color: 'teal' },
     { href: '/superuser/inventario/clasificacion', titulo: 'Marcas, categorías y grupos', detalle: 'Crear, cambiar y borrar las marcas, categorías y grupos de equivalencia.', icono: IconCategory, color: 'violet' },

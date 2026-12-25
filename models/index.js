@@ -51,6 +51,7 @@ const db = {
     PushSubscription: require('./pushSubscription'),
 
     Producto: require('./inventario/Producto'),
+    AuditoriaInventario: require('./inventario/AuditoriaInventario'),
     EntradaInventario: require('./inventario/EntradaInventario'),
     SalidaInventario: require('./inventario/SalidaInventario'),
     

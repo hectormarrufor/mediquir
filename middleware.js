@@ -75,6 +75,9 @@ const VENDEDOR_API = [
     // Los vendedores NO registran compras: solo ventas (y esas las aprueba jolexi antes de imprimirse)
     ['GET', /^\/api\/vendedor\/[^/]+$/],
     ['GET', /^\/api\/inventario\/lista-precios$/],
+    // Fallas y auditoría de existencias: todos los empleados pueden reportar fallas en 0 y contar stock (la ruta nunca devuelve costos ni precios)
+    ['GET', /^\/api\/inventario\/auditoria-stock$/],
+    ['POST', /^\/api\/inventario\/auditoria-stock$/],
     // Consultor de precios: el vendedor solo CONSULTA (la ruta le quita costos y P1); cambiar precios (/api/precios/cambiar) sigue cerrado para él
     ['GET', /^\/api\/precios\/consulta$/],
     // Tareas: cada quien ve y gestiona las suyas (la ruta valida por sesión quién puede qué)
@@ -85,7 +88,7 @@ const VENDEDOR_API = [
 ];
 const VENDEDOR_PAGINAS = [
     /^\/superuser$/, /^\/superuser\/ventas(\/.*)?$/, /^\/superuser\/notas(\/[^/]+\/imprimir)?$/,
-    /^\/superuser\/inventario\/consulta$/, /^\/superuser\/clientes(\/nuevo)?$/, /^\/superuser\/notificaciones$/,
+    /^\/superuser\/inventario\/consulta$/, /^\/superuser\/inventario\/auditar-stock$/, /^\/superuser\/clientes(\/nuevo)?$/, /^\/superuser\/notificaciones$/,
     /^\/superuser\/presupuestos(\/.*)?$/, /^\/superuser\/proveedores$/,
 ];
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Categoria, Marca, GrupoEquivalencia, MenuPermission, sequelize } from '@/models';
 import { getSesion } from '../notificaciones/_lib';
 import { rolDe } from '@/app/constants/roles';
+import { estaEnFalla, estadoAuditoriaProducto } from '@/app/constants/estadoInventario';
 
 // Clave del permiso "editar inventario como hoja de cálculo" en la tabla menu_permissions.
 // Se administra desde el mismo panel de Control de Accesos que el resto de módulos.
@@ -83,6 +84,11 @@ export function filaProducto(p, tags = []) {
         categoria: j.categoria || null,
         marca: j.marca || null,
         grupo: j.grupoEquivalencia ? { id: j.grupoEquivalencia.id, nombre: j.grupoEquivalencia.nombre } : null,
+        inventarioAuditado: Boolean(j.inventarioAuditado),
+        inventarioAuditadoAt: j.inventarioAuditadoAt || null,
+        enFalla: estaEnFalla(j),
+        fallaReportadaAt: j.fallaReportadaAt || null,
+        estadoAuditoria: estadoAuditoriaProducto(j),
         tags,
         updatedAt: j.updatedAt,
     };

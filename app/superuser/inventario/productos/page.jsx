@@ -11,6 +11,7 @@ import { COLUMNAS, VISIBLES_POR_DEFECTO, aplanarEntradas } from './_lib/columnas
 import { useInventarioParams } from './_hooks/useInventarioParams';
 import { useEdicionInventario, useListaInventario, useOpcionesInventario, useResumenInventario } from './_hooks/useInventario';
 import BarraFiltros from './_components/BarraFiltros';
+import AuditarModal from './_components/AuditarModal';
 import FotoModal from './_components/FotoModal';
 import ListaPreciosModal from './_components/ListaPreciosModal';
 import ExportarExcelModal from './_components/ExportarExcelModal';
@@ -33,13 +34,14 @@ export default function InventarioProductosPage() {
     const { data: opciones } = useOpcionesInventario();
     const edicion = useEdicionInventario(opciones);
 
-    const [visibles, setVisibles] = useLocalStorage({ key: 'inv.columnas.v5', defaultValue: VISIBLES_POR_DEFECTO });
+    const [visibles, setVisibles] = useLocalStorage({ key: 'inv.columnas.v6', defaultValue: VISIBLES_POR_DEFECTO });
     const [bloqueado, setBloqueado] = useLocalStorage({ key: 'inv.bloqueado', defaultValue: false });
     // Cada persona ajusta la hoja a su gusto: ancho de cada columna y orden de las columnas (se guardan en su navegador)
     const [anchos, setAnchos] = useLocalStorage({ key: 'inv.anchos.v1', defaultValue: {} });
     const [ordenCols, setOrdenCols] = useLocalStorage({ key: 'inv.orden.v1', defaultValue: [] });
     const [contraidos, setContraidos] = useState(() => new Set());
     const [fotoDe, setFotoDe] = useState(null);
+    const [auditarObjetivo, setAuditarObjetivo] = useState(null);
     const [listaPrecios, setListaPrecios] = useState(false);
     const [exportar, setExportar] = useState(false);
 
@@ -127,6 +129,47 @@ export default function InventarioProductosPage() {
         }
     };
 
+    const marcarFalla = async (objetivo) => {
+        const esGrupo = objetivo.tipo === 'grupo';
+        const nombre = esGrupo ? objetivo.grupo.nombre : objetivo.fila.nombre;
+        const msg = esGrupo
+            ? `¿Marcar TODO el grupo "${nombre}" en falla (stock 0 / rojo)? Todas sus marcas (${objetivo.grupo.nProductos}) quedarán bloqueadas para facturar y ocultas en la tienda y B2B.`
+            : `¿Marcar "${nombre}" en falla (stock 0 / rojo)? Quedará bloqueado para facturar y oculto en la tienda y B2B.`;
+        if (!window.confirm(msg)) return;
+        try {
+            const res = await fetch('/api/inventario/auditoria-stock', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ accion: 'REPORTAR_FALLA', ...(esGrupo ? { grupoId: objetivo.grupo.id } : { productoId: objetivo.fila.id }) }),
+            });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(j.error || 'No se pudo reportar la falla');
+            notifications.show({ color: 'red', title: 'Falla registrada', message: `${nombre} quedó en 0 (rojo).` });
+            queryClient.invalidateQueries({ queryKey: ['productos'] });
+        } catch (e) {
+            notifications.show({ color: 'red', title: 'Error', message: e.message });
+        }
+    };
+
+    const revertirAuditoria = async (objetivo) => {
+        const esGrupo = objetivo.tipo === 'grupo';
+        const nombre = esGrupo ? objetivo.grupo.nombre : objetivo.fila.nombre;
+        if (!window.confirm(`¿Revertir el estado de "${nombre}"? Si estaba en falla volverá a su stock anterior; si estaba auditado volverá a sin auditar (naranja).`)) return;
+        try {
+            const res = await fetch('/api/inventario/auditoria-stock', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ accion: 'REVERTIR', ...(esGrupo ? { grupoId: objetivo.grupo.id } : { productoId: objetivo.fila.id }) }),
+            });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(j.error || 'No se pudo revertir');
+            notifications.show({ color: 'orange', message: `"${nombre}" actualizado.` });
+            queryClient.invalidateQueries({ queryKey: ['productos'] });
+        } catch (e) {
+            notifications.show({ color: 'red', title: 'Error', message: e.message });
+        }
+    };
+
     // La hoja usa TODO el ancho de la pantalla (sin tope ni márgenes laterales): cuanto más ancha, más columnas a la vista
     return (
         <Box px={isMobile ? 'xs' : 6} py={isMobile ? 'xs' : 'sm'} w="100%">
@@ -182,7 +225,7 @@ export default function InventarioProductosPage() {
             ) : (
                 <>
                     {isMobile ? (
-                        <ListaMovil entries={entries} puedeEditar={tienePermiso} onGuardar={guardarMovil} onGuardarGrupo={(g, valor) => edicion.editarGrupo(g, 'stockMinimoGlobal', valor)} onFicha={irFicha} />
+                        <ListaMovil entries={entries} puedeEditar={tienePermiso} onGuardar={guardarMovil} onGuardarGrupo={(g, valor) => edicion.editarGrupo(g, 'stockMinimoGlobal', valor)} onFicha={irFicha} onAuditar={setAuditarObjetivo} onMarcarFalla={marcarFalla} />
                     ) : (
                         <InventarioGrid
                             items={items} columnas={columnas} opciones={opciones}
@@ -191,6 +234,7 @@ export default function InventarioProductosPage() {
                             onEditar={editar} onPegarBloque={pegarBloque} onDeshacer={edicion.deshacer}
                             onAncho={cambiarAncho} onRestablecerAncho={restablecerAncho} onMoverColumna={moverColumna}
                             onFicha={irFicha} onEliminar={eliminar} onFoto={setFotoDe} onToggleGrupo={alternarGrupo}
+                            onAuditar={setAuditarObjetivo} onMarcarFalla={marcarFalla} onRevertirAuditoria={revertirAuditoria}
                             cargando={isPlaceholderData || edicion.procesando}
                         />
                     )}
@@ -216,6 +260,7 @@ export default function InventarioProductosPage() {
             <ListaPreciosModal opened={listaPrecios} onClose={() => setListaPrecios(false)} params={params} hayFiltros={hayFiltros} />
             <ExportarExcelModal opened={exportar} onClose={() => setExportar(false)} params={params} hayFiltros={hayFiltros} totalProductos={data?.totalProductos} />
             <FotoModal item={fotoDe} onCerrar={() => setFotoDe(null)} onCambiarImagen={cambiarImagen} onCambiarMarca={cambiarFotoMarca} />
+            <AuditarModal objetivo={auditarObjetivo} onCerrar={() => setAuditarObjetivo(null)} onListo={() => queryClient.invalidateQueries({ queryKey: ['productos'] })} />
         </Box>
     );
 }

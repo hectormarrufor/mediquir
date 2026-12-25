@@ -19,6 +19,7 @@ export const COLUMNAS = [
     { key: 'marcaId', label: 'Marca', ancho: 100, tipo: 'select', campo: 'marcaId', fuente: 'marcas', orden: 'marca', ver: (r) => r.marca?.nombre },
     { key: 'grupoEquivalenciaId', label: 'Grupo', ancho: 150, tipo: 'select', campo: 'grupoEquivalenciaId', fuente: 'grupos', ver: (r) => r.grupo?.nombre },
     { key: 'stockAlmacen', label: 'Stock', ancho: 72, tipo: 'numero', campo: 'stockAlmacen', orden: 'stockAlmacen', decimales: [0, 2], derecha: true, ayuda: 'Existencias en la unidad base del producto (unidades, pares, paquetes x2 o x4)' },
+    { key: 'estadoAuditoria', label: 'Estado', ancho: 118, tipo: 'derivada', ayuda: 'Verde = auditado (confiable) · Naranja = sin auditar · Rojo = en falla (stock 0)' },
     {
         key: 'stockCajas', label: 'Cajas', ancho: 64, tipo: 'numero', derecha: true, decimales: [0, 2],
         ayuda: 'Existencias expresadas en cajas (stock ÷ unidades por caja). Si escribes cuántas cajas tienes, el stock se convierte solo. Solo productos con caja.',

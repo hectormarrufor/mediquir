@@ -56,7 +56,10 @@ const VentaDetalle = sequelize.define('VentaDetalle', {
     // pedidos anteriores): el empaque arma bultos, cajas cerradas y sueltas con la regla de siempre.
     presentacionPedida: { type: DataTypes.STRING(10), allowNull: true },
     cantidadPresentacion: { type: DataTypes.INTEGER, allowNull: true },
-    unidadesPorPresentacion: { type: DataTypes.INTEGER, allowNull: true } // unidades de cada caja/bulto EN ESE MOMENTO
+    unidadesPorPresentacion: { type: DataTypes.INTEGER, allowNull: true }, // unidades de cada caja/bulto EN ESE MOMENTO
+    // Pedido B2B por grupo de equivalencia ("no me importa la marca, Mediquir decide")
+    grupoEquivalenciaId: { type: DataTypes.INTEGER, allowNull: true },
+    cualquierMarca: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 }, {
     tableName: 'VentaDetalles',
     timestamps: false
@@ -70,6 +73,10 @@ VentaDetalle.associate = (models) => {
     VentaDetalle.belongsTo(models.Producto, {
         foreignKey: 'productoId',
         as: 'producto'
+    });
+    VentaDetalle.belongsTo(models.GrupoEquivalencia, {
+        foreignKey: 'grupoEquivalenciaId',
+        as: 'grupoEquivalencia'
     });
 }
 

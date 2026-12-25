@@ -2,16 +2,17 @@
 
 import React, { useEffect, useState } from 'react';
 import { Avatar, Badge, Box, Button, Card, Drawer, Group, NumberInput, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
-import { IconBarcode, IconEdit, IconScan } from '@tabler/icons-react';
+import { IconAlertTriangle, IconBarcode, IconClipboardCheck, IconEdit, IconScan } from '@tabler/icons-react';
 import { presentacionesDe } from '@/app/constants/presentaciones';
+import { COLOR_AUDITORIA, ETIQUETA_AUDITORIA, estadoAuditoriaProducto } from '@/app/constants/estadoInventario';
 import EscanerCodigo, { escanerDisponible } from '../../../ventas/_components/EscanerCodigo';
 import { costoPorBulto, costoPorCaja, validarCampo } from '@/app/constants/inventarioCampos';
-import { estadoDe, formatearNumero } from '../_lib/columnas';
+import { formatearNumero } from '../_lib/columnas';
 import { imagenDe } from './renderCelda';
 
 const BLOB = process.env.NEXT_PUBLIC_IMG_BASE;
-const COLOR = { agotado: 'red', bajo: 'orange', ok: 'teal' };
-const ETIQUETA = { agotado: 'Agotado', bajo: 'Bajo mínimo', ok: 'Óptimo' };
+const FONDO_AUD = { falla: '#fff5f5', pendiente: '#fff8ef', auditado: '#ebfbee' };
+const FONDO_GRUPO_AUD = { falla: '#ffe3e3', pendiente: '#ffecd1', auditado: '#d3f9d8' };
 
 const CAMPOS_RAPIDOS = [
     { campo: 'stockAlmacen', label: 'Stock (unidades)', decimales: 2 },
@@ -159,9 +160,8 @@ function EditorMinimoGrupo({ grupo, onCerrar, onGuardar }) {
     );
 }
 
-function TarjetaProducto({ f, puedeEditar, onEditar, onCodigos, onFicha, hijo }) {
-    // Un hermano de grupo solo puede estar agotado o no: el mínimo se evalúa en el grupo
-    const propio = hijo ? (f.stockAlmacen > 0 ? 'ok' : 'agotado') : estadoDe(f.stockAlmacen, f.stockMinimo);
+function TarjetaProducto({ f, puedeEditar, onEditar, onCodigos, onFicha, onAuditar, onMarcarFalla, hijo }) {
+    const est = f.estadoAuditoria || estadoAuditoriaProducto(f);
     const esCaja = f.unidadesPorCaja > 0;
     const datos = [
         ['Stock', f.stockAlmacen, [0, 2]],
@@ -170,7 +170,7 @@ function TarjetaProducto({ f, puedeEditar, onEditar, onCodigos, onFicha, hijo })
         ['P7', f.precio7, [2, 3]],
     ];
     return (
-        <Card withBorder radius="md" p="sm" bg="white" style={{ borderLeft: `4px solid var(--mantine-color-${COLOR[propio]}-6)` }}>
+        <Card withBorder radius="md" p="sm" style={{ background: FONDO_AUD[est], borderLeft: `4px solid var(--mantine-color-${COLOR_AUDITORIA[est]}-6)` }}>
             <Group wrap="nowrap" align="flex-start" gap="sm">
                 <Avatar src={imagenDe(f)} size={40} radius="sm" imageProps={{ loading: 'lazy' }} styles={{ image: { objectFit: 'contain' } }}>{f.nombre.charAt(0)}</Avatar>
                 <Box style={{ flex: 1, minWidth: 0 }}>
@@ -178,7 +178,7 @@ function TarjetaProducto({ f, puedeEditar, onEditar, onCodigos, onFicha, hijo })
                     <Text size="xs" c="dimmed">{f.codigo}{f.marca ? ` · ${f.marca.nombre}` : ''}</Text>
                     <Text fz={10} c="dimmed">Cód. barras: {presentacionesDe(f).map((n) => `${n.clave === 'UNIDAD' ? 'Unidad' : n.clave === 'CAJA' ? 'Caja' : 'Bulto'} ${f[CAMPO_DE_NIVEL[n.clave]] ? '✓' : '✗'}`).join(' · ')}</Text>
                 </Box>
-                {!hijo && <Badge color={COLOR[propio]} variant="light" size="sm">{ETIQUETA[propio]}</Badge>}
+                <Badge color={COLOR_AUDITORIA[est]} variant={est === 'pendiente' ? 'light' : 'filled'} size="xs">{ETIQUETA_AUDITORIA[est]}</Badge>
             </Group>
             <SimpleGrid cols={4} spacing={4} mt="sm">
                 {datos.map(([t, v, d]) => (
@@ -190,16 +190,18 @@ function TarjetaProducto({ f, puedeEditar, onEditar, onCodigos, onFicha, hijo })
                     Equivale a{f.unidadesPorCaja > 0 ? ` ${formatearNumero(f.stockAlmacen / f.unidadesPorCaja, { decimales: [0, 2] })} cajas` : ''}{f.unidadesPorBulto > 1 ? `${f.unidadesPorCaja > 0 ? ' ·' : ''} ${formatearNumero(f.stockAlmacen / f.unidadesPorBulto, { decimales: [0, 2] })} bultos` : ''}
                 </Text>
             )}
-            <Group gap="xs" mt="sm" grow>
-                {puedeEditar && <Button size="xs" variant="light" color="brand.6" leftSection={<IconEdit size={14} />} onClick={() => onEditar(f)} tt="none">Editar rápido</Button>}
+            <Group gap={6} mt="sm" grow>
+                {onAuditar && <Button size="xs" variant="light" color="teal" leftSection={<IconClipboardCheck size={14} />} onClick={() => onAuditar({ tipo: 'producto', fila: f })} tt="none">Auditar</Button>}
+                {onMarcarFalla && est !== 'falla' && <Button size="xs" variant="light" color="red" leftSection={<IconAlertTriangle size={14} />} onClick={() => onMarcarFalla({ tipo: 'producto', fila: f })} tt="none">Falla</Button>}
+                {puedeEditar && <Button size="xs" variant="light" color="brand.6" leftSection={<IconEdit size={14} />} onClick={() => onEditar(f)} tt="none">Editar</Button>}
                 {puedeEditar && <Button size="xs" variant="light" color="blue" leftSection={<IconBarcode size={14} />} onClick={() => onCodigos(f.id)} tt="none">Códigos</Button>}
-                <Button size="xs" variant="default" onClick={() => onFicha(f.id)} tt="none">Ficha completa</Button>
             </Group>
+            <Button size="compact-xs" variant="subtle" color="gray" mt={4} fullWidth onClick={() => onFicha(f.id)} tt="none">Ficha completa</Button>
         </Card>
     );
 }
 
-export default function ListaMovil({ entries, puedeEditar, onGuardar, onGuardarGrupo, onFicha }) {
+export default function ListaMovil({ entries, puedeEditar, onGuardar, onGuardarGrupo, onFicha, onAuditar, onMarcarFalla }) {
     const [editando, setEditando] = useState(null);
     const [editandoGrupo, setEditandoGrupo] = useState(null);
     const [codigosId, setCodigosId] = useState(null);
@@ -211,21 +213,29 @@ export default function ListaMovil({ entries, puedeEditar, onGuardar, onGuardarG
             <Stack gap="xs">
                 {entries.length === 0 && <Text ta="center" c="dimmed" py="xl">No hay productos que coincidan con los filtros.</Text>}
                 {entries.map((e) => {
-                    if (e.tipo === 'producto') return <TarjetaProducto key={`p${e.fila.id}`} f={e.fila} puedeEditar={puedeEditar} onEditar={setEditando} onCodigos={setCodigosId} onFicha={onFicha} />;
+                    if (e.tipo === 'producto') return <TarjetaProducto key={`p${e.fila.id}`} f={e.fila} puedeEditar={puedeEditar} onEditar={setEditando} onCodigos={setCodigosId} onFicha={onFicha} onAuditar={onAuditar} onMarcarFalla={onMarcarFalla} />;
                     const g = e.grupo;
+                    const estG = g.estadoAuditoria || 'pendiente';
+                    const revisados = (g.nAuditados || 0) + (g.nFalla || 0);
                     return (
-                        <Box key={`g${g.id}`} p={6} style={{ borderRadius: 14, background: 'rgba(238,244,250,0.95)', border: '1px solid var(--mantine-color-gray-3)' }}>
+                        <Box key={`g${g.id}`} p={6} style={{ borderRadius: 14, background: FONDO_GRUPO_AUD[estG], border: `1px solid var(--mantine-color-${COLOR_AUDITORIA[estG]}-4)` }}>
                             <Group wrap="nowrap" gap="sm" p={6}>
                                 <Avatar src={g.imagen ? `${BLOB}/${g.imagen}` : null} size={44} radius="md" imageProps={{ loading: 'lazy' }} styles={{ image: { objectFit: 'contain' } }}>{g.nombre.charAt(0)}</Avatar>
                                 <Box style={{ flex: 1, minWidth: 0 }}>
                                     <Text fw={800} size="sm" lh={1.2} lineClamp={2} c="navy.9">{g.nombre}</Text>
-                                    <Text size="xs" c="dimmed">Stock {formatearNumero(g.stockTotal, { decimales: [0, 2] })} · mínimo {formatearNumero(g.stockMinimoGlobal, { decimales: [0, 2] })}</Text>
+                                    <Text size="xs" c="dimmed">Stock total {formatearNumero(g.stockTotal, { decimales: [0, 2] })} · mínimo {formatearNumero(g.stockMinimoGlobal, { decimales: [0, 2] })}</Text>
                                 </Box>
-                                <Badge color={COLOR[g.estado]} variant="filled" size="sm">{ETIQUETA[g.estado]}</Badge>
+                                <Badge color={COLOR_AUDITORIA[estG]} variant={estG === 'pendiente' ? 'light' : 'filled'} size="sm">
+                                    {g.parcial ? `${revisados}/${g.nProductos}` : ETIQUETA_AUDITORIA[estG]}
+                                </Badge>
                             </Group>
-                            {puedeEditar && <Button size="compact-xs" variant="subtle" ml={6} mb={4} onClick={() => setEditandoGrupo(g)} tt="none">Editar mínimo del grupo</Button>}
-                            <Stack gap={6} pl="sm" style={{ borderLeft: '3px solid var(--mantine-color-teal-3)', marginLeft: 8 }}>
-                                {e.filas.map((f) => <TarjetaProducto key={`p${f.id}`} f={f} hijo puedeEditar={puedeEditar} onEditar={setEditando} onCodigos={setCodigosId} onFicha={onFicha} />)}
+                            <Group gap={6} px={6} pb={6} wrap="wrap">
+                                {onAuditar && <Button size="compact-xs" color="teal" leftSection={<IconClipboardCheck size={13} />} onClick={() => onAuditar({ tipo: 'grupo', grupo: g })} tt="none">Auditar grupo</Button>}
+                                {onMarcarFalla && estG !== 'falla' && <Button size="compact-xs" color="red" variant="light" leftSection={<IconAlertTriangle size={13} />} onClick={() => onMarcarFalla({ tipo: 'grupo', grupo: g })} tt="none">Falla (0)</Button>}
+                                {puedeEditar && <Button size="compact-xs" variant="subtle" onClick={() => setEditandoGrupo(g)} tt="none">Mínimo</Button>}
+                            </Group>
+                            <Stack gap={6} pl="sm" style={{ borderLeft: `3px solid var(--mantine-color-${COLOR_AUDITORIA[estG]}-5)`, marginLeft: 8 }}>
+                                {e.filas.map((f) => <TarjetaProducto key={`p${f.id}`} f={f} hijo puedeEditar={puedeEditar} onEditar={setEditando} onCodigos={setCodigosId} onFicha={onFicha} onAuditar={onAuditar} onMarcarFalla={onMarcarFalla} />)}
                             </Stack>
                         </Box>
                     );

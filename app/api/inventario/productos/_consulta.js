@@ -26,8 +26,9 @@ export function leerParametros(searchParams) {
         grupoId: int(p('grupoId')),
         tagId: int(p('tagId')),
         oferta: ['con', 'sin'].includes(p('oferta')) ? p('oferta') : '',
-        // El estado de stock se evalúa por ENTRADA (un grupo cuenta como uno), ver _entradas.js
+        // El estado de stock y de auditoría se evalúan por ENTRADA (un grupo cuenta como uno), ver _entradas.js
         stock: ['agotado', 'bajo', 'ok'].includes(p('stock')) ? p('stock') : '',
+        auditoria: ['pendiente', 'auditado', 'falla'].includes(p('auditoria')) ? p('auditoria') : '',
         sort: ORDENABLES.includes(p('sort')) ? p('sort') : 'updatedAt',
         dir: p('dir') === 'asc' ? 'ASC' : 'DESC',
     };

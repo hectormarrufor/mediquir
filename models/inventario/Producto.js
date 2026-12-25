@@ -47,6 +47,10 @@ const Producto = sequelize.define('Producto', {
     inventarioAuditado: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     inventarioAuditadoAt: { type: DataTypes.DATE, allowNull: true },
     inventarioAuditadoPorId: { type: DataTypes.INTEGER, allowNull: true },
+    // Falla confirmada (rojo, stock 0): no disponible para facturar ni visible en tienda pública / B2B
+    enFalla: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    fallaReportadaAt: { type: DataTypes.DATE, allowNull: true },
+    fallaReportadaPorId: { type: DataTypes.INTEGER, allowNull: true },
     // Presentaciones (caja, bulto) confirmadas por alguien con el producto en la mano; vacío = el empaque se las pregunta al empacador
     presentacionesVerificadasAt: { type: DataTypes.DATE, allowNull: true },
     presentacionesVerificadasPorId: { type: DataTypes.INTEGER, allowNull: true },

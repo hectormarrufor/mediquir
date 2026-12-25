@@ -294,9 +294,10 @@ export default function DashboardVendedor() {
 
                 {error && <Alert color="red" icon={<IconAlertTriangle size={18} />}>{error.message}</Alert>}
 
-                <SimpleGrid cols={{ base: 2, lg: 7 }} spacing={{ base: 6, sm: 'md' }}>
+                <SimpleGrid cols={{ base: 2, lg: 8 }} spacing={{ base: 6, sm: 'md' }}>
                     <Acceso icono={IconTags} color="teal.7" titulo="Consultor de precios" descripcion="Todos los precios al instante" onClick={() => setConsultorAbierto(true)} />
                     <Acceso icono={IconClipboardList} color="indigo.7" titulo="Kardex" descripcion="Ventas y movimientos por producto" onClick={() => setKardexAbierto(true)} />
+                    <Acceso icono={IconAlertTriangle} color="orange.6" titulo="Fallas y Auditoría" descripcion="Reportar fallas en 0 y contar stock" onClick={() => router.push('/superuser/inventario/auditar-stock')} />
                     <Acceso icono={IconShoppingCart} color="navy.9" titulo="Nueva venta o pedido" descripcion="Al detal o pedido al mayor" onClick={() => setPosAbierto(true)} />
                     <Acceso icono={IconFileText} color="orange.6" titulo="Presupuestos" descripcion="Cotizaciones para tus clientes" onClick={() => router.push('/superuser/presupuestos')} />
                     <Acceso icono={IconFileDiff} color="red.6" titulo="Notas crédito / débito" descripcion="Emitir y ver tus notas" onClick={() => router.push('/superuser/notas')} />

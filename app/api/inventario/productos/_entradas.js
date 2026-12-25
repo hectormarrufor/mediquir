@@ -1,4 +1,5 @@
 import { Producto, Categoria, Marca } from '@/models';
+import { estaBajoMinimo, estaEnFalla, estadoAuditoriaProducto } from '@/app/constants/estadoInventario';
 import { cargarGrupos, estadoDe } from '../_grupos';
 
 // La lista se pagina por ENTRADAS: cada grupo de equivalencia (con todos sus hermanos) es UNA entrada,
@@ -11,7 +12,7 @@ import { cargarGrupos, estadoDe } from '../_grupos';
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 const texto = (v) => String(v ?? '').toLowerCase();
 
-const ATRIBUTOS = ['id', 'codigo', 'nombre', 'stockAlmacen', 'stockMinimo', 'costoUsd', 'precio6', 'precio7', 'porcentajeDescuento', 'grupoEquivalenciaId', 'updatedAt'];
+const ATRIBUTOS = ['id', 'codigo', 'nombre', 'stockAlmacen', 'stockMinimo', 'costoUsd', 'precio6', 'precio7', 'porcentajeDescuento', 'grupoEquivalenciaId', 'inventarioAuditado', 'enFalla', 'updatedAt'];
 const margen = (p) => (p.costoUsd > 0 && p.precio7 !== null ? (p.precio7 - p.costoUsd) / p.costoUsd : null);
 
 // Valor de un producto para ordenar por `sort`
@@ -81,6 +82,8 @@ export async function obtenerEntradas(f, where) {
             id: j.id, codigo: j.codigo, nombre: j.nombre, updatedAt: j.updatedAt, grupoId: j.grupoEquivalenciaId,
             stockAlmacen: num(j.stockAlmacen), stockMinimo: num(j.stockMinimo), costoUsd: num(j.costoUsd),
             precio6: num(j.precio6), precio7: num(j.precio7), porcentajeDescuento: num(j.porcentajeDescuento) ?? 0,
+            inventarioAuditado: Boolean(j.inventarioAuditado), enFalla: estaEnFalla(j),
+            estadoAuditoria: estadoAuditoriaProducto(j),
             categoria: j.categoria?.nombre, marca: j.marca?.nombre,
         };
     });
@@ -92,15 +95,20 @@ export async function obtenerEntradas(f, where) {
             if (!porGrupo.has(p.grupoId)) porGrupo.set(p.grupoId, []);
             porGrupo.get(p.grupoId).push(p);
         } else {
-            entradas.push({ tipo: 'producto', producto: p, estado: estadoDe(p.stockAlmacen, p.stockMinimo) });
+            const bajoMinimo = estaBajoMinimo(p.stockAlmacen, p.stockMinimo, p.estadoAuditoria);
+            entradas.push({ tipo: 'producto', producto: p, estado: estadoDe(p.stockAlmacen, p.stockMinimo), estadoAuditoria: p.estadoAuditoria, bajoMinimo });
         }
     });
     porGrupo.forEach((hijos, id) => {
         const grupo = grupos.get(id);
-        entradas.push({ tipo: 'grupo', grupo, hijos, estado: grupo.estado });
+        entradas.push({ tipo: 'grupo', grupo, hijos, estado: grupo.estado, estadoAuditoria: grupo.estadoAuditoria, bajoMinimo: grupo.bajoMinimo });
     });
 
-    const visibles = f.stock ? entradas.filter((e) => e.estado === f.stock) : entradas;
+    let visibles = entradas;
+    if (f.auditoria) visibles = visibles.filter((e) => e.estadoAuditoria === f.auditoria);
+    if (f.stock === 'agotado') visibles = visibles.filter((e) => e.estadoAuditoria === 'falla' || e.estado === 'agotado');
+    else if (f.stock === 'bajo') visibles = visibles.filter((e) => e.bajoMinimo);
+    else if (f.stock === 'ok') visibles = visibles.filter((e) => e.estado === 'ok' && e.estadoAuditoria !== 'falla');
 
     visibles.forEach((e) => { e.orden = valorEntrada(e, f.sort, f.dir); e.nombreOrden = texto(e.tipo === 'grupo' ? e.grupo.nombre : e.producto.nombre); });
     visibles.sort((a, b) => comparar(a.orden, b.orden, f.dir) || comparar(a.nombreOrden, b.nombreOrden, 'ASC'));

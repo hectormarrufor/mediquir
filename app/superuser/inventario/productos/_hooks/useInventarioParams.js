@@ -27,6 +27,7 @@ export function useInventarioParams() {
             tagId: g('tagId'),
             oferta: g('oferta'),
             stock: g('stock'),
+            auditoria: g('auditoria'),
             sort: g('sort') || 'updatedAt',
             dir: g('dir') === 'asc' ? 'asc' : 'desc',
         };
@@ -44,7 +45,7 @@ export function useInventarioParams() {
         router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     }, [searchParams, router, pathname]);
 
-    const hayFiltros = Boolean(params.q || params.categoriaId || params.marcaId || params.grupoId || params.tagId || params.oferta || params.stock);
+    const hayFiltros = Boolean(params.q || params.categoriaId || params.marcaId || params.grupoId || params.tagId || params.oferta || params.stock || params.auditoria);
 
     const limpiarFiltros = useCallback(() => {
         const next = new URLSearchParams();

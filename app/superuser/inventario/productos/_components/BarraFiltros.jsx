@@ -8,9 +8,10 @@ import { COLUMNAS } from '../_lib/columnas';
 
 const ESTADOS = [
     { value: '', label: 'Todos' },
-    { value: 'agotado', label: 'Agotados' },
+    { value: 'pendiente', label: 'Sin auditar' },
+    { value: 'auditado', label: 'Auditados' },
+    { value: 'falla', label: 'En falla' },
     { value: 'bajo', label: 'Bajo mínimo' },
-    { value: 'ok', label: 'Óptimos' },
 ];
 
 const aOpciones = (lista) => (lista || []).map((o) => ({ value: String(o.id), label: o.nombre }));
@@ -119,8 +120,14 @@ export default function BarraFiltros({
                         onChange={(e) => setTexto(e.currentTarget.value)}
                     />
                     <SegmentedControl
-                        size="xs" radius="xl" color="navy.9" value={params.stock} data={ESTADOS}
-                        onChange={(v) => setParams({ stock: v })}
+                        size="xs" radius="xl" color="navy.9"
+                        value={params.stock === 'bajo' ? 'bajo' : (params.auditoria || '')}
+                        data={ESTADOS}
+                        onChange={(v) => {
+                            if (v === 'bajo') setParams({ stock: 'bajo', auditoria: '' });
+                            else if (v) setParams({ auditoria: v, stock: '' });
+                            else setParams({ auditoria: '', stock: '' });
+                        }}
                         fullWidth={isMobile}
                     />
                 </Group>

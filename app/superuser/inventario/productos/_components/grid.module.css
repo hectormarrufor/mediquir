@@ -127,20 +127,49 @@
     background: color-mix(in srgb, var(--mantine-color-brand-6) 6%, #fff);
 }
 
-/* Estado del stock: franja de color en el borde izquierdo de la fila */
-.fila[data-stock='agotado'] .td:first-child {
+/* Estado del semáforo de auditoría/fallas:
+   - falla (ROJO): stock 0 confirmado (bloqueado para facturar y oculto en tienda/B2B)
+   - pendiente (NARANJA SUAVE): sin auditar (stock en sistema no confiable aún)
+   - auditado (VERDE): contado y confiable */
+.fila[data-auditoria='falla'] .td {
+    background: #fff5f5;
+}
+.fila[data-auditoria='falla']:hover .td {
+    background: #ffe3e3;
+}
+.fila[data-auditoria='falla'] .td:first-child {
     box-shadow: inset 4px 0 0 var(--mantine-color-red-6);
 }
-
-.fila[data-stock='bajo'] .td:first-child {
-    box-shadow: inset 4px 0 0 var(--mantine-color-orange-5);
-}
-
-.fila[data-stock='agotado'] .stock {
-    color: var(--mantine-color-red-7);
+.fila[data-auditoria='falla'] .stock {
+    color: var(--mantine-color-red-8);
     font-weight: 800;
 }
 
+.fila[data-auditoria='pendiente'] .td {
+    background: #fff8ef;
+}
+.fila[data-auditoria='pendiente']:hover .td {
+    background: #ffecd1;
+}
+.fila[data-auditoria='pendiente'] .td:first-child {
+    box-shadow: inset 4px 0 0 var(--mantine-color-orange-5);
+}
+
+.fila[data-auditoria='auditado'] .td {
+    background: #ebfbee;
+}
+.fila[data-auditoria='auditado']:hover .td {
+    background: #d3f9d8;
+}
+.fila[data-auditoria='auditado'] .td:first-child {
+    box-shadow: inset 4px 0 0 var(--mantine-color-teal-6);
+}
+.fila[data-auditoria='auditado'] .stock {
+    color: var(--mantine-color-teal-9);
+    font-weight: 800;
+}
+
+/* Alerta de bajo mínimo en productos/grupos que no están en falla */
 .fila[data-stock='bajo'] .stock {
     color: var(--mantine-color-orange-8);
     font-weight: 800;
@@ -150,14 +179,14 @@
 .td[data-activa] {
     outline: 2px solid var(--mantine-color-brand-6);
     outline-offset: -2px;
-    background: color-mix(in srgb, var(--mantine-color-brand-6) 9%, #fff);
+    background: color-mix(in srgb, var(--mantine-color-brand-6) 11%, #fff) !important;
 }
 
 .td[data-editando] {
     padding: 0;
     overflow: visible;
     z-index: 5;
-    background: #fff;
+    background: #fff !important;
     box-shadow: 0 0 0 2px var(--mantine-color-brand-6), 0 8px 24px alpha(var(--mantine-color-navy-9), 0.25);
 }
 
@@ -258,6 +287,33 @@
 
 .filaGrupo:hover .td {
     background: #e4eef8;
+}
+
+.filaGrupo[data-auditoria='falla'] .td {
+    background: #ffe3e3;
+    color: var(--mantine-color-red-9);
+    border-bottom-color: #ffc9c9;
+}
+.filaGrupo[data-auditoria='falla']:hover .td {
+    background: #ffc9c9;
+}
+
+.filaGrupo[data-auditoria='pendiente'] .td {
+    background: #ffecd1;
+    color: var(--mantine-color-orange-9);
+    border-bottom-color: #ffd8a8;
+}
+.filaGrupo[data-auditoria='pendiente']:hover .td {
+    background: #ffe0b5;
+}
+
+.filaGrupo[data-auditoria='auditado'] .td {
+    background: #d3f9d8;
+    color: var(--mantine-color-teal-9);
+    border-bottom-color: #b2f2bb;
+}
+.filaGrupo[data-auditoria='auditado']:hover .td {
+    background: #b2f2bb;
 }
 
 .grupoNombre {

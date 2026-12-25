@@ -8,6 +8,7 @@ import { leerParametros, construirWhere } from './_consulta';
 import { obtenerEntradas, idsDeEntradas, contarProductos } from './_entradas';
 import { aplicarLote } from './_lote';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
+import { invalidarCacheCatalogoPublico } from '@/app/api/productos/_cachePublico';
 
 const TOPE_EXPORTACION = 5000;
 
@@ -48,7 +49,23 @@ export async function GET(request) {
             const g = e.grupo;
             return {
                 tipo: 'grupo',
-                grupo: { id: g.id, nombre: g.nombre, imagen: g.imagen, categoriaId: g.categoriaId, categoria: g.categoria, stockMinimoGlobal: g.stockMinimoGlobal, stockTotal: g.stockTotal, nProductos: g.nProductos, estado: g.estado },
+                grupo: {
+                    id: g.id,
+                    nombre: g.nombre,
+                    imagen: g.imagen,
+                    categoriaId: g.categoriaId,
+                    categoria: g.categoria,
+                    stockMinimoGlobal: g.stockMinimoGlobal,
+                    stockTotal: g.stockTotal,
+                    nProductos: g.nProductos,
+                    nFalla: g.nFalla,
+                    nAuditados: g.nAuditados,
+                    nPendientes: g.nPendientes,
+                    estadoAuditoria: g.estadoAuditoria,
+                    parcial: g.parcial,
+                    bajoMinimo: g.bajoMinimo,
+                    estado: g.estado,
+                },
                 filas: e.hijos.map((h) => filas.get(h.id)).filter(Boolean),
             };
         });
@@ -79,8 +96,9 @@ export async function PATCH(request) {
         }
 
         const { items } = await request.json();
-        const resultado = await aplicarLote(items);
+        const resultado = await aplicarLote(items, { usuarioId: Number(sesion.id) });
         if (resultado.error) return NextResponse.json({ error: resultado.error }, { status: resultado.status || 400 });
+        invalidarCacheCatalogoPublico();
         await emitirRealtime('inventario:cambio', { motivo: 'lote_editado' });
         return NextResponse.json(resultado);
     } catch (err) {

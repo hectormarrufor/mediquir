@@ -3,6 +3,8 @@ import { Producto, Tag, sequelize } from '@/models';
 import { validarCampo, resolverEmpaque } from '@/app/constants/inventarioCampos';
 import { INCLUDES, filaProducto, tagsPorProducto } from '../_lib';
 import { cargarGrupos } from '../_grupos';
+import { calcularEstadoTrasEdicionStock, registrarAuditoriaLog } from '../_estadoStock';
+import { invalidarCacheCatalogoPublico } from '@/app/api/productos/_cachePublico';
 import { construirUpdate } from './_sql';
 
 const MAX_ITEMS = 200;
@@ -14,7 +16,10 @@ async function validar(items) {
     const validos = [];
     const ids = [...new Set(items.map((i) => Number(i?.id)).filter(Number.isInteger))];
     const actuales = new Map(
-        (await Producto.findAll({ where: { id: ids }, attributes: ['id', 'presentacion', 'unidadesPorCaja', 'cajasPorBulto', 'unidadesPorBulto', 'grupoEquivalenciaId', 'codigoBarras', 'codigoBarrasCaja', 'codigoBarrasBulto'] })).map((p) => [p.id, p.toJSON()])
+        (await Producto.findAll({
+            where: { id: ids },
+            attributes: ['id', 'presentacion', 'unidadesPorCaja', 'cajasPorBulto', 'unidadesPorBulto', 'grupoEquivalenciaId', 'codigoBarras', 'codigoBarrasCaja', 'codigoBarrasBulto', 'stockAlmacen', 'inventarioAuditado', 'inventarioAuditadoAt', 'enFalla'],
+        })).map((p) => [p.id, p.toJSON()])
     );
 
     const vistosEnLote = new Set(); // códigos de barras ya vistos en este mismo lote (pegado masivo)
@@ -60,7 +65,7 @@ async function validar(items) {
         }
 
         if (mensaje) errores.push({ id, error: mensaje });
-        else validos.push({ id, cambios, tags, esperado: item.esperado?.stockAlmacen, grupoAnterior: actual.grupoEquivalenciaId });
+        else validos.push({ id, cambios, tags, esperado: item.esperado?.stockAlmacen, grupoAnterior: actual.grupoEquivalenciaId, estadoPrevio: actual });
     }
     return { validos, errores };
 }
@@ -74,7 +79,7 @@ async function sincronizarTags(productoId, nombres, transaction) {
 
 // Aplica una lista de cambios y devuelve las filas ya recalculadas (y los totales de los grupos afectados)
 // para que la UI se sincronice sin volver a pedir toda la lista.
-export async function aplicarLote(items) {
+export async function aplicarLote(items, { usuarioId = null } = {}) {
     if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS) {
         return { error: `Envía entre 1 y ${MAX_ITEMS} productos`, status: 400 };
     }
@@ -102,11 +107,44 @@ export async function aplicarLote(items) {
                 soloTags.forEach((i) => actualizados.add(i.id));
             }
             for (const i of validos.filter((v) => v.tags !== undefined && actualizados.has(v.id))) await sincronizarTags(i.id, i.tags, transaction);
+
+            // Sincronización del semáforo rojo/naranja/verde al editar stockAlmacen directamente en la hoja (A3)
+            const logsEstado = [];
+            for (const i of validos) {
+                if (!actualizados.has(i.id) || !('stockAlmacen' in i.cambios)) continue;
+                const antes = i.estadoPrevio;
+                const resEstado = calcularEstadoTrasEdicionStock({ antes, stockNuevo: i.cambios.stockAlmacen });
+                if (!resEstado.cambio) continue;
+                const ahora = new Date();
+                await Producto.update({
+                    enFalla: resEstado.enFalla,
+                    inventarioAuditado: resEstado.inventarioAuditado,
+                    inventarioAuditadoAt: resEstado.inventarioAuditado ? (antes.inventarioAuditadoAt || ahora) : null,
+                    inventarioAuditadoPorId: resEstado.inventarioAuditado ? (usuarioId ? Number(usuarioId) : null) : null,
+                    fallaReportadaAt: resEstado.enFalla ? ahora : null,
+                    fallaReportadaPorId: resEstado.enFalla && usuarioId ? Number(usuarioId) : null,
+                }, { where: { id: i.id }, transaction });
+                logsEstado.push({
+                    productoId: i.id,
+                    grupoEquivalenciaId: 'grupoEquivalenciaId' in i.cambios ? i.cambios.grupoEquivalenciaId : antes.grupoEquivalenciaId,
+                    accion: resEstado.accion,
+                    stockAnterior: Number(antes.stockAlmacen) || 0,
+                    stockNuevo: Number(i.cambios.stockAlmacen) || 0,
+                    auditadoAnterior: Boolean(antes.inventarioAuditado),
+                    auditadoNuevo: resEstado.inventarioAuditado,
+                    enFallaAnterior: Boolean(antes.enFalla),
+                    enFallaNuevo: resEstado.enFalla,
+                    usuarioId: usuarioId ? Number(usuarioId) : null,
+                    nota: resEstado.nota,
+                });
+            }
+            if (logsEstado.length) await registrarAuditoriaLog(logsEstado, transaction);
         });
     } catch (err) {
         if (err.name === 'SequelizeUniqueConstraintError') return { error: 'Ya existe otro producto con ese nombre o código', status: 409 };
         throw err;
     }
+    if (actualizados.size > 0) invalidarCacheCatalogoPublico();
 
     const conflictos = validos.filter((i) => !actualizados.has(i.id)).map((i) => i.id);
 

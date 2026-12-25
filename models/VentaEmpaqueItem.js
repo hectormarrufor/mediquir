@@ -22,6 +22,8 @@ const VentaEmpaqueItem = sequelize.define('VentaEmpaqueItem', {
     sueltasEmpacadas: { type: DataTypes.INTEGER, allowNull: true },
     nivelVerificado: { type: DataTypes.STRING(10), allowNull: true },
     verificadoAt: { type: DataTypes.DATE, allowNull: true },
+    // Cuando el renglón B2B es "cualquier marca" (cualquierMarca = true): [{ productoId, nombre, marca, cantidad }] realmente empacados
+    repartoMarcas: { type: DataTypes.JSONB, allowNull: true },
 }, {
     tableName: 'VentaEmpaqueItems',
     timestamps: false,

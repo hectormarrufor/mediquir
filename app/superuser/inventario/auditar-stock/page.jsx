@@ -1,123 +1,665 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Alert, Badge, Box, Button, Group, NumberInput, Pagination, Paper, SegmentedControl, Skeleton, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+    ActionIcon, Alert, Badge, Box, Button, Card, Collapse, Divider, Group, Modal, NumberInput,
+    Pagination, Paper, Progress, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table,
+    Tabs, Text, TextInput, Tooltip, Title,
+} from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { IconArrowBackUp, IconCheck, IconSearch } from '@tabler/icons-react';
+import {
+    IconAlertTriangle, IconArrowBackUp, IconArrowLeft, IconCalculator, IconCheck,
+    IconClipboardCheck, IconClock, IconCopy, IconHistory, IconPackageOff, IconScan, IconSearch,
+} from '@tabler/icons-react';
+import { COLOR_AUDITORIA, ETIQUETA_AUDITORIA } from '@/app/constants/estadoInventario';
+import { useVolver } from '@/app/helpers/useVolver';
+import EscanerCodigo, { escanerDisponible } from '../../ventas/_components/EscanerCodigo';
 
-const fmtFecha = (v) => (v ? new Date(v).toLocaleDateString('es-VE', { timeZone: 'America/Caracas' }) : '');
+const fmtFechaHora = (v) => (v ? new Date(v).toLocaleString('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' }) : '—');
+const FONDO_EST = { falla: '#fff5f5', pendiente: '#fff8ef', auditado: '#ebfbee' };
+const FONDO_GRUPO = { falla: '#ffe3e3', pendiente: '#ffecd1', auditado: '#d3f9d8' };
+const BORDE_EST = { falla: 'var(--mantine-color-red-5)', pendiente: 'var(--mantine-color-orange-4)', auditado: 'var(--mantine-color-teal-5)' };
 
-// Auditoría de existencias sin cerrar la tienda: se cuenta producto por producto cuando toca.
-// Naranja = sin auditar (vender o empacar no mueve su stock); verde = auditado (su stock ya es confiable y sí se descuenta).
+const ACCION_LABEL = {
+    FALLA: { label: 'Falla (0)', color: 'red' },
+    AUDITORIA: { label: 'Auditado', color: 'teal' },
+    COMPRA_REACTIVACION: { label: 'Compra (verde)', color: 'green' },
+    REVERTIR: { label: 'Reversión', color: 'orange' },
+    AGOTADO_VENTA: { label: 'Agotado en venta', color: 'pink' },
+    EDICION_HOJA: { label: 'Edición hoja', color: 'blue' },
+};
+
+function CalcEmpaque({ prod, onAplicar }) {
+    const undCaja = Number(prod.unidadesPorCaja) || 0;
+    const undBulto = Number(prod.unidadesPorBulto) > 1 ? Number(prod.unidadesPorBulto) : 0;
+    const [bultos, setBultos] = useState('');
+    const [cajas, setCajas] = useState('');
+    const [sueltas, setSueltas] = useState('');
+    if (!undCaja && !undBulto) return null;
+    const total = (Number(bultos) || 0) * undBulto + (Number(cajas) || 0) * undCaja + (Number(sueltas) || 0);
+    return (
+        <Group gap="xs" mt={6} wrap="wrap" align="flex-end">
+            {undBulto > 0 && <NumberInput size="xs" w={92} label={`Bultos (×${undBulto})`} min={0} allowDecimal={false} hideControls value={bultos} onChange={setBultos} />}
+            {undCaja > 0 && <NumberInput size="xs" w={92} label={`Cajas (×${undCaja})`} min={0} allowDecimal={false} hideControls value={cajas} onChange={setCajas} />}
+            <NumberInput size="xs" w={92} label="Sueltas" min={0} allowDecimal={false} hideControls value={sueltas} onChange={setSueltas} />
+            <Button size="xs" variant="light" color="teal" onClick={() => onAplicar(total)}>Usar {total}</Button>
+        </Group>
+    );
+}
+
+// Pantalla de campaña de inventario progresivo y hoja de fallas.
+// Accesible a TODOS los empleados (sin costos ni precios).
 export default function AuditarStockPage() {
+    const volver = useVolver('/superuser/inventario');
     const queryClient = useQueryClient();
+
+    const [vista, setVista] = useState('grupos'); // grupos | fallas | historial
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const v = new URLSearchParams(window.location.search).get('vista');
+        if (v === 'fallas' || v === 'historial' || v === 'grupos') setVista(v);
+    }, []);
     const [q, setQ] = useState('');
-    const [busqueda] = useDebouncedValue(q, 350);
+    const [busqueda] = useDebouncedValue(q.trim(), 320);
+    const [categoriaId, setCategoriaId] = useState(null);
     const [estado, setEstado] = useState('pendiente');
     const [pagina, setPagina] = useState(1);
-    const [conteo, setConteo] = useState({}); // id -> cantidad escrita
-    const [guardando, setGuardando] = useState(null);
-    const [avisoCambio, setAvisoCambio] = useState({}); // id -> stock nuevo, cuando cambió mientras se contaba
+    const [escaner, setEscaner] = useState(false);
+
+    // Estado local de conteos y calculadoras
+    const [conteos, setConteos] = useState({}); // prodId -> number|''
+    const [calcAbierta, setCalcAbierta] = useState({}); // prodId -> bool
+    const [ocupado, setOcupado] = useState(null); // clave de tarjeta ocupada
+    const [avisosCambio, setAvisosCambio] = useState({}); // prodId -> stockActual
+    const [modalFalla, setModalFalla] = useState(null); // { tipo, grupo?, producto? }
+    const [notaFalla, setNotaFalla] = useState('');
+
+    const paramsQs = useMemo(() => {
+        const sp = new URLSearchParams({ vista });
+        if (busqueda) sp.set('q', busqueda);
+        if (categoriaId) sp.set('categoriaId', categoriaId);
+        if (vista === 'grupos') {
+            sp.set('estado', estado);
+            sp.set('pagina', String(pagina));
+        }
+        return sp.toString();
+    }, [vista, busqueda, categoriaId, estado, pagina]);
 
     const { data, isLoading, error } = useQuery({
-        queryKey: ['auditoria-stock', busqueda, estado, pagina],
+        queryKey: ['auditoria-stock', paramsQs],
         queryFn: async () => {
-            const res = await fetch(`/api/inventario/auditoria-stock?q=${encodeURIComponent(busqueda)}&estado=${estado}&pagina=${pagina}`);
-            const j = await res.json();
+            const res = await fetch(`/api/inventario/auditoria-stock?${paramsQs}`);
+            const j = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(j.error || 'No se pudo cargar');
             return j;
         },
-        placeholderData: (previo) => previo,
+        placeholderData: (prev) => prev,
     });
 
-    const enviar = async (cuerpo, id, mensaje) => {
-        setGuardando(id);
+    const refrescar = () => {
+        queryClient.invalidateQueries({ queryKey: ['auditoria-stock'] });
+        queryClient.invalidateQueries({ queryKey: ['productos'] });
+    };
+
+    const enviarAccion = async (payload, claveOcupado, mensajeOk, limpiarIds = []) => {
+        setOcupado(claveOcupado);
         try {
-            const res = await fetch('/api/inventario/auditoria-stock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
-            const j = await res.json();
+            const res = await fetch('/api/inventario/auditoria-stock', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const j = await res.json().catch(() => ({}));
             if (res.status === 409 && j.cambio) {
-                // El stock cambió mientras se contaba: se muestra el valor nuevo y la siguiente confirmación ya lo da por visto
-                setAvisoCambio((a) => ({ ...a, [id]: j.stockActual }));
+                const nuevos = {};
+                (j.cambios || []).forEach((c) => { nuevos[c.productoId] = c.stockActual; });
+                setAvisosCambio((prev) => ({ ...prev, ...nuevos }));
                 notifications.show({ color: 'orange', title: 'El stock cambió mientras contabas', message: j.error, autoClose: 12000 });
-                queryClient.invalidateQueries({ queryKey: ['auditoria-stock'] });
-                return;
+                refrescar();
+                return false;
             }
             if (!res.ok) throw new Error(j.error || 'No se pudo guardar');
-            setAvisoCambio((a) => { const { [id]: _q, ...resto } = a; return resto; });
-            notifications.show({ color: 'teal', message: mensaje });
-            setConteo((c) => { const { [id]: _quitado, ...resto } = c; return resto; });
-            queryClient.invalidateQueries({ queryKey: ['auditoria-stock'] });
-            queryClient.invalidateQueries({ queryKey: ['productos'] });
+
+            if (limpiarIds.length) {
+                setConteos((c) => {
+                    const n = { ...c };
+                    limpiarIds.forEach((id) => { delete n[id]; });
+                    return n;
+                });
+                setAvisosCambio((a) => {
+                    const n = { ...a };
+                    limpiarIds.forEach((id) => { delete n[id]; });
+                    return n;
+                });
+            }
+            notifications.show({ color: 'teal', message: mensajeOk });
+            refrescar();
+            return true;
         } catch (e) {
             notifications.show({ color: 'red', title: 'Error', message: e.message });
+            return false;
         } finally {
-            setGuardando(null);
+            setOcupado(null);
+        }
+    };
+
+    const confirmarFalla = async () => {
+        if (!modalFalla) return;
+        const esGrupo = modalFalla.tipo === 'grupo';
+        const nombre = esGrupo ? modalFalla.grupo.nombre : modalFalla.producto.nombre;
+        const ok = await enviarAccion(
+            {
+                accion: 'REPORTAR_FALLA',
+                ...(esGrupo ? { grupoId: modalFalla.grupo.id } : { productoId: modalFalla.producto.id }),
+                nota: notaFalla.trim() || null,
+            },
+            esGrupo ? `g-${modalFalla.grupo.id}` : `p-${modalFalla.producto.id}`,
+            `Falla registrada: "${nombre}" quedó en 0 (rojo).`,
+            esGrupo ? (modalFalla.productos || []).map((p) => p.id) : [modalFalla.producto.id],
+        );
+        if (ok) {
+            setModalFalla(null);
+            setNotaFalla('');
+        }
+    };
+
+    const auditarGrupo = async (grupo, productos) => {
+        const llenados = productos.filter((p) => conteos[p.id] !== '' && conteos[p.id] != null);
+        if (!llenados.length) return notifications.show({ color: 'orange', message: 'Escribe al menos una cantidad contada.' });
+        const faltan = productos.length - llenados.length;
+        if (faltan > 0 && !window.confirm(`Solo llenaste ${llenados.length} de ${productos.length} marcas de "${grupo.nombre}". Las demás conservarán su estado actual.\n\n¿Guardar las que llenaste?`)) return;
+        const payload = {
+            accion: 'AUDITAR_GRUPO',
+            grupoId: grupo.id,
+            conteos: llenados.map((p) => ({
+                productoId: p.id,
+                stockReal: Number(conteos[p.id]),
+                esperado: avisosCambio[p.id] ?? p.stock,
+            })),
+        };
+        await enviarAccion(payload, `g-${grupo.id}`, `${grupo.nombre}: ${llenados.length} marca(s) auditada(s).`, llenados.map((p) => p.id));
+    };
+
+    const copiarListaFallas = async () => {
+        if (!data) return;
+        const lineas = ['*LISTA DE FALLAS (Stock 0) — MEDIQUIR*', ''];
+        if (data.gruposFalla?.length) {
+            lineas.push('*Grupos completos agotados:*');
+            data.gruposFalla.forEach((g) => lineas.push(`- ${g.nombre} (${g.nProductos} marcas)`));
+            lineas.push('');
+        }
+        if (data.sueltosFalla?.length) {
+            lineas.push('*Productos agotados:*');
+            data.sueltosFalla.forEach((p) => lineas.push(`- ${p.nombre}${p.marca ? ` (${p.marca})` : ''} [${p.codigo}]`));
+            lineas.push('');
+        }
+        if (data.marcasFallaEnGrupoActivo?.length) {
+            lineas.push('*Marcas agotadas (con otra marca disponible en su grupo):*');
+            data.marcasFallaEnGrupoActivo.forEach((p) => lineas.push(`- ${p.nombre} (${p.marca || '—'}) · Grupo: ${p.grupoNombre}`));
+        }
+        const texto = lineas.join('\n').trim();
+        try {
+            await navigator.clipboard.writeText(texto);
+            notifications.show({ color: 'teal', message: 'Lista de fallas copiada al portapapeles.' });
+        } catch {
+            notifications.show({ color: 'orange', message: 'No se pudo copiar automáticamente.' });
         }
     };
 
     const r = data?.resumen;
-    return (
-        <Box maw={1100} mx="auto" px={{ base: 6, sm: 'md' }} py="md">
-            <Stack gap="md">
-                <Box>
-                    <Title order={2} c="white">Auditar existencias</Title>
-                    <Text size="sm" c="gray.4">Cuenta cada producto cuando te toque, sin cerrar la tienda. Solo lo ve el personal.</Text>
-                </Box>
+    const totalEnt = Number(r?.total) || 0;
+    const aud = Number(r?.auditados) || 0;
+    const fal = Number(r?.enFalla) || 0;
+    const pen = Number(r?.pendientes) || 0;
+    const pctRev = totalEnt > 0 ? (((aud + fal) / totalEnt) * 100).toFixed(1) : '0.0';
+    const opcionesCat = (data?.categorias || []).map((c) => ({ value: String(c.id), label: c.nombre }));
 
-                <Group gap="xs">
-                    <Badge size="lg" color="teal" variant="filled">Auditados: {r?.auditados ?? '—'}</Badge>
-                    <Badge size="lg" color="orange" variant="filled">Sin auditar: {r?.pendientes ?? '—'}</Badge>
-                    <Badge size="lg" color="gray" variant="light">Total: {r?.total ?? '—'}</Badge>
+    return (
+        <Box maw={1160} mx="auto" px={{ base: 6, sm: 'md' }} py="md">
+            <Stack gap="md">
+                <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                    <Box>
+                        <Group gap="xs">
+                            <Button variant="subtle" color="gray.3" size="compact-sm" leftSection={<IconArrowLeft size={16} />} onClick={volver}>Volver</Button>
+                            <Title order={2} c="white" fz={{ base: 20, sm: 26 }}>Fallas y Auditoría de Existencias</Title>
+                        </Group>
+                        <Text size="sm" c="gray.4">
+                            Reporta fallas en 0 (rojo) y cuenta existencias reales (verde) sin detener las ventas.
+                        </Text>
+                    </Box>
                 </Group>
 
-                <Alert color="blue" variant="light">
-                    <b>Sin auditar (naranja):</b> al vender o empacar no se mueve su stock, pero sí se suman las unidades vendidas. <b>Auditado (verde):</b> cuenta la mercancía real,
-                    escribe lo que contaste y confirma: ese stock queda corregido y desde entonces cada venta o empaque lo descuenta.
-                </Alert>
-
-                <Paper withBorder radius="md" p="sm">
-                    <Group justify="space-between" wrap="wrap" gap="sm">
-                        <TextInput leftSection={<IconSearch size={16} />} placeholder="Nombre, código, marca o código de barras" value={q} onChange={(e) => { setQ(e.currentTarget.value); setPagina(1); }} style={{ flex: 1, minWidth: 220 }} />
-                        <SegmentedControl value={estado} onChange={(v) => { setEstado(v); setPagina(1); }} data={[{ value: 'pendiente', label: 'Sin auditar' }, { value: 'auditado', label: 'Auditados' }, { value: 'todos', label: 'Todos' }]} />
-                    </Group>
+                {/* Resumen y barra de avance global */}
+                <Paper withBorder radius="md" p="sm" bg="white">
+                    <Stack gap="xs">
+                        <Group justify="space-between" wrap="wrap" gap="xs">
+                            <Group gap="xs" wrap="wrap">
+                                <Badge size="lg" color="teal" variant="filled" leftSection={<IconCheck size={14} />}>Verdes (auditados): {r?.auditados ?? '—'}</Badge>
+                                <Badge size="lg" color="orange" variant="filled" leftSection={<IconClock size={14} />}>Naranjas (sin auditar): {r?.pendientes ?? '—'}</Badge>
+                                <Badge size="lg" color="red" variant="filled" leftSection={<IconPackageOff size={14} />}>Rojos (en falla): {r?.enFalla ?? '—'}</Badge>
+                                <Badge size="lg" color="gray" variant="light">Total renglones: {r?.total ?? '—'}</Badge>
+                            </Group>
+                            <Text size="sm" fw={800} c="navy.9">{pctRev}% revisado</Text>
+                        </Group>
+                        {totalEnt > 0 && (
+                            <Progress.Root size="xl" radius="xl">
+                                <Tooltip label={`Auditados: ${aud}`}><Progress.Section value={(aud / totalEnt) * 100} color="teal.6" /></Tooltip>
+                                <Tooltip label={`En falla (0): ${fal}`}><Progress.Section value={(fal / totalEnt) * 100} color="red.6" /></Tooltip>
+                                <Tooltip label={`Sin auditar: ${pen}`}><Progress.Section value={(pen / totalEnt) * 100} color="orange.3" /></Tooltip>
+                            </Progress.Root>
+                        )}
+                        <Text size="xs" c="dimmed">
+                            <b>Rojo (falla):</b> stock 0 confirmado, bloqueado para facturar y oculto en la tienda/B2B. Al entrar mercancía por Compras pasa solo a verde. ·{' '}
+                            <b>Naranja:</b> sin contar aún (vender no descuenta stock). · <b>Verde:</b> stock real confiable.
+                        </Text>
+                    </Stack>
                 </Paper>
 
-                {error && <Alert color="red">{error.message}</Alert>}
                 <Paper withBorder radius="md" p="sm" bg="white">
-                    {isLoading ? <Skeleton h={240} /> : !data?.productos?.length ? <Text c="dimmed" ta="center" py="lg">No hay productos con ese filtro.</Text> : (
-                        <Table.ScrollContainer minWidth={640}>
-                            <Table verticalSpacing="xs" highlightOnHover>
-                                <Table.Thead><Table.Tr><Table.Th>Producto</Table.Th><Table.Th>Estado</Table.Th><Table.Th ta="right">Stock en sistema</Table.Th><Table.Th>Cantidad contada</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-                                <Table.Tbody>
-                                    {data.productos.map((p) => (
-                                        <Table.Tr key={p.id}>
-                                            <Table.Td><Text fw={700} size="sm" lineClamp={2}>{p.nombre}</Text><Text size="xs" c="dimmed">{[p.codigo, p.marca].filter(Boolean).join(' · ')}</Text></Table.Td>
-                                            <Table.Td>
-                                                <Badge color={p.auditado ? 'teal' : 'orange'} variant="filled">{p.auditado ? 'Auditado' : 'Sin auditar'}</Badge>
-                                                {p.auditado && p.auditadoAt && <Text size="xs" c="dimmed">{fmtFecha(p.auditadoAt)}</Text>}
-                                            </Table.Td>
-                                            <Table.Td ta="right"><Text fw={700}>{p.stock}</Text>{avisoCambio[p.id] !== undefined && <Badge color="orange" variant="light" size="xs">Cambió a {avisoCambio[p.id]}: confirma de nuevo</Badge>}</Table.Td>
-                                            <Table.Td>
-                                                <NumberInput w={130} size="xs" min={0} allowNegative={false} decimalScale={2} hideControls placeholder="Lo que contaste" value={conteo[p.id] ?? ''} onChange={(v) => setConteo((c) => ({ ...c, [p.id]: v }))} />
-                                            </Table.Td>
-                                            <Table.Td>
-                                                <Group gap={6} wrap="nowrap">
-                                                    <Button size="xs" color="teal" leftSection={<IconCheck size={14} />} loading={guardando === p.id} disabled={conteo[p.id] === '' || conteo[p.id] == null}
-                                                        onClick={() => enviar({ productoId: p.id, stockReal: conteo[p.id], esperado: avisoCambio[p.id] ?? p.stock }, p.id, `${p.nombre}: stock corregido a ${conteo[p.id]} y marcado como auditado`)}>Confirmar</Button>
-                                                    {p.auditado && <Button size="xs" variant="subtle" color="gray" leftSection={<IconArrowBackUp size={14} />} loading={guardando === p.id} onClick={() => enviar({ productoId: p.id, quitar: true }, p.id, `${p.nombre}: vuelve a sin auditar`)}>Quitar</Button>}
+                    <Tabs value={vista} onChange={(v) => { setVista(v); setPagina(1); }}>
+                        <Tabs.List mb="sm">
+                            <Tabs.Tab value="grupos" leftSection={<IconClipboardCheck size={16} />}>Auditar y reportar fallas</Tabs.Tab>
+                            <Tabs.Tab value="fallas" color="red" leftSection={<IconPackageOff size={16} />} rightSection={fal > 0 ? <Badge size="xs" color="red" variant="filled">{fal}</Badge> : null}>
+                                Hoja de Fallas (en 0)
+                            </Tabs.Tab>
+                            <Tabs.Tab value="historial" color="indigo" leftSection={<IconHistory size={16} />}>Historial reciente</Tabs.Tab>
+                        </Tabs.List>
+
+                        {vista !== 'historial' && (
+                            <Group gap="xs" wrap="wrap" mb="sm">
+                                <TextInput
+                                    leftSection={<IconSearch size={16} />}
+                                    rightSection={escanerDisponible() ? <ActionIcon variant="light" color="blue" onClick={() => setEscaner(true)} aria-label="Escanear código de barras"><IconScan size={16} /></ActionIcon> : null}
+                                    placeholder="Buscar grupo, producto, marca, código o código de barras…"
+                                    value={q}
+                                    onChange={(e) => { setQ(e.currentTarget.value); setPagina(1); }}
+                                    style={{ flex: '1 1 240px' }}
+                                />
+                                <Select
+                                    placeholder="Categoría"
+                                    clearable searchable
+                                    data={opcionesCat}
+                                    value={categoriaId}
+                                    onChange={(v) => { setCategoriaId(v); setPagina(1); }}
+                                    w={{ base: '100%', sm: 210 }}
+                                />
+                                {vista === 'grupos' && (
+                                    <SegmentedControl
+                                        size="xs"
+                                        value={estado}
+                                        onChange={(v) => { setEstado(v); setPagina(1); }}
+                                        data={[
+                                            { value: 'pendiente', label: 'Sin auditar' },
+                                            { value: 'todos', label: 'Todos' },
+                                            { value: 'auditado', label: 'Verdes' },
+                                            { value: 'falla', label: 'Rojos (0)' },
+                                        ]}
+                                    />
+                                )}
+                                {vista === 'fallas' && (
+                                    <Button size="xs" variant="light" color="navy.9" leftSection={<IconCopy size={14} />} onClick={copiarListaFallas}>
+                                        Copiar lista para compras
+                                    </Button>
+                                )}
+                            </Group>
+                        )}
+
+                        {error && <Alert color="red" mb="sm">{error.message}</Alert>}
+
+                        {/* TAB 1: AUDITAR Y REPORTAR FALLAS */}
+                        <Tabs.Panel value="grupos">
+                            {isLoading ? <Stack gap="xs">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} h={110} radius="md" />)}</Stack>
+                                : !data?.entries?.length ? <Text c="dimmed" ta="center" py="xl">No hay renglones con ese filtro.</Text>
+                                    : (
+                                        <Stack gap="sm">
+                                            {data.entries.map((entry) => {
+                                                if (entry.tipo === 'grupo') {
+                                                    const g = entry.grupo;
+                                                    const prods = entry.productos || [];
+                                                    const est = g.estadoAuditoria || 'pendiente';
+                                                    const revisados = (g.nAuditados || 0) + (g.nFalla || 0);
+                                                    const llenados = prods.filter((p) => conteos[p.id] !== '' && conteos[p.id] != null).length;
+                                                    const sumaProy = prods.reduce((s, p) => {
+                                                        const v = conteos[p.id];
+                                                        return s + (v !== '' && v != null && Number.isFinite(Number(v)) ? Number(v) : p.stock);
+                                                    }, 0);
+                                                    return (
+                                                        <Card key={entry.id} withBorder radius="md" p="sm" style={{ background: FONDO_GRUPO[est], borderColor: BORDE_EST[est] }}>
+                                                            <Group justify="space-between" wrap="wrap" gap="xs" mb="xs">
+                                                                <Box style={{ flex: '1 1 240px', minWidth: 0 }}>
+                                                                    <Group gap={6} wrap="wrap">
+                                                                        <Badge size="xs" color="navy.9" variant="light">Grupo · {prods.length} marcas</Badge>
+                                                                        <Badge size="xs" color={COLOR_AUDITORIA[est]} variant={est === 'pendiente' ? 'light' : 'filled'}>
+                                                                            {g.parcial ? `Parcial ${revisados}/${g.nProductos}` : ETIQUETA_AUDITORIA[est]}
+                                                                        </Badge>
+                                                                        {g.categoria && <Text size="xs" c="dimmed">{g.categoria}</Text>}
+                                                                    </Group>
+                                                                    <Text fw={900} size="md" c="navy.9" mt={2}>{g.nombre}</Text>
+                                                                    <Text size="xs" c="dimmed">
+                                                                        Stock total del grupo: <b>{g.stockTotal.toLocaleString('es-VE')}</b>
+                                                                        {llenados > 0 && <> · Proyectado: <b>{sumaProy.toLocaleString('es-VE')}</b></>}
+                                                                    </Text>
+                                                                </Box>
+                                                                <Group gap={6} wrap="wrap">
+                                                                    {est !== 'falla' && (
+                                                                        <Button size="xs" color="red" leftSection={<IconAlertTriangle size={14} />}
+                                                                            loading={ocupado === `g-${g.id}`}
+                                                                            onClick={() => { setNotaFalla(''); setModalFalla({ tipo: 'grupo', grupo: g, productos: prods }); }}>
+                                                                            Marcar grupo en falla (0)
+                                                                        </Button>
+                                                                    )}
+                                                                    {est !== 'pendiente' && (
+                                                                        <Button size="xs" variant="default" leftSection={<IconArrowBackUp size={14} />}
+                                                                            loading={ocupado === `g-${g.id}`}
+                                                                            onClick={() => enviarAccion({ accion: 'REVERTIR', grupoId: g.id }, `g-${g.id}`, `"${g.nombre}" revertido.`)}>
+                                                                            Deshacer
+                                                                        </Button>
+                                                                    )}
+                                                                    <Button size="xs" color="teal" leftSection={<IconCheck size={14} />}
+                                                                        disabled={!llenados} loading={ocupado === `g-${g.id}`}
+                                                                        onClick={() => auditarGrupo(g, prods)}>
+                                                                        Confirmar grupo ({llenados})
+                                                                    </Button>
+                                                                </Group>
+                                                            </Group>
+
+                                                            <Stack gap={6}>
+                                                                {prods.map((p) => {
+                                                                    const tieneEmp = (Number(p.unidadesPorCaja) || 0) > 0 || (Number(p.unidadesPorBulto) || 0) > 1;
+                                                                    return (
+                                                                        <Paper key={p.id} withBorder radius="sm" p="xs" style={{ background: FONDO_EST[p.estadoAuditoria] }}>
+                                                                            <Group justify="space-between" wrap="wrap" gap="xs" align="center">
+                                                                                <Box style={{ flex: '1 1 210px', minWidth: 0 }}>
+                                                                                    <Group gap={6} wrap="nowrap">
+                                                                                        <Text size="sm" fw={700} lineClamp={1}>{p.marca || 'Sin marca'}</Text>
+                                                                                        <Badge size="xs" color={COLOR_AUDITORIA[p.estadoAuditoria]} variant={p.estadoAuditoria === 'pendiente' ? 'light' : 'filled'}>
+                                                                                            {ETIQUETA_AUDITORIA[p.estadoAuditoria]}
+                                                                                        </Badge>
+                                                                                    </Group>
+                                                                                    <Text size="xs" c="dimmed" lineClamp={1}>
+                                                                                        {p.codigo} · {p.nombre} · En sistema: <b>{p.stock}</b>
+                                                                                    </Text>
+                                                                                    {avisosCambio[p.id] !== undefined && (
+                                                                                        <Badge size="xs" color="orange" variant="light" mt={2}>Cambió a {avisosCambio[p.id]}: confirma de nuevo</Badge>
+                                                                                    )}
+                                                                                </Box>
+                                                                                <Group gap={4} wrap="nowrap">
+                                                                                    <NumberInput
+                                                                                        size="xs" w={110} min={0} allowNegative={false} decimalScale={2} hideControls
+                                                                                        placeholder="Contado"
+                                                                                        value={conteos[p.id] ?? ''}
+                                                                                        onChange={(v) => setConteos((c) => ({ ...c, [p.id]: v }))}
+                                                                                    />
+                                                                                    <Button size="xs" color="red" variant="light" px={8} title="Poner en 0 (falla)" onClick={() => setConteos((c) => ({ ...c, [p.id]: 0 }))}>0</Button>
+                                                                                    {tieneEmp && (
+                                                                                        <ActionIcon size="input-xs" variant="default" title="Calcular por bulto/caja" onClick={() => setCalcAbierta((s) => ({ ...s, [p.id]: !s[p.id] }))}>
+                                                                                            <IconCalculator size={14} />
+                                                                                        </ActionIcon>
+                                                                                    )}
+                                                                                    <Button size="xs" color="teal" variant="light" px={8}
+                                                                                        disabled={conteos[p.id] === '' || conteos[p.id] == null}
+                                                                                        loading={ocupado === `p-${p.id}`}
+                                                                                        onClick={() => enviarAccion(
+                                                                                            { accion: 'AUDITAR_PRODUCTO', productoId: p.id, stockReal: Number(conteos[p.id]), esperado: avisosCambio[p.id] ?? p.stock },
+                                                                                            `p-${p.id}`,
+                                                                                            `${p.nombre}: stock fijado en ${conteos[p.id]}.`,
+                                                                                            [p.id],
+                                                                                        )}>
+                                                                                        OK
+                                                                                    </Button>
+                                                                                </Group>
+                                                                            </Group>
+                                                                            {tieneEmp && (
+                                                                                <Collapse in={Boolean(calcAbierta[p.id])}>
+                                                                                    <CalcEmpaque prod={p} onAplicar={(total) => { setConteos((c) => ({ ...c, [p.id]: total })); setCalcAbierta((s) => ({ ...s, [p.id]: false })); }} />
+                                                                                </Collapse>
+                                                                            )}
+                                                                        </Paper>
+                                                                    );
+                                                                })}
+                                                            </Stack>
+                                                        </Card>
+                                                    );
+                                                }
+
+                                                // Producto suelto
+                                                const p = entry.producto;
+                                                const est = p.estadoAuditoria;
+                                                const tieneEmp = (Number(p.unidadesPorCaja) || 0) > 0 || (Number(p.unidadesPorBulto) || 0) > 1;
+                                                return (
+                                                    <Card key={entry.id} withBorder radius="md" p="sm" style={{ background: FONDO_EST[est], borderColor: BORDE_EST[est] }}>
+                                                        <Group justify="space-between" wrap="wrap" gap="xs" align="center">
+                                                            <Box style={{ flex: '1 1 240px', minWidth: 0 }}>
+                                                                <Group gap={6} wrap="wrap">
+                                                                    <Badge size="xs" color={COLOR_AUDITORIA[est]} variant={est === 'pendiente' ? 'light' : 'filled'}>{ETIQUETA_AUDITORIA[est]}</Badge>
+                                                                    {p.categoria && <Text size="xs" c="dimmed">{p.categoria}</Text>}
+                                                                </Group>
+                                                                <Text fw={800} size="sm" c="navy.9" mt={2}>{p.nombre}</Text>
+                                                                <Text size="xs" c="dimmed">{[p.codigo, p.marca].filter(Boolean).join(' · ')} · En sistema: <b>{p.stock}</b></Text>
+                                                                {avisosCambio[p.id] !== undefined && (
+                                                                    <Badge size="xs" color="orange" variant="light" mt={2}>Cambió a {avisosCambio[p.id]}: confirma de nuevo</Badge>
+                                                                )}
+                                                            </Box>
+                                                            <Group gap={6} wrap="wrap">
+                                                                <NumberInput
+                                                                    size="xs" w={116} min={0} allowNegative={false} decimalScale={2} hideControls
+                                                                    placeholder="Contado"
+                                                                    value={conteos[p.id] ?? ''}
+                                                                    onChange={(v) => setConteos((c) => ({ ...c, [p.id]: v }))}
+                                                                />
+                                                                {tieneEmp && (
+                                                                    <ActionIcon size="input-xs" variant="default" title="Calcular por bulto/caja" onClick={() => setCalcAbierta((s) => ({ ...s, [p.id]: !s[p.id] }))}>
+                                                                        <IconCalculator size={14} />
+                                                                    </ActionIcon>
+                                                                )}
+                                                                <Button size="xs" color="teal" leftSection={<IconCheck size={14} />}
+                                                                    disabled={conteos[p.id] === '' || conteos[p.id] == null}
+                                                                    loading={ocupado === `p-${p.id}`}
+                                                                    onClick={() => enviarAccion(
+                                                                        { accion: 'AUDITAR_PRODUCTO', productoId: p.id, stockReal: Number(conteos[p.id]), esperado: avisosCambio[p.id] ?? p.stock },
+                                                                        `p-${p.id}`,
+                                                                        `${p.nombre}: stock fijado en ${conteos[p.id]}.`,
+                                                                        [p.id],
+                                                                    )}>
+                                                                    Confirmar
+                                                                </Button>
+                                                                {est !== 'falla' && (
+                                                                    <Button size="xs" color="red" variant="light" leftSection={<IconAlertTriangle size={14} />}
+                                                                        loading={ocupado === `p-${p.id}`}
+                                                                        onClick={() => { setNotaFalla(''); setModalFalla({ tipo: 'producto', producto: p }); }}>
+                                                                        Falla (0)
+                                                                    </Button>
+                                                                )}
+                                                                {est !== 'pendiente' && (
+                                                                    <Button size="xs" variant="default" leftSection={<IconArrowBackUp size={14} />}
+                                                                        loading={ocupado === `p-${p.id}`}
+                                                                        onClick={() => enviarAccion({ accion: 'REVERTIR', productoId: p.id }, `p-${p.id}`, `${p.nombre} revertido.`)}>
+                                                                        Deshacer
+                                                                    </Button>
+                                                                )}
+                                                            </Group>
+                                                        </Group>
+                                                        {tieneEmp && (
+                                                            <Collapse in={Boolean(calcAbierta[p.id])}>
+                                                                <CalcEmpaque prod={p} onAplicar={(total) => { setConteos((c) => ({ ...c, [p.id]: total })); setCalcAbierta((s) => ({ ...s, [p.id]: false })); }} />
+                                                            </Collapse>
+                                                        )}
+                                                    </Card>
+                                                );
+                                            })}
+                                            {data.paginas > 1 && (
+                                                <Group justify="center" mt="sm">
+                                                    <Pagination total={data.paginas} value={data.pagina || pagina} onChange={setPagina} />
                                                 </Group>
-                                            </Table.Td>
-                                        </Table.Tr>
-                                    ))}
-                                </Table.Tbody>
-                            </Table>
-                        </Table.ScrollContainer>
-                    )}
-                    {data?.paginas > 1 && <Group justify="center" mt="sm"><Pagination total={data.paginas} value={pagina} onChange={setPagina} /></Group>}
+                                            )}
+                                        </Stack>
+                                    )}
+                        </Tabs.Panel>
+
+                        {/* TAB 2: HOJA DE FALLAS */}
+                        <Tabs.Panel value="fallas">
+                            {isLoading ? <Skeleton h={180} /> : (
+                                <Stack gap="md">
+                                    <Box>
+                                        <Title order={5} c="red.8" mb="xs">Grupos completos en falla ({data?.gruposFalla?.length || 0})</Title>
+                                        {!data?.gruposFalla?.length ? <Text size="sm" c="dimmed">No hay grupos completos en falla.</Text> : (
+                                            <Stack gap={6}>
+                                                {data.gruposFalla.map((g) => (
+                                                    <Paper key={g.id} withBorder radius="sm" p="xs" bg="red.0" style={{ borderColor: 'var(--mantine-color-red-3)' }}>
+                                                        <Group justify="space-between" wrap="wrap" gap="xs">
+                                                            <Box>
+                                                                <Text fw={800} size="sm" c="red.9">{g.nombre}</Text>
+                                                                <Text size="xs" c="dimmed">
+                                                                    {g.nProductos} marca(s) en 0 · {g.fallaReportadaPor ? `Reportó: ${g.fallaReportadaPor}` : 'Reportado'}{g.fallaReportadaAt ? ` · ${fmtFechaHora(g.fallaReportadaAt)}` : ''}
+                                                                </Text>
+                                                            </Box>
+                                                            <Button size="xs" variant="default" leftSection={<IconArrowBackUp size={14} />}
+                                                                loading={ocupado === `g-${g.id}`}
+                                                                onClick={() => enviarAccion({ accion: 'REVERTIR', grupoId: g.id }, `g-${g.id}`, `"${g.nombre}" revertido.`)}>
+                                                                Deshacer falla
+                                                            </Button>
+                                                        </Group>
+                                                    </Paper>
+                                                ))}
+                                            </Stack>
+                                        )}
+                                    </Box>
+
+                                    <Divider />
+
+                                    <Box>
+                                        <Title order={5} c="red.8" mb="xs">Productos sueltos en falla ({data?.sueltosFalla?.length || 0})</Title>
+                                        {!data?.sueltosFalla?.length ? <Text size="sm" c="dimmed">No hay productos sueltos en falla.</Text> : (
+                                            <Stack gap={6}>
+                                                {data.sueltosFalla.map((p) => (
+                                                    <Paper key={p.id} withBorder radius="sm" p="xs" bg="red.0" style={{ borderColor: 'var(--mantine-color-red-3)' }}>
+                                                        <Group justify="space-between" wrap="wrap" gap="xs">
+                                                            <Box>
+                                                                <Text fw={700} size="sm" c="red.9">{p.nombre}</Text>
+                                                                <Text size="xs" c="dimmed">
+                                                                    {[p.codigo, p.marca].filter(Boolean).join(' · ')}{p.fallaReportadaPor ? ` · Reportó: ${p.fallaReportadaPor}` : ''}{p.fallaReportadaAt ? ` · ${fmtFechaHora(p.fallaReportadaAt)}` : ''}
+                                                                </Text>
+                                                            </Box>
+                                                            <Button size="xs" variant="default" leftSection={<IconArrowBackUp size={14} />}
+                                                                loading={ocupado === `p-${p.id}`}
+                                                                onClick={() => enviarAccion({ accion: 'REVERTIR', productoId: p.id }, `p-${p.id}`, `"${p.nombre}" revertido.`)}>
+                                                                Deshacer falla
+                                                            </Button>
+                                                        </Group>
+                                                    </Paper>
+                                                ))}
+                                            </Stack>
+                                        )}
+                                    </Box>
+
+                                    {data?.marcasFallaEnGrupoActivo?.length > 0 && (
+                                        <>
+                                            <Divider />
+                                            <Box>
+                                                <Title order={5} c="orange.8" mb="xs">Marcas en 0 dentro de grupos que SÍ tienen otras marcas ({data.marcasFallaEnGrupoActivo.length})</Title>
+                                                <Stack gap={6}>
+                                                    {data.marcasFallaEnGrupoActivo.map((p) => (
+                                                        <Paper key={p.id} withBorder radius="sm" p="xs" bg="gray.0">
+                                                            <Group justify="space-between" wrap="wrap" gap="xs">
+                                                                <Box>
+                                                                    <Text fw={700} size="sm">{p.nombre} ({p.marca || '—'})</Text>
+                                                                    <Text size="xs" c="dimmed">Grupo: <b>{p.grupoNombre}</b> (stock grupo: {p.stockGrupo}) · {fmtFechaHora(p.fallaReportadaAt)}</Text>
+                                                                </Box>
+                                                                <Button size="xs" variant="default" leftSection={<IconArrowBackUp size={14} />}
+                                                                    loading={ocupado === `p-${p.id}`}
+                                                                    onClick={() => enviarAccion({ accion: 'REVERTIR', productoId: p.id }, `p-${p.id}`, `"${p.nombre}" revertido.`)}>
+                                                                    Deshacer
+                                                                </Button>
+                                                            </Group>
+                                                        </Paper>
+                                                    ))}
+                                                </Stack>
+                                            </Box>
+                                        </>
+                                    )}
+                                </Stack>
+                            )}
+                        </Tabs.Panel>
+
+                        {/* TAB 3: HISTORIAL RECIENTE */}
+                        <Tabs.Panel value="historial">
+                            {isLoading ? <Skeleton h={200} /> : !data?.historial?.length ? <Text c="dimmed" ta="center" py="lg">Aún no hay movimientos de auditoría registrados.</Text> : (
+                                <Table.ScrollContainer minWidth={680}>
+                                    <Table verticalSpacing="xs" fz="xs" highlightOnHover>
+                                        <Table.Thead>
+                                            <Table.Tr>
+                                                <Table.Th>Fecha</Table.Th>
+                                                <Table.Th>Acción</Table.Th>
+                                                <Table.Th>Producto / Grupo</Table.Th>
+                                                <Table.Th ta="right">Stock</Table.Th>
+                                                <Table.Th>Por</Table.Th>
+                                                <Table.Th>Nota</Table.Th>
+                                                <Table.Th />
+                                            </Table.Tr>
+                                        </Table.Thead>
+                                        <Table.Tbody>
+                                            {data.historial.map((h) => {
+                                                const acc = ACCION_LABEL[h.accion] || { label: h.accion, color: 'gray' };
+                                                return (
+                                                    <Table.Tr key={h.id}>
+                                                        <Table.Td style={{ whiteSpace: 'nowrap' }}>{fmtFechaHora(h.createdAt)}</Table.Td>
+                                                        <Table.Td><Badge size="xs" color={acc.color} variant="light">{acc.label}</Badge></Table.Td>
+                                                        <Table.Td>
+                                                            <Text size="xs" fw={700} lineClamp={1}>{h.productoNombre}</Text>
+                                                            <Text fz={11} c="dimmed">{[h.marca, h.grupoNombre ? `Grupo: ${h.grupoNombre}` : null].filter(Boolean).join(' · ')}</Text>
+                                                        </Table.Td>
+                                                        <Table.Td ta="right" style={{ whiteSpace: 'nowrap' }}>{h.stockAnterior} → <b>{h.stockNuevo}</b></Table.Td>
+                                                        <Table.Td>{h.usuarioNombre}</Table.Td>
+                                                        <Table.Td><Text size="xs" c="dimmed" lineClamp={1} maw={200}>{h.nota || '—'}</Text></Table.Td>
+                                                        <Table.Td>
+                                                            {h.puedeRevertir && (
+                                                                <Button size="compact-xs" variant="subtle" color="orange" leftSection={<IconArrowBackUp size={12} />}
+                                                                    loading={ocupado === `h-${h.id}`}
+                                                                    onClick={() => enviarAccion({ accion: 'REVERTIR', productoId: h.productoId }, `h-${h.id}`, `"${h.productoNombre}" revertido.`)}>
+                                                                    Deshacer
+                                                                </Button>
+                                                            )}
+                                                        </Table.Td>
+                                                    </Table.Tr>
+                                                );
+                                            })}
+                                        </Table.Tbody>
+                                    </Table>
+                                </Table.ScrollContainer>
+                            )}
+                        </Tabs.Panel>
+                    </Tabs>
                 </Paper>
             </Stack>
+
+            {/* Modal de confirmación para reportar falla */}
+            <Modal opened={Boolean(modalFalla)} onClose={() => setModalFalla(null)} centered title={<Text fw={800} c="red.8">Confirmar falla (stock 0)</Text>}>
+                {modalFalla && (
+                    <Stack gap="sm">
+                        <Alert color="red" variant="light" icon={<IconAlertTriangle size={18} />}>
+                            {modalFalla.tipo === 'grupo' ? (
+                                <>Todas las <b>{modalFalla.productos?.length || 0} marca(s)</b> de <b>{modalFalla.grupo.nombre}</b> pasarán a <b>stock 0 (rojo)</b>, quedarán bloqueadas para facturar y se ocultarán de la tienda y B2B.</>
+                            ) : (
+                                <>El producto <b>{modalFalla.producto.nombre}</b> pasará a <b>stock 0 (rojo)</b>, quedará bloqueado para facturar y se ocultará de la tienda y B2B.</>
+                            )}
+                        </Alert>
+                        <TextInput label="Nota (opcional)" placeholder="Ej: verificado en depósito, no queda nada" value={notaFalla} onChange={(e) => setNotaFalla(e.currentTarget.value)} />
+                        <SimpleGrid cols={2} spacing="xs">
+                            <Button variant="default" onClick={() => setModalFalla(null)}>Cancelar</Button>
+                            <Button color="red" loading={Boolean(ocupado)} onClick={confirmarFalla}>Sí, marcar en 0 (falla)</Button>
+                        </SimpleGrid>
+                    </Stack>
+                )}
+            </Modal>
+
+            <EscanerCodigo
+                opened={escaner}
+                onClose={() => setEscaner(false)}
+                titulo="Escanea el producto"
+                onDetectar={(valor) => { setQ(valor); setEscaner(false); setPagina(1); }}
+            />
         </Box>
     );
 }

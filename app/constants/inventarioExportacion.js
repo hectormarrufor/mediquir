@@ -4,6 +4,7 @@
 //   valor(fila, entrada): `entrada` es el grupo de equivalencia o el producto suelto del que sale la fila
 //   porDefecto: viene marcada la primera vez (después se recuerda lo que eligió cada persona)
 import { PRESENTACIONES, costoPorCaja, costoPorBulto } from './inventarioCampos';
+import { ETIQUETA_AUDITORIA, estadoAuditoriaProducto } from './estadoInventario';
 
 export const SECCIONES_EXPORTACION = ['Producto', 'Existencias', 'Costos y precios', 'Empaque', 'Códigos de barras', 'Otros'];
 
@@ -18,6 +19,9 @@ export const COLUMNAS_EXPORTACION = [
     { key: 'etiquetas', label: 'Etiquetas', seccion: 'Producto', tipo: 'texto', ancho: 28, valor: (r) => (r.tags || []).map((t) => t.nombre).join(', ') },
 
     { key: 'stock', label: 'Stock', seccion: 'Existencias', tipo: 'numero', ancho: 10, porDefecto: true, valor: (r) => r.stockAlmacen },
+    { key: 'stockGrupo', label: 'Stock total del grupo', seccion: 'Existencias', tipo: 'numero', ancho: 14, valor: (r, e) => (e?.tipo === 'grupo' ? e.grupo.stockTotal : r.stockAlmacen) },
+    { key: 'estadoAuditoria', label: 'Estado (falla / sin auditar / auditado)', seccion: 'Existencias', tipo: 'texto', ancho: 18, porDefecto: true, valor: (r) => ETIQUETA_AUDITORIA[r.estadoAuditoria || estadoAuditoriaProducto(r)] },
+    { key: 'auditadoAt', label: 'Fecha auditoría', seccion: 'Existencias', tipo: 'fecha', ancho: 17, valor: (r) => r.inventarioAuditadoAt },
     { key: 'stockMinimo', label: 'Stock mínimo (grupo o propio)', seccion: 'Existencias', tipo: 'numero', ancho: 14, porDefecto: true, valor: (r, e) => (e?.tipo === 'grupo' ? e.grupo.stockMinimoGlobal : r.stockMinimo) },
     { key: 'valorInventario', label: 'Valor del inventario USD (stock × costo)', seccion: 'Existencias', tipo: 'numero', ancho: 16, valor: (r) => (r.stockAlmacen ?? 0) * (r.costoUsd ?? 0) },
 
