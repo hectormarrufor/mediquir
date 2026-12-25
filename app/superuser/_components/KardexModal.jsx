@@ -16,6 +16,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
 import { accionTrasCerrarOverlay } from '@/app/helpers/navegacionAtras';
 import { getProductImages, PLACEHOLDER_IMG } from '@/app/components/landing/productUtils';
+import { ETIQUETA_AUDITORIA, COLOR_AUDITORIA } from '@/app/constants/estadoInventario';
 
 const usd = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfInt = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 0 });
@@ -40,6 +41,7 @@ const BADGE_MOV = {
     VENTA: { color: 'blue', etiqueta: 'Salida · Venta', icono: IconArrowUpRight },
     COMPRA: { color: 'teal', etiqueta: 'Entrada · Compra', icono: IconArrowDownLeft },
     DEVOLUCION: { color: 'orange', etiqueta: 'Entrada · Nota Créd.', icono: IconReceiptRefund },
+    AUDITORIA: { color: 'grape', etiqueta: 'Auditoría / Falla', icono: IconClipboardList },
 };
 
 function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
@@ -83,9 +85,15 @@ function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
                                     <Text size="xs" c="dark.6" lineClamp={1} mt={2}>{m.tercero}</Text>
                                 </Box>
                                 <Box ta="right" style={{ flexShrink: 0 }}>
-                                    <Text size="sm" fw={900} c={m.cantidad < 0 ? 'blue.7' : 'teal.7'} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                                        {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad} uds.
-                                    </Text>
+                                    {m.tipo === 'AUDITORIA' ? (
+                                        <Text size="xs" fw={800} c="grape.8" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                            {m.stockAnterior} → {m.stockNuevo}
+                                        </Text>
+                                    ) : (
+                                        <Text size="sm" fw={900} c={m.cantidad < 0 ? 'blue.7' : 'teal.7'} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                            {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad} uds.
+                                        </Text>
+                                    )}
                                     {!esVendedor && m.precioUsd > 0 && (
                                         <Text fz={10.5} c="dimmed" style={{ fontVariantNumeric: 'tabular-nums' }}>${usd.format(m.precioUsd)} c/u</Text>
                                     )}
@@ -125,8 +133,8 @@ function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
                                     <Table.Td><Badge size="xs" variant="light" color={conf.color}>{conf.etiqueta}</Badge></Table.Td>
                                     <Table.Td fw={700} style={{ whiteSpace: 'nowrap' }}>{m.numero}</Table.Td>
                                     <Table.Td><Text size="xs" lineClamp={1} maw={230}>{m.tercero}</Text></Table.Td>
-                                    <Table.Td ta="right" fw={800} c={m.cantidad < 0 ? 'blue.7' : 'teal.7'} style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                                        {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad} uds.
+                                    <Table.Td ta="right" fw={800} c={m.tipo === 'AUDITORIA' ? 'grape.8' : (m.cantidad < 0 ? 'blue.7' : 'teal.7')} style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                                        {m.tipo === 'AUDITORIA' ? `${m.stockAnterior} → ${m.stockNuevo}` : `${m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad} uds.`}
                                     </Table.Td>
                                     {!esVendedor && (
                                         <Table.Td ta="right" c="dimmed" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
@@ -236,12 +244,18 @@ export default function KardexModal({ opened, onClose }) {
                                             </Box>
                                         </Group>
                                         <Stack gap={4} align="flex-end" style={{ flexShrink: 0 }}>
-                                            {p.stock <= 0 ? (
-                                                <Badge color="red" variant="light">Agotado (0)</Badge>
+                                            <Badge size="xs" color={COLOR_AUDITORIA[p.estadoAuditoria] || 'orange'} variant={p.enFalla ? 'filled' : 'light'} tt="none">
+                                                {ETIQUETA_AUDITORIA[p.estadoAuditoria] || 'Sin auditar'}
+                                            </Badge>
+                                            {p.enFalla || p.stock <= 0 ? (
+                                                <Badge color="red" variant="light">{p.enFalla ? 'En falla (0)' : 'Agotado (0)'}</Badge>
                                             ) : (
                                                 <Badge color={p.bajo ? 'orange' : 'teal'} variant="light">
                                                     Stock: {nfInt.format(p.stock)}{p.bajo ? ' · bajo' : ''}
                                                 </Badge>
+                                            )}
+                                            {p.stockGrupo !== null && p.stockGrupo !== undefined && (
+                                                <Text fz={10.5} c="dimmed" fw={600}>Grupo: {nfInt.format(p.stockGrupo)}</Text>
                                             )}
                                         </Stack>
                                     </Group>

@@ -84,7 +84,15 @@ export default function EvidenciaEmpaque({ ventaId, puedeLiberar }) {
                     <Table.Tbody>
                         {items.map((i) => (
                             <Table.Tr key={i.detalleId}>
-                                <Table.Td>{i.nombre}</Table.Td>
+                                <Table.Td>
+                                    <Text size="sm" fw={i.cualquierMarca ? 600 : 400}>{i.nombre}</Text>
+                                    {i.cualquierMarca && <Badge size="xs" color="grape" variant="light" tt="none" mt={2}>Mediquir decide</Badge>}
+                                    {Array.isArray(i.repartoMarcas) && i.repartoMarcas.length > 0 && (
+                                        <Text size="xs" c="dimmed" mt={2}>
+                                            Marcas: {i.repartoMarcas.map((r) => `${r.marca || r.nombre}: ${r.cantidad}`).join(' · ')}
+                                        </Text>
+                                    )}
+                                </Table.Td>
                                 <Table.Td ta="right">{i.entregaTexto || i.cantidadPedida}{i.entrega?.some((e) => e.nivel !== 'UNIDAD') && <Text size="xs" c="dimmed">{i.cantidadPedida} und</Text>}</Table.Td>
                                 <Table.Td ta="right">{empacoTexto(i) || (i.cantidadEmpacada ?? '—')}{i.cantidadEmpacada != null && empacoTexto(i) && <Text size="xs" c="dimmed">{i.cantidadEmpacada} und</Text>}</Table.Td>
                                 <Table.Td>{i.estado === 'NOVEDAD' ? <Badge color="orange" size="sm">Novedad</Badge> : (METODOS[i.metodo] || '—')}{i.nivelVerificado && i.metodo !== 'marca' && ` (${NIVELES_TXT[i.nivelVerificado] || i.nivelVerificado})`}{i.intentosFallidos > 0 && ` · ${i.intentosFallidos} error(es)`}</Table.Td>

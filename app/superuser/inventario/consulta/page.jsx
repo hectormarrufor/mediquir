@@ -7,7 +7,9 @@ import {
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { IconAlertTriangle, IconArrowLeft, IconLock, IconSearch } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowLeft, IconClipboardCheck, IconLock, IconSearch } from '@tabler/icons-react';
+import Link from 'next/link';
+import { ETIQUETA_AUDITORIA, COLOR_AUDITORIA } from '@/app/constants/estadoInventario';
 import { aBolivares } from '@/app/constants/facturacion';
 import { useTasaBcv } from '@/hooks/useTasaBcv';
 import { useAuth } from '@/hooks/useAuth';
@@ -70,7 +72,12 @@ export default function ConsultaInventario() {
                             Existencia y precios de venta{tasa ? ` · Tasa BCV: ${bs.format(tasa)} Bs/$` : ''}.
                         </Text>
                     </Box>
-                    <Badge variant="light" color="gray" leftSection={<IconLock size={12} />} size={telefono ? 'sm' : 'lg'} tt="none">Solo lectura</Badge>
+                    <Group gap="xs">
+                        <Button component={Link} href="/superuser/inventario/auditar-stock" size="xs" color="orange" variant="light" leftSection={<IconClipboardCheck size={14} />}>
+                            Fallas y auditoría
+                        </Button>
+                        <Badge variant="light" color="gray" leftSection={<IconLock size={12} />} size={telefono ? 'sm' : 'lg'} tt="none">Solo lectura</Badge>
+                    </Group>
                 </Group>
 
                 <Paper withBorder radius="md" p="xs" bg="white">
@@ -97,6 +104,7 @@ export default function ConsultaInventario() {
                                 { value: 'disponibles', label: telefono ? 'En stock' : 'Con existencia' },
                                 { value: 'bajos', label: 'Stock bajo' },
                                 { value: 'agotados', label: 'Agotados' },
+                                { value: 'falla', label: 'En falla' },
                             ]}
                         />
                     </Stack>
@@ -122,6 +130,14 @@ export default function ConsultaInventario() {
                                             <Text fz={11} c="dimmed" lineClamp={1} mt={1}>
                                                 {[p.codigo, p.marca?.nombre, getPresentacionLabel(p)].filter(Boolean).join(' · ')}
                                             </Text>
+                                            <Group gap={4} mt={2} wrap="wrap">
+                                                <Badge size="xs" color={COLOR_AUDITORIA[p.estadoAuditoria] || 'orange'} variant={p.enFalla ? 'filled' : 'light'} tt="none">
+                                                    {ETIQUETA_AUDITORIA[p.estadoAuditoria] || 'Sin auditar'}
+                                                </Badge>
+                                                {p.stockGrupo !== null && p.stockGrupo !== undefined && (
+                                                    <Text fz={10.5} c="dimmed" fw={600}>Grupo: {p.stockGrupo}</Text>
+                                                )}
+                                            </Group>
                                         </Box>
                                     </Group>
                                     {p.stock <= 0 ? (
@@ -168,7 +184,15 @@ export default function ConsultaInventario() {
                                                     <Avatar src={getMainImage(p)} size={40} radius="sm" bg="gray.0" imageProps={{ style: { objectFit: 'contain' } }}><img src={PLACEHOLDER_IMG} alt="" width={40} /></Avatar>
                                                     <Box style={{ minWidth: 0 }}>
                                                         <Text size="sm" fw={600} lineClamp={2}>{p.nombre}</Text>
-                                                        <Text size="xs" c="dimmed">{[p.codigo, getPresentacionLabel(p)].filter(Boolean).join(' · ')}</Text>
+                                                        <Group gap={6} mt={2} wrap="wrap">
+                                                            <Text size="xs" c="dimmed">{[p.codigo, getPresentacionLabel(p)].filter(Boolean).join(' · ')}</Text>
+                                                            <Badge size="xs" color={COLOR_AUDITORIA[p.estadoAuditoria] || 'orange'} variant={p.enFalla ? 'filled' : 'light'} tt="none">
+                                                                {ETIQUETA_AUDITORIA[p.estadoAuditoria] || 'Sin auditar'}
+                                                            </Badge>
+                                                            {p.stockGrupo !== null && p.stockGrupo !== undefined && (
+                                                                <Text size="xs" c="dimmed" fw={600}>Grupo ({p.grupoNombre || 'equiv.'}): {p.stockGrupo}</Text>
+                                                            )}
+                                                        </Group>
                                                     </Box>
                                                 </Group>
                                             </Table.Td>

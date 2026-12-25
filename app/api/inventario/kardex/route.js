@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { Op } from 'sequelize';
 import { GrupoEquivalencia, Marca, Producto, sequelize } from '@/models';
 import { rolDe } from '@/app/constants/roles';
+import { estaEnFalla, estadoAuditoriaProducto } from '@/app/constants/estadoInventario';
+import { cargarGrupos } from '../_grupos';
 import { requerirStaff } from '../_lib';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +23,7 @@ export async function GET(request) {
 
         // Modo 1: historial detallado de movimientos (Kardex) de un producto específico
         if (productoId > 0) {
-            const [ventas, devoluciones, compras] = await Promise.all([
+            const [ventas, devoluciones, compras, auditorias] = await Promise.all([
                 sequelize.query(
                     `SELECT v.id, v."numeroDocumento" AS numero, v."tipoDocumento"::text AS "tipoDoc",
                             COALESCE(v."fechaEmision", v."createdAt") AS fecha,
@@ -69,6 +71,18 @@ export async function GET(request) {
                      LIMIT 40`,
                     { replacements: { pid: productoId }, type: sequelize.QueryTypes.SELECT }
                 ),
+                sequelize.query(
+                    `SELECT a.id, a.accion, a."stockAnterior"::float AS "stockAnterior", a."stockNuevo"::float AS "stockNuevo",
+                            a."enFallaNuevo", a."auditadoNuevo", a.nota, a."createdAt" AS fecha,
+                            COALESCE(NULLIF(trim(COALESCE(e.nombre, '') || ' ' || COALESCE(e.apellido, '')), ''), u."user", 'Sistema') AS usuario
+                     FROM "AuditoriasInventario" a
+                     LEFT JOIN "Usuarios" u ON u.id = a."usuarioId"
+                     LEFT JOIN "Empleados" e ON e.id = u."empleadoId"
+                     WHERE a."productoId" = :pid
+                     ORDER BY a."createdAt" DESC, a.id DESC
+                     LIMIT 30`,
+                    { replacements: { pid: productoId }, type: sequelize.QueryTypes.SELECT }
+                ).catch(() => []),
             ]);
 
             const movimientos = [
@@ -104,7 +118,20 @@ export async function GET(request) {
                     cantidad: Math.abs(Number(c.cantidad) || 0),
                     ...(esVendedor ? {} : { precioUsd: Number(c.costoUsd) || 0 }),
                 })),
-            ].sort((a, b) => new Date(b.fecha) - new Date(a.fecha)).slice(0, 80);
+                ...auditorias.map((a) => ({
+                    key: `A-${a.id}`,
+                    tipo: 'AUDITORIA',
+                    accion: a.accion,
+                    url: null,
+                    numero: a.accion,
+                    tipoDoc: a.accion,
+                    fecha: a.fecha,
+                    tercero: `${a.usuario}${a.nota ? ` · ${a.nota}` : ''}`,
+                    cantidad: Math.round((Number(a.stockNuevo) - Number(a.stockAnterior)) * 100) / 100,
+                    stockAnterior: Number(a.stockAnterior),
+                    stockNuevo: Number(a.stockNuevo),
+                })),
+            ].sort((a, b) => new Date(b.fecha) - new Date(a.fecha)).slice(0, 100);
 
             return NextResponse.json({ movimientos });
         }
@@ -123,14 +150,17 @@ export async function GET(request) {
 
         const filas = await Producto.findAll({
             where,
-            attributes: ['id', 'codigo', 'nombre', 'presentacion', 'unidadesPorCaja', 'stockAlmacen', 'stockMinimo', 'nroVentas', 'imagen'],
+            attributes: ['id', 'codigo', 'nombre', 'presentacion', 'unidadesPorCaja', 'stockAlmacen', 'stockMinimo', 'nroVentas', 'imagen', 'grupoEquivalenciaId', 'inventarioAuditado', 'enFalla'],
             include: [
                 { model: Marca, as: 'marca', attributes: ['nombre', 'imagen'] },
-                { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['imagen'] },
+                { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['id', 'nombre', 'imagen'] },
             ],
             order: q ? [['nombre', 'ASC']] : [['nroVentas', 'DESC'], ['nombre', 'ASC']],
             limit: LIMITE,
         });
+
+        const grupoIds = [...new Set(filas.map((p) => p.grupoEquivalenciaId).filter(Boolean))];
+        const gruposMap = grupoIds.length ? await cargarGrupos(grupoIds) : new Map();
 
         const ids = filas.map((p) => p.id);
         let ventasMap = new Map();
@@ -181,7 +211,10 @@ export async function GET(request) {
 
         const productos = filas.map((p) => {
             const j = p.toJSON();
-            const stock = Math.floor(Number(j.stockAlmacen) || 0);
+            const enFalla = estaEnFalla(j);
+            const estAud = estadoAuditoriaProducto(j);
+            const stock = enFalla ? 0 : Math.floor(Number(j.stockAlmacen) || 0);
+            const gInfo = j.grupoEquivalenciaId ? gruposMap.get(j.grupoEquivalenciaId) : null;
             const v = ventasMap.get(Number(j.id));
             const devueltas = devMap.get(Number(j.id)) || 0;
             const c = comprasMap.get(Number(j.id));
@@ -196,10 +229,14 @@ export async function GET(request) {
                 presentacion: j.presentacion,
                 unidadesPorCaja: j.unidadesPorCaja,
                 imagen: j.imagen || null,
-                grupoEquivalencia: j.grupoEquivalencia ? { imagen: j.grupoEquivalencia.imagen } : null,
+                grupoEquivalencia: j.grupoEquivalencia ? { id: j.grupoEquivalencia.id, nombre: j.grupoEquivalencia.nombre, imagen: j.grupoEquivalencia.imagen } : null,
                 marcaImagen: j.marca?.imagen || null,
                 stock,
-                bajo: stock > 0 && stock <= (Number(j.stockMinimo) || 0),
+                bajo: !enFalla && stock > 0 && stock <= (Number(j.stockMinimo) || 0),
+                enFalla,
+                estadoAuditoria: estAud,
+                grupoNombre: j.grupoEquivalencia?.nombre || null,
+                stockGrupo: gInfo ? gInfo.stockTotal : null,
                 ventasCount: Number(v?.ventas) || 0,
                 unidadesVendidas,
                 unidadesDevueltas: devueltas,

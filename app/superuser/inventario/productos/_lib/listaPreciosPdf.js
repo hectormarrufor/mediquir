@@ -251,10 +251,11 @@ async function prepararImagenes(rutas, onProgreso) {
     return mapa;
 }
 
-// opciones: { precio: 6|7, incluirPrecioCaja, soloConStock, incluirSinPrecio, filtros: 'q=..&categoriaId=..' | null }
+// opciones: { precio: 6|7, incluirPrecioCaja, soloConStock, excluirFallas, incluirSinPrecio, filtros: 'q=..&categoriaId=..' | null }
 function parametrosLista(opciones) {
     const qs = new URLSearchParams({ precio: String(opciones.precio) });
     if (opciones.soloConStock) qs.set('conStock', '1');
+    if (opciones.excluirFallas) qs.set('excluirFallas', '1');
     if (opciones.incluirSinPrecio) qs.set('sinPrecio', '1');
     if (opciones.filtros) { qs.set('filtros', '1'); new URLSearchParams(opciones.filtros).forEach((v, k) => qs.set(k, v)); }
     return qs;
@@ -297,5 +298,5 @@ export async function descargarListaPrecios(opciones, onProgreso) {
 
     const porOrigen = { producto: 0, grupo: 0, marca: 0, sin: 0 };
     datos.filas.forEach((f) => { porOrigen[f.origen || 'sin'] += 1; });
-    return { nombre, total: datos.total, omitidosSinPrecio: datos.omitidosSinPrecio, omitidosSinStock: datos.omitidosSinStock, imagenes: porOrigen, paginas: doc.getNumberOfPages(), fallidas: rutas.filter((r) => !imagenes.get(r)).length };
+    return { nombre, total: datos.total, omitidosSinPrecio: datos.omitidosSinPrecio, omitidosSinStock: datos.omitidosSinStock, omitidosFalla: datos.omitidosFalla || 0, imagenes: porOrigen, paginas: doc.getNumberOfPages(), fallidas: rutas.filter((r) => !imagenes.get(r)).length };
 }

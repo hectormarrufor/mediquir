@@ -18,9 +18,12 @@ export default function RevisionExistencias({ pedido, onCambio }) {
     if (pedido.revisionStock !== 'PENDIENTE') return null;
 
     const detalles = pedido.detalles || [];
-    const pedidoPorProducto = new Map();
-    detalles.forEach((d) => pedidoPorProducto.set(d.productoId, (pedidoPorProducto.get(d.productoId) || 0) + Number(d.cantidad)));
-    const faltaDe = (d) => Math.max(0, (pedidoPorProducto.get(d.productoId) || 0) - (Number(d.producto?.stockAlmacen) || 0));
+    const claveDe = (d) => (d.cualquierMarca && d.grupoEquivalenciaId ? `g:${d.grupoEquivalenciaId}` : `p:${d.productoId}`);
+    const pedidoPorClave = new Map();
+    detalles.forEach((d) => pedidoPorClave.set(claveDe(d), (pedidoPorClave.get(claveDe(d)) || 0) + Number(d.cantidad)));
+    const stockDe = (d) => (d.cualquierMarca && d.stockGrupo != null ? Number(d.stockGrupo) : (Number(d.producto?.stockAlmacen) || 0));
+    const faltaDe = (d) => Math.max(0, (pedidoPorClave.get(claveDe(d)) || 0) - stockDe(d));
+    const nombreRenglon = (d) => (d.cualquierMarca && d.grupoEquivalencia?.nombre ? d.grupoEquivalencia.nombre : (d.isFicticio ? d.nombreFicticio : (d.producto?.nombre || d.nombreFicticio)));
     const hayFaltantes = detalles.some((d) => faltaDe(d) > 0);
     const esPres = (d) => d.presentacionPedida && d.presentacionPedida !== 'UNIDAD' && d.cantidadPresentacion;
     const valorDe = (d) => (esPres(d) ? Number(d.cantidadPresentacion) : Number(d.cantidad));
@@ -69,10 +72,13 @@ export default function RevisionExistencias({ pedido, onCambio }) {
                             return (
                                 <Paper key={d.id} withBorder radius="md" p={8} bg="white">
                                     <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
-                                        <Text size="sm" fw={600} lh={1.25} style={{ minWidth: 0 }}>{d.isFicticio ? d.nombreFicticio : (d.producto?.nombre || d.nombreFicticio)}</Text>
+                                        <Text size="sm" fw={600} lh={1.25} style={{ minWidth: 0 }}>
+                                            {nombreRenglon(d)}
+                                            {d.cualquierMarca && <Badge size="xs" color="grape" variant="light" tt="none" ml={6}>Mediquir decide</Badge>}
+                                        </Text>
                                         {falta > 0 ? <Badge color="red" variant="light" style={{ flexShrink: 0 }}>Falta {falta} und</Badge> : <Badge color="teal" variant="light" style={{ flexShrink: 0 }}>Alcanza</Badge>}
                                     </Group>
-                                    <Text size="xs" c="dimmed" mt={2}>Piden {textoPiden(d)}{esPres(d) ? ` (${Number(d.cantidad)} und)` : ''} · en almacén {Number(d.producto?.stockAlmacen) || 0}</Text>
+                                    <Text size="xs" c="dimmed" mt={2}>Piden {textoPiden(d)}{esPres(d) ? ` (${Number(d.cantidad)} und)` : ''} · en almacén{d.cualquierMarca ? ' (grupo)' : ''} {stockDe(d)}</Text>
                                     <Group gap={6} wrap="nowrap" mt={6} justify="flex-end">{controlesAjuste(d, nuevo, actual, true)}</Group>
                                 </Paper>
                             );
@@ -88,12 +94,17 @@ export default function RevisionExistencias({ pedido, onCambio }) {
                             const nuevo = edits[d.id] ?? actual;
                             return (
                                 <Table.Tr key={d.id}>
-                                    <Table.Td>{d.isFicticio ? d.nombreFicticio : (d.producto?.nombre || d.nombreFicticio)}</Table.Td>
+                                    <Table.Td>
+                                        <Group gap={6} wrap="wrap">
+                                            <span>{nombreRenglon(d)}</span>
+                                            {d.cualquierMarca && <Badge size="xs" color="grape" variant="light" tt="none">Mediquir decide</Badge>}
+                                        </Group>
+                                    </Table.Td>
                                     <Table.Td ta="right">
                                         {textoPiden(d)}
                                         {esPres(d) && <Text size="xs" c="dimmed">{Number(d.cantidad)} und</Text>}
                                     </Table.Td>
-                                    <Table.Td ta="right">{Number(d.producto?.stockAlmacen) || 0}</Table.Td>
+                                    <Table.Td ta="right">{stockDe(d)}{d.cualquierMarca ? <Text size="xs" c="dimmed">grupo</Text> : null}</Table.Td>
                                     <Table.Td ta="right">{falta > 0 ? <Badge color="red" variant="light">{falta} und</Badge> : <Badge color="teal" variant="light">Alcanza</Badge>}</Table.Td>
                                     <Table.Td>
                                         <Group gap={4} justify="flex-end" wrap="nowrap">{controlesAjuste(d, nuevo, actual, false)}</Group>

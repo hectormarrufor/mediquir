@@ -60,6 +60,7 @@ export default function EmpacarPage() {
     const [agencia, setAgencia] = useState('');
     const [agenciaOtra, setAgenciaOtra] = useState('');
     const [bultos, setBultos] = useState('');
+    const [reparto, setReparto] = useState([]); // [{ productoId, cantidad }] para renglones "cualquierMarca"
 
     const { data, isLoading, refetch } = useQuery({
         queryKey: ['empaque', id],
@@ -93,7 +94,7 @@ export default function EmpacarPage() {
     const actual = items.find((i) => i.estado !== 'OK');
     const empezado = comenzado || hechos > 0 || Boolean(venta.empaqueIniciadoAt);
 
-    const limpiar = () => { setCodigo(''); setEscaneado(false); setMarca(''); setConteo({ BULTO: '', CAJA: '', UNIDAD: '' }); setMotivo(''); setErrorItem(null); setAviso(null); };
+    const limpiar = () => { setCodigo(''); setEscaneado(false); setMarca(''); setConteo({ BULTO: '', CAJA: '', UNIDAD: '' }); setReparto([]); setMotivo(''); setErrorItem(null); setAviso(null); };
 
     // Pregunta al servidor qué se tiene en la mano según el código (no guarda nada)
     const comprobarCodigo = async (valor, escaneo) => {
@@ -105,6 +106,11 @@ export default function EmpacarPage() {
             });
             const r = await res.json();
             if (!res.ok) { setAviso({ tipo: 'error', titulo: 'NO SE PUDO COMPROBAR', detalle: r.error || 'Intenta de nuevo.' }); return; }
+            if (r.hermanoId) {
+                setReparto((prev) => (prev.some((x) => Number(x.productoId) === Number(r.hermanoId))
+                    ? prev
+                    : [...prev, { productoId: String(r.hermanoId), cantidad: prev.length ? '' : actual.cantidadPedida }]));
+            }
             setAviso(r.alerta || { tipo: 'ok', titulo: 'CÓDIGO CORRECTO', detalle: 'Es el producto y la presentación que piden.' });
         } catch {
             setAviso({ tipo: 'error', titulo: 'SIN CONEXIÓN', detalle: 'No se pudo comprobar el código.' });
@@ -115,9 +121,20 @@ export default function EmpacarPage() {
         setEnviando(true);
         setErrorItem(null);
         try {
+            const payload = actual.cualquierMarca
+                ? {
+                    accion: 'VERIFICAR_ITEM',
+                    detalleId: actual.detalleId,
+                    escaneado,
+                    repartoMarcas: reparto
+                        .filter((r) => r.productoId && Number(r.cantidad) > 0)
+                        .map((r) => ({ productoId: Number(r.productoId), cantidad: Number(r.cantidad) })),
+                    observacion: motivo,
+                }
+                : { accion: 'VERIFICAR_ITEM', detalleId: actual.detalleId, codigo, escaneado, marcaElegida: marca, empacado: { bultos: Number(conteo.BULTO || 0), cajas: Number(conteo.CAJA || 0), sueltas: Number(conteo.UNIDAD || 0) }, observacion: motivo };
             const res = await fetch(`/api/ventas/${id}/empaque`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ accion: 'VERIFICAR_ITEM', detalleId: actual.detalleId, codigo, escaneado, marcaElegida: marca, empacado: { bultos: Number(conteo.BULTO || 0), cajas: Number(conteo.CAJA || 0), sueltas: Number(conteo.UNIDAD || 0) }, observacion: motivo }),
+                body: JSON.stringify(payload),
             });
             const r = await res.json();
             if (!res.ok) { if (r.alerta) { setAviso(r.alerta); setErrorItem(null); } else setErrorItem(r.error || 'No se pudo verificar'); return; }
@@ -268,10 +285,19 @@ export default function EmpacarPage() {
     if (actual) {
         const bloqueado = actual.estado === 'NOVEDAD';
         // Lo que hay que entregar por nivel; sin desglose (renglón manual) se cuenta el total en unidades
+        const esGrupo = Boolean(actual.cualquierMarca);
+        const totalReparto = esGrupo
+            ? reparto.reduce((acc, r) => acc + (r.productoId && Number(r.cantidad) > 0 ? Number(r.cantidad) : 0), 0)
+            : 0;
+        const repartoCompleto = esGrupo && reparto.some((r) => r.productoId && Number(r.cantidad) > 0);
         const niveles = actual.entrega?.length ? actual.entrega : [{ nivel: 'UNIDAD', cantidad: actual.cantidadPedida, unidadesCada: 1, nombre: 'unidades' }];
-        const completo = niveles.every((n) => conteo[n.nivel] !== '' && conteo[n.nivel] != null);
-        const diferente = completo && niveles.some((n) => Number(conteo[n.nivel]) !== n.cantidad);
-        const identificado = actual.modo === 'codigo' ? codigo.trim().length >= 4 : actual.modo === 'marca' ? Boolean(marca) : true;
+        const completo = esGrupo ? repartoCompleto : niveles.every((n) => conteo[n.nivel] !== '' && conteo[n.nivel] != null);
+        const diferente = esGrupo
+            ? (repartoCompleto && totalReparto !== Number(actual.cantidadPedida))
+            : (completo && niveles.some((n) => Number(conteo[n.nivel]) !== n.cantidad));
+        const identificado = esGrupo
+            ? repartoCompleto
+            : (actual.modo === 'codigo' ? codigo.trim().length >= 4 : actual.modo === 'marca' ? Boolean(marca) : true);
         const listo = identificado && completo && (!diferente || motivo.trim().length >= 5);
         const de = { BULTO: 'del BULTO', CAJA: 'de la CAJA', UNIDAD: 'de la UNIDAD' };
         const soloUnidad = actual.nivelRequerido === 'UNIDAD';
@@ -292,6 +318,11 @@ export default function EmpacarPage() {
                                 ? <Image src={actual.imagen} h={230} fit="contain" alt={actual.nombre} />
                                 : <Center h={160}><IconPhotoOff size={48} color="gray" /></Center>}
                             <Title order={3}>{actual.nombre}</Title>
+                            {esGrupo && (
+                                <Badge color="grape" variant="filled" size="md" tt="none" w="fit-content">
+                                    Mediquir decide · Cualquier marca del grupo
+                                </Badge>
+                            )}
                             {actual.marca && <Text c="dimmed" size="sm">Marca: {actual.marca}</Text>}
                             {actual.cantidadOriginal > actual.cantidadPedida && (
                                 <Badge color="orange" variant="filled" size="md" tt="none" w="fit-content">
@@ -317,6 +348,81 @@ export default function EmpacarPage() {
                                 </Alert>
                             ) : (
                                 <>
+                                    {esGrupo ? (
+                                        <Stack gap="sm">
+                                            <Alert color="grape" variant="light">
+                                                El cliente no pidió marca específica. Puedes empacar cualquier marca disponible del grupo o combinar varias (total pedido: <b>{actual.cantidadPedida} und</b>).
+                                            </Alert>
+                                            <TextInput
+                                                label="Escanear código de una marca del grupo (opcional)"
+                                                size="md" value={codigo} autoComplete="off" inputMode="numeric"
+                                                onChange={(e) => { setCodigo(e.currentTarget.value); setEscaneado(false); setAviso(null); }}
+                                                rightSection={escanerDisponible() ? <ActionIcon variant="light" size="lg" onClick={() => setVerEscaner(true)}><IconScan size={20} /></ActionIcon> : null}
+                                            />
+                                            {codigo.trim().length >= 4 && !aviso && (
+                                                <Button variant="light" onClick={() => comprobarCodigo(codigo, escaneado)}>Validar marca escaneada</Button>
+                                            )}
+                                            {aviso && (
+                                                <Alert
+                                                    color={aviso.tipo === 'ok' ? 'teal' : aviso.tipo === 'aviso' ? 'yellow' : 'red'}
+                                                    variant={aviso.tipo === 'error' ? 'filled' : 'light'}
+                                                    title={<Text fw={800} size="sm">{aviso.titulo}</Text>}
+                                                >
+                                                    <Text size="xs">{aviso.detalle}</Text>
+                                                </Alert>
+                                            )}
+                                            {(reparto.length ? reparto : [{ productoId: '', cantidad: actual.cantidadPedida }]).map((fila, idx) => (
+                                                <Group key={idx} gap="xs" align="flex-end" wrap="nowrap">
+                                                    <Select
+                                                        style={{ flex: 1, minWidth: 0 }}
+                                                        label={idx === 0 ? 'Marca empacada' : 'Otra marca'}
+                                                        placeholder="Elige la marca…"
+                                                        searchable
+                                                        value={fila.productoId ? String(fila.productoId) : null}
+                                                        onChange={(v) => setReparto((prev) => {
+                                                            const base = prev.length ? [...prev] : [{ productoId: '', cantidad: actual.cantidadPedida }];
+                                                            base[idx] = { ...base[idx], productoId: v || '' };
+                                                            return base;
+                                                        })}
+                                                        data={(actual.hermanosGrupo || []).map((h) => ({
+                                                            value: String(h.id),
+                                                            label: `${h.marca || h.nombre} (disp: ${h.stockAlmacen}${h.inventarioAuditado ? '' : '*'})`,
+                                                        }))}
+                                                    />
+                                                    <NumberInput
+                                                        w={92}
+                                                        label="Und"
+                                                        min={1} allowDecimal={false} allowNegative={false} hideControls inputMode="numeric"
+                                                        value={fila.cantidad}
+                                                        onChange={(v) => setReparto((prev) => {
+                                                            const base = prev.length ? [...prev] : [{ productoId: '', cantidad: actual.cantidadPedida }];
+                                                            base[idx] = { ...base[idx], cantidad: v };
+                                                            return base;
+                                                        })}
+                                                    />
+                                                    {reparto.length > 1 && (
+                                                        <Button variant="subtle" color="red" size="xs" px={6} onClick={() => setReparto((prev) => prev.filter((_, i) => i !== idx))}>✕</Button>
+                                                    )}
+                                                </Group>
+                                            ))}
+                                            <Group justify="space-between" align="center">
+                                                <Button
+                                                    variant="light" color="grape" size="xs"
+                                                    onClick={() => setReparto((prev) => {
+                                                        const base = prev.length ? [...prev] : [{ productoId: '', cantidad: actual.cantidadPedida }];
+                                                        const sum = base.reduce((a, r) => a + (Number(r.cantidad) || 0), 0);
+                                                        return [...base, { productoId: '', cantidad: Math.max(0, Number(actual.cantidadPedida) - sum) || '' }];
+                                                    })}
+                                                >
+                                                    + Combinar otra marca
+                                                </Button>
+                                                <Badge color={totalReparto === Number(actual.cantidadPedida) ? 'teal' : 'orange'} variant="light" tt="none">
+                                                    Suma: {totalReparto} / {actual.cantidadPedida} und
+                                                </Badge>
+                                            </Group>
+                                        </Stack>
+                                    ) : (
+                                    <>
                                     {actual.modo === 'codigo' && (
                                         <TextInput
                                             label={etiquetaCodigo} size="md" value={codigo} autoComplete="off" inputMode="numeric"
@@ -354,6 +460,8 @@ export default function EmpacarPage() {
                                             min={0} allowDecimal={false} allowNegative={false} hideControls inputMode="numeric" placeholder="Escribe la cantidad"
                                         />
                                     ))}
+                                    </>
+                                    )}
                                     {diferente && (
                                         <>
                                             <Alert color="orange" icon={<IconAlertTriangle size={18} />}>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { ActionIcon, Alert, Box, Button, Divider, Grid, Group, Image, Modal, NumberInput, Paper, SegmentedControl, Stack, Table, Text, TextInput, Title } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Divider, Grid, Group, Image, Modal, NumberInput, Paper, SegmentedControl, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,7 +10,7 @@ import { IconAlertTriangle, IconBuildingStore, IconCheck, IconTrash } from '@tab
 import { useTasaBcv } from '@/hooks/useTasaBcv';
 import { aBolivares, montoRenglon } from '@/app/constants/facturacion';
 import { getMainImage, PLACEHOLDER_IMG } from '@/app/components/landing/productUtils';
-import { presentacionDe, unidadesDe, useB2BCart } from '../_lib/B2BCartContext';
+import { claveItem, presentacionDe, unidadesDe, useB2BCart } from '../_lib/B2BCartContext';
 import { fmtBs, fmtPrecio, fmtUsd, pedirJson } from '../_lib/formato';
 
 // Cantidad editable: borrar el número para escribir otro ya no saca el producto del pedido (para quitarlo está la papelera).
@@ -27,7 +27,7 @@ function CantidadInput({ cantidad, onCambiar, etiqueta }) {
 
 function Fila({ item, tasa }) {
     const { fijarCantidad, quitar } = useB2BCart();
-    const { producto, presentacion, cantidad } = item;
+    const { producto, presentacion, cantidad, cualquierMarca, grupoEquivalenciaId } = item;
     const pres = presentacionDe(producto, presentacion);
     const unidades = unidadesDe(item);
     const montoPresentacion = pres.unidades > 1 ? montoRenglon(producto.precio, pres.unidades) : null; // lo que cuesta UNA caja / bulto
@@ -39,7 +39,10 @@ function Fila({ item, tasa }) {
                     <Image src={getMainImage(producto)} w={48} h={48} fit="contain" radius="sm" bg="gray.0" fallbackSrc={PLACEHOLDER_IMG} alt="" />
                     <Box style={{ minWidth: 0 }}>
                         <Text size="sm" fw={600} lineClamp={2}>{producto.nombre}</Text>
-                        <Text size="xs" fw={700} c="navy.9">{pres.etiqueta}{pres.unidades > 1 ? ` · ${unidades} ${presentacionDe(producto, 'UNIDAD').plural} en total` : ''}</Text>
+                        <Group gap={6} mt={2} wrap="wrap">
+                            <Text size="xs" fw={700} c="navy.9">{pres.etiqueta}{pres.unidades > 1 ? ` · ${unidades} ${presentacionDe(producto, 'UNIDAD').plural} en total` : ''}</Text>
+                            {cualquierMarca && <Badge size="xs" color="grape" variant="light" tt="none">Marca: Mediquir decide</Badge>}
+                        </Group>
                         <Text size="xs" c="dimmed">{producto.porcentajeIva > 0 ? `IVA ${producto.porcentajeIva}%` : 'Exento'}</Text>
                     </Box>
                 </Group>
@@ -49,14 +52,14 @@ function Fila({ item, tasa }) {
                 <Text size="xs" c="dimmed">{montoPresentacion !== null ? `por ${pres.singular} (${fmtPrecio(producto.precio)} c/u)` : `por ${pres.singular}`}</Text>
             </Table.Td>
             <Table.Td>
-                <CantidadInput cantidad={cantidad} onCambiar={(v) => fijarCantidad(producto, v, presentacion)} etiqueta={`Cantidad de ${pres.plural}`} />
+                <CantidadInput cantidad={cantidad} onCambiar={(v) => fijarCantidad(producto, v, presentacion, { cualquierMarca, grupoEquivalenciaId })} etiqueta={`Cantidad de ${pres.plural}`} />
                 <Text size="xs" c="dimmed" ta="right" mt={2}>{cantidad === 1 ? pres.singular : pres.plural}</Text>
             </Table.Td>
             <Table.Td ta="right">
                 <Text size="sm" fw={700}>{fmtUsd(monto)}</Text>
                 {tasa && <Text size="xs" c="dimmed">{fmtBs(aBolivares(monto, tasa))}</Text>}
             </Table.Td>
-            <Table.Td w={40}><ActionIcon variant="subtle" color="red" onClick={() => quitar(producto.id, presentacion)} aria-label="Quitar"><IconTrash size={16} /></ActionIcon></Table.Td>
+            <Table.Td w={40}><ActionIcon variant="subtle" color="red" onClick={() => quitar(producto.id, presentacion, { cualquierMarca, grupoEquivalenciaId })} aria-label="Quitar"><IconTrash size={16} /></ActionIcon></Table.Td>
         </Table.Tr>
     );
 }
@@ -64,9 +67,13 @@ function Fila({ item, tasa }) {
 export default function B2BCarrito() {
     const router = useRouter();
     const queryClient = useQueryClient();
-    const { items, listo, factura: facturaConIva, facturaSinIva, vaciar, cantidadDe } = useB2BCart();
-    // ¿Se pide más de lo que hay de algún producto? Entonces el pedido pasa por revisión de existencias (no se le dice al cliente cuánto hay)
-    const pasaRevision = items.some((i) => cantidadDe(i.producto.id) > i.producto.disponible);
+    const { items, listo, factura: facturaConIva, facturaSinIva, vaciar, cantidadDe, cantidadDeGrupo } = useB2BCart();
+    // ¿Se pide más de lo que hay de algún producto o grupo? Entonces el pedido pasa por revisión de existencias (no se le dice al cliente cuánto hay)
+    const pasaRevision = items.some((i) => (
+        i.cualquierMarca
+            ? cantidadDeGrupo(i.grupoEquivalenciaId) > i.producto.disponible
+            : cantidadDe(i.producto.id) > i.producto.disponible
+    ));
     const { tasa } = useTasaBcv();
     const [tipoEntrega, setTipoEntrega] = useState('pickup');
     const [transporte, setTransporte] = useState('');
@@ -90,7 +97,17 @@ export default function B2BCarrito() {
             const r = await pedirJson('/api/b2b/pedidos', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tipoEntrega, transporte: tipoEntrega === 'flete' ? transporte : '', condicionPago: pago, tipoDocumento: documento, items: items.map((i) => ({ productoId: i.producto.id, presentacion: i.presentacion, cantidad: i.cantidad })) }),
+                body: JSON.stringify({
+                    tipoEntrega,
+                    transporte: tipoEntrega === 'flete' ? transporte : '',
+                    condicionPago: pago,
+                    tipoDocumento: documento,
+                    items: items.map((i) => (
+                        i.cualquierMarca
+                            ? { grupoEquivalenciaId: i.grupoEquivalenciaId, cualquierMarca: true, presentacion: i.presentacion, cantidad: i.cantidad }
+                            : { productoId: i.producto.id, presentacion: i.presentacion, cantidad: i.cantidad }
+                    )),
+                }),
             });
             vaciar();
             queryClient.invalidateQueries({ queryKey: ['b2b'] });
@@ -125,7 +142,7 @@ export default function B2BCarrito() {
                     <Table.ScrollContainer minWidth={520}>
                         <Table verticalSpacing="xs">
                             <Table.Thead><Table.Tr><Table.Th>Producto</Table.Th><Table.Th ta="right">Precio</Table.Th><Table.Th ta="right">Cantidad</Table.Th><Table.Th ta="right">Monto</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-                            <Table.Tbody>{items.map((i) => <Fila key={`${i.producto.id}:${i.presentacion}`} item={i} tasa={tasa} />)}</Table.Tbody>
+                            <Table.Tbody>{items.map((i) => <Fila key={claveItem(i)} item={i} tasa={tasa} />)}</Table.Tbody>
                         </Table>
                     </Table.ScrollContainer>
                     <Button variant="subtle" color="red" size="xs" mt="sm" onClick={() => { if (window.confirm('¿Sacar todos los productos del pedido?')) vaciar(); }}>Vaciar pedido</Button>

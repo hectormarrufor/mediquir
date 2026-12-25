@@ -57,7 +57,7 @@ export async function GET() {
             WHERE d2."ventaId" = v."id" AND ${sqlNcActiva('n2')} AND ${sqlNcAfectaCxc('n2')}
         )`;
 
-        const [[ventas], serie, [cobrar], [pagar], [pedidos], porEmpacarLista, stockBajo, [tienda], [iva], [alertas], [deliveryRow], [porImprimirRow]] = await Promise.all([
+        const [[ventas], serie, [cobrar], [pagar], [pedidos], porEmpacarLista, stockBajo, [fallasRow], [tienda], [iva], [alertas], [deliveryRow], [porImprimirRow]] = await Promise.all([
             q(`SELECT
                 COALESCE(SUM(${USD}) FILTER (WHERE ${DIA} = ${HOY}), 0)::float AS "hoyTotal",
                 COUNT(*) FILTER (WHERE ${DIA} = ${HOY})::int AS "hoyVentas",
@@ -101,9 +101,27 @@ export async function GET() {
                  AND ${excluirPorEmpacar}
                ORDER BY v."createdAt" ASC
                LIMIT 30`),
-            q(`SELECT p."id", p."nombre", p."stockAlmacen"::float AS stock, p."stockMinimo"::float AS minimo FROM "Productos" p
-               WHERE p."stockMinimo" > 0 AND p."stockAlmacen" <= p."stockMinimo" AND p."grupoEquivalenciaId" IS NULL
-               ORDER BY (p."stockAlmacen" / NULLIF(p."stockMinimo", 0)) ASC LIMIT 200`),
+            q(`SELECT id, nombre, stock, minimo, tipo FROM (
+                 SELECT p."id"::text AS id, p."nombre",
+                        (CASE WHEN p."enFalla" THEN 0 ELSE p."stockAlmacen" END)::float AS stock,
+                        p."stockMinimo"::float AS minimo,
+                        'producto' AS tipo
+                 FROM "Productos" p
+                 WHERE p."grupoEquivalenciaId" IS NULL AND p."stockMinimo" > 0
+                   AND (CASE WHEN p."enFalla" THEN 0 ELSE p."stockAlmacen" END) <= p."stockMinimo"
+                 UNION ALL
+                 SELECT ('g-' || g."id") AS id, g."nombre",
+                        COALESCE(SUM(CASE WHEN p."enFalla" OR (p."inventarioAuditado" AND p."stockAlmacen" <= 0) THEN 0 ELSE p."stockAlmacen" END), 0)::float AS stock,
+                        g."stockMinimoGlobal"::float AS minimo,
+                        'grupo' AS tipo
+                 FROM "GruposEquivalencia" g
+                 JOIN "Productos" p ON p."grupoEquivalenciaId" = g."id"
+                 WHERE g."stockMinimoGlobal" > 0
+                 GROUP BY g."id", g."nombre", g."stockMinimoGlobal"
+                 HAVING COALESCE(SUM(CASE WHEN p."enFalla" OR (p."inventarioAuditado" AND p."stockAlmacen" <= 0) THEN 0 ELSE p."stockAlmacen" END), 0) <= g."stockMinimoGlobal"
+               ) x
+               ORDER BY (x.stock / NULLIF(x.minimo, 0)) ASC LIMIT 200`),
+            q(`SELECT COUNT(*)::int AS total FROM "Productos" p WHERE p."enFalla" = true OR (p."inventarioAuditado" = true AND p."stockAlmacen" <= 0)`),
             // Tienda online: compras de hoy y recibos (V-) del mes que todavía no son factura
             q(`SELECT COALESCE(SUM(${USD}) FILTER (WHERE ${DIA} = ${HOY}), 0)::float AS "hoyTotal",
                 COUNT(*) FILTER (WHERE ${DIA} = ${HOY})::int AS "hoyCompras",
@@ -178,7 +196,7 @@ export async function GET() {
             ventas: { ...ventas, cambioVsAyer: cambio },
             serie,
             porCobrar: cobrar, porPagar: pagar, pedidos: { ...pedidos, empacadosConNcPendiente, listaPorEmpacar: porEmpacarLista }, tienda, ivaMes: iva.mes, alertas,
-            stockBajo: { total: stockBajo.length, agotados: stockBajo.filter((p) => p.stock <= 0).length, top: stockBajo.slice(0, 5) },
+            stockBajo: { total: stockBajo.length, agotados: stockBajo.filter((p) => p.stock <= 0).length, fallas: fallasRow?.total || 0, top: stockBajo.slice(0, 5) },
             conteos: { porAprobar: totalPorAprobar, porImprimir: porImprimirRow?.total || 0 },
             delivery,
         };

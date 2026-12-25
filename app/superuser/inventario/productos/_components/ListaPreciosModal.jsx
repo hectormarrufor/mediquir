@@ -18,6 +18,7 @@ export default function ListaPreciosModal({ opened, onClose, params, hayFiltros 
     const [precio, setPrecio] = useState('7');
     const [incluirPrecioCaja, setIncluirPrecioCaja] = useState(true);
     const [soloConStock, setSoloConStock] = useState(false);
+    const [excluirFallas, setExcluirFallas] = useState(true);
     const [incluirSinPrecio, setIncluirSinPrecio] = useState(false);
     const [usarFiltros, setUsarFiltros] = useState(false);
     const [progreso, setProgreso] = useState(null); // { fase, hecho, total }
@@ -27,7 +28,7 @@ export default function ListaPreciosModal({ opened, onClose, params, hayFiltros 
     const opcionesActuales = () => {
         // Los filtros de la hoja (búsqueda, categoría, marca, grupo, etiqueta, ofertas); sin paginación
         const { page: _p, pageSize: _s, sort: _o, dir: _d, stock: _e, ...filtros } = params;
-        return { precio: Number(precio), incluirPrecioCaja, soloConStock, incluirSinPrecio, filtros: usarFiltros ? aQueryString(filtros) : null };
+        return { precio: Number(precio), incluirPrecioCaja, soloConStock, excluirFallas, incluirSinPrecio, filtros: usarFiltros ? aQueryString(filtros) : null };
     };
 
     const generarExcel = async () => {
@@ -77,8 +78,10 @@ export default function ListaPreciosModal({ opened, onClose, params, hayFiltros 
                 <Stack gap={8}>
                     <Switch color="brand.6" checked={incluirPrecioCaja} onChange={(e) => setIncluirPrecioCaja(e.currentTarget.checked)} disabled={generando}
                         label="Mostrar también el precio por caja" description="Precio por unidad × unidades por caja (solo productos en caja)" />
+                    <Switch color="red" checked={excluirFallas} onChange={(e) => setExcluirFallas(e.currentTarget.checked)} disabled={generando}
+                        label="Excluir productos en falla (stock 0)" description="Recomendado: no ofrece artículos confirmados agotados" />
                     <Switch color="brand.6" checked={soloConStock} onChange={(e) => setSoloConStock(e.currentTarget.checked)} disabled={generando}
-                        label="Solo productos con existencia" description="Por defecto se incluyen todos, también los agotados" />
+                        label="Solo productos con existencia" description="Omite también los agotados sin marcar en falla" />
                     <Switch color="brand.6" checked={incluirSinPrecio} onChange={(e) => setIncluirSinPrecio(e.currentTarget.checked)} disabled={generando}
                         label="Incluir productos sin precio" description="Si no, se omiten los que tienen el precio elegido en 0" />
                     <Switch color="brand.6" checked={usarFiltros} onChange={(e) => setUsarFiltros(e.currentTarget.checked)} disabled={generando || !hayFiltros}

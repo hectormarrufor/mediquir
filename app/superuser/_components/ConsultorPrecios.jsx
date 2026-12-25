@@ -11,6 +11,7 @@ import { useTasaBcv } from '@/hooks/useTasaBcv';
 import { useAuth } from '@/hooks/useAuth';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
 import { getProductImages, PLACEHOLDER_IMG } from '@/app/components/landing/productUtils';
+import { ETIQUETA_AUDITORIA, COLOR_AUDITORIA } from '@/app/constants/estadoInventario';
 
 const usd = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const bs = new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -177,7 +178,15 @@ export default function ConsultorPrecios({ opened, onClose }) {
                                         </UnstyledButton>
                                         <Box style={{ minWidth: 0 }}>
                                             <Text fw={700} size="sm" lineClamp={2}>{p.nombre}</Text>
-                                            <Text size="xs" c="dimmed">{[p.codigo, p.marca, p.presentacion].filter(Boolean).join(' · ')}</Text>
+                                            <Group gap={6} mt={2} wrap="wrap">
+                                                <Text size="xs" c="dimmed">{[p.codigo, p.marca, p.presentacion].filter(Boolean).join(' · ')}</Text>
+                                                <Badge size="xs" color={COLOR_AUDITORIA[p.estadoAuditoria] || 'orange'} variant={p.enFalla ? 'filled' : 'light'} tt="none">
+                                                    {ETIQUETA_AUDITORIA[p.estadoAuditoria] || 'Sin auditar'}
+                                                </Badge>
+                                                {p.stockGrupo !== null && p.stockGrupo !== undefined && (
+                                                    <Text size="xs" c="dimmed" fw={600}>Grupo{p.grupoNombre ? ` (${p.grupoNombre})` : ''}: {p.stockGrupo}</Text>
+                                                )}
+                                            </Group>
                                         </Box>
                                     </Group>
                                     <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>

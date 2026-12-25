@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Alert, Box, Button, Card, Divider, Grid, Group, Image, Modal, Paper, Skeleton, Stack, Table, Text, ThemeIcon, Timeline, Title } from '@mantine/core';
+import { Alert, Badge, Box, Button, Card, Divider, Grid, Group, Image, Modal, Paper, Skeleton, Stack, Table, Text, ThemeIcon, Timeline, Title } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -80,7 +80,11 @@ export default function B2BPedidoDetalle() {
                                                     <Table.Td>
                                                         <Group gap="sm" wrap="nowrap">
                                                             <Image src={getMainImage({ imagen: d.imagen, marca: d.marca })} w={40} h={40} fit="contain" radius="sm" bg="gray.0" fallbackSrc={PLACEHOLDER_IMG} alt="" />
-                                                            <Box style={{ minWidth: 0 }}><Text size="sm" fw={600} lineClamp={2}>{d.nombre}</Text>{!d.aplicaIva && <Text size="xs" c="dimmed">Exento de IVA</Text>}</Box>
+                                                            <Box style={{ minWidth: 0 }}>
+                                                                <Text size="sm" fw={600} lineClamp={2}>{d.nombre}</Text>
+                                                                {d.cualquierMarca && <Badge size="xs" color="grape" variant="light" tt="none" mt={2}>Marca: Mediquir decide</Badge>}
+                                                                {!d.aplicaIva && <Text size="xs" c="dimmed">Exento de IVA</Text>}
+                                                            </Box>
                                                         </Group>
                                                     </Table.Td>
                                                     <Table.Td ta="right"><Text size="sm">{fmtPrecio(d.precioUnitario)}</Text></Table.Td>

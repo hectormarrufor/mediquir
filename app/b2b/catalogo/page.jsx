@@ -12,6 +12,130 @@ import { getMainImage, PLACEHOLDER_IMG } from '@/app/components/landing/productU
 import { presentacionesDe, useB2BCart } from '../_lib/B2BCartContext';
 import { fmtBs, fmtPrecio, fmtUsd, pedirJson } from '../_lib/formato';
 
+function TarjetaGrupo({ grupo, tasa }) {
+    const { agregar, agregarGrupo, cantidadDe, cantidadDeGrupo } = useB2BCart();
+    const puedeCualquiera = Boolean(grupo.permiteCualquierMarca);
+    const [modo, setModo] = useState(puedeCualquiera ? 'cualquiera' : 'marca');
+    const [hijoId, setHijoId] = useState(String(grupo.hijos[0]?.id || ''));
+    const [clave, setClave] = useState('UNIDAD');
+    const [cantidad, setCantidad] = useState(1);
+
+    const hijoElegido = grupo.hijos.find((h) => String(h.id) === String(hijoId)) || grupo.hijos[0];
+    const esCualquiera = puedeCualquiera && modo === 'cualquiera';
+    const opciones = esCualquiera ? presentacionesDe(grupo) : presentacionesDe(hijoElegido);
+    const pres = opciones.find((o) => o.clave === clave) || opciones[0];
+
+    const precioUnit = esCualquiera ? grupo.precio : hijoElegido.precio;
+    const porcentajeIva = esCualquiera ? grupo.porcentajeIva : hijoElegido.porcentajeIva;
+    const disponibleBase = esCualquiera ? grupo.disponible : hijoElegido.disponible;
+    const unidadesPedidas = (esCualquiera ? cantidadDeGrupo(grupo.grupoEquivalenciaId) : cantidadDe(hijoElegido.id)) + (Math.floor(Number(cantidad)) || 1) * pres.unidades;
+    const excede = unidadesPedidas > disponibleBase;
+    const baseUnidades = opciones[0].plural;
+    const precioPresentacion = pres.unidades > 1 ? montoRenglon(precioUnit, pres.unidades) : null;
+
+    const elegirModo = (nuevo) => {
+        setModo(nuevo);
+        setClave('UNIDAD');
+        setCantidad(1);
+    };
+    const elegirMarca = (nuevoId) => {
+        setHijoId(nuevoId);
+        setClave('UNIDAD');
+        setCantidad(1);
+    };
+    const anadir = () => {
+        const n = Math.floor(Number(cantidad) || 0);
+        if (n < 1) return;
+        if (esCualquiera) {
+            agregarGrupo(grupo, n, pres.clave);
+            notifications.show({ color: 'teal', message: `${n} × ${pres.etiqueta} de ${grupo.nombre} (Mediquir decide marca) añadido a tu pedido`, autoClose: 2800 });
+        } else {
+            agregar(hijoElegido, n, pres.clave);
+            notifications.show({ color: 'teal', message: `${n} × ${pres.etiqueta} de ${hijoElegido.nombre} añadido a tu pedido`, autoClose: 2800 });
+        }
+        setCantidad(1);
+    };
+
+    const imgCard = esCualquiera ? (grupo.imagen || grupo.hijos[0]?.imagen) : (hijoElegido.imagen || grupo.imagen);
+    const disponibilidadGrupo = grupo.disponible;
+
+    return (
+        <Card withBorder radius="lg" p="sm" style={{ display: 'flex', flexDirection: 'column', boxShadow: 'var(--mm-shadow-card)' }}>
+            <Card.Section bg="gray.0" p="xs">
+                <Image src={getMainImage({ imagen: imgCard, marca: esCualquiera ? null : hijoElegido.marca })} h={140} fit="contain" fallbackSrc={PLACEHOLDER_IMG} alt={grupo.nombre} />
+            </Card.Section>
+
+            <Stack gap={4} mt="sm" style={{ flex: 1 }}>
+                <Group gap={6} justify="space-between" wrap="nowrap">
+                    <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
+                        <Badge size="xs" color="grape" variant="light" tt="none">{grupo.hijos.length} marcas disponibles</Badge>
+                        {!puedeCualquiera && (
+                            <Text size="xs" fw={700} c="brand.7" style={{ whiteSpace: 'nowrap' }}>
+                                Desde {fmtPrecio(grupo.precioMin)}
+                            </Text>
+                        )}
+                    </Group>
+                    <Text size="xs" c="dimmed" truncate>{grupo.categoria?.nombre || ' '}</Text>
+                </Group>
+                <Text fw={700} size="sm" lh={1.3} lineClamp={2} c="navy.9" mih={38}>{grupo.nombre}</Text>
+
+                {puedeCualquiera ? (
+                    <SegmentedControl
+                        fullWidth size="xs" color="navy.9" value={modo} onChange={elegirModo}
+                        data={[{ value: 'cualquiera', label: 'Mediquir decide' }, { value: 'marca', label: 'Elegir marca' }]}
+                    />
+                ) : (
+                    <Text size="xs" c="dimmed">Varias marcas con distinto precio: elige una.</Text>
+                )}
+
+                {(!puedeCualquiera || modo === 'marca') && (
+                    <Select
+                        size="xs"
+                        label={puedeCualquiera ? 'Marca específica' : 'Elige la marca'}
+                        value={String(hijoElegido.id)}
+                        onChange={(v) => v && elegirMarca(v)}
+                        data={grupo.hijos.map((h) => ({
+                            value: String(h.id),
+                            label: `${h.marca?.nombre || h.nombre} — ${fmtPrecio(h.precio)}${h.disponible > 10 ? '' : (h.disponible > 0 ? ' (pocas)' : ' (por confirmar)')}`,
+                        }))}
+                    />
+                )}
+
+                {opciones.length > 1
+                    ? <SegmentedControl fullWidth size="xs" color="navy.9" value={pres.clave} onChange={(v) => { setClave(v); setCantidad(1); }} data={opciones.map((o) => ({ value: o.clave, label: o.etiqueta }))} />
+                    : <Text size="xs" c="dimmed">Se vende por {opciones[0].singular}</Text>}
+
+                <Box mt={4}>
+                    <Text fz={20} fw={800} c="brand.6" lh={1.1}>
+                        {precioPresentacion !== null ? fmtUsd(precioPresentacion) : fmtPrecio(precioUnit)}
+                    </Text>
+                    {tasa && <Text size="xs" c="dimmed" fw={600}>{fmtBs(aBolivares(precioPresentacion !== null ? precioPresentacion : precioUnit, tasa))}</Text>}
+                    <Text size="xs" c="dimmed">
+                        {pres.unidades > 1 ? `por ${pres.singular} · ${fmtPrecio(precioUnit)} c/u` : `por ${pres.singular}`} · {porcentajeIva > 0 ? `+ IVA ${porcentajeIva}%` : 'Exento de IVA'}
+                    </Text>
+                </Box>
+
+                <Group gap={6} mt={4} wrap="wrap">
+                    <Badge color={disponibilidadGrupo > 10 ? 'teal' : 'orange'} variant="light" w="fit-content" leftSection={disponibilidadGrupo > 10 ? <IconCircleCheck size={12} /> : <IconAlertTriangle size={12} />}>
+                        {disponibilidadGrupo > 10 ? 'Disponible (grupo)' : disponibilidadGrupo > 0 ? 'Pocas unidades (grupo)' : 'Por confirmar'}
+                    </Badge>
+                    {esCualquiera && <Badge size="xs" color="blue" variant="outline" tt="none">Cualquier marca</Badge>}
+                </Group>
+            </Stack>
+
+            <Stack gap={4} mt="sm">
+                <Group gap={6} wrap="nowrap">
+                    <NumberInput value={cantidad} onChange={setCantidad} min={1} max={9999} allowDecimal={false} allowNegative={false} clampBehavior="strict"
+                        w={84} size="sm" aria-label={`Cantidad de ${pres.plural}`} />
+                    <Button flex={1} size="sm" color="navy.9" tt="none" leftSection={<IconShoppingCartPlus size={16} />} onClick={anadir}>Agregar</Button>
+                </Group>
+                {pres.unidades > 1 && <Text size="xs" c="dimmed">{Number(cantidad) || 1} {(Number(cantidad) || 1) === 1 ? pres.singular : pres.plural} = <b>{(Number(cantidad) || 1) * pres.unidades} {baseUnidades}</b></Text>}
+                {excede && <Text size="xs" c="yellow.8" fw={600}>Puede que no tengamos toda esta cantidad: tu pedido pasará por una breve revisión de existencias.</Text>}
+            </Stack>
+        </Card>
+    );
+}
+
 function TarjetaProducto({ producto, tasa }) {
     const { agregar, cantidadDe } = useB2BCart();
     const opciones = presentacionesDe(producto);
@@ -129,7 +253,11 @@ export default function B2BCatalogo() {
             ) : (
                 <Box style={{ opacity: isFetching ? 0.6 : 1, transition: 'opacity .15s' }}>
                     <SimpleGrid cols={{ base: 1, xs: 2, md: 3, lg: 4 }} spacing="md">
-                        {data.productos.map((p) => <TarjetaProducto key={p.id} producto={p} tasa={tasa} />)}
+                        {data.productos.map((p) => (
+                            p.tipo === 'grupo'
+                                ? <TarjetaGrupo key={p.id} grupo={p} tasa={tasa} />
+                                : <TarjetaProducto key={p.id} producto={p} tasa={tasa} />
+                        ))}
                     </SimpleGrid>
                 </Box>
             )}

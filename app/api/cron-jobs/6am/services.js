@@ -401,9 +401,27 @@ export async function avisarClientesCobro() {
 export async function avisarOperacion() {
     const hoy = fechaCaracas();
     const [bajos] = await sequelize.query(
-        `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE p."stockAlmacen" <= 0)::int AS agotados,
-                (SELECT string_agg(x."nombre", ', ') FROM (SELECT p2."nombre" FROM "Productos" p2 WHERE p2."stockMinimo" > 0 AND p2."stockAlmacen" <= p2."stockMinimo" AND p2."grupoEquivalenciaId" IS NULL ORDER BY (p2."stockAlmacen" / NULLIF(p2."stockMinimo", 0)) ASC LIMIT 3) x) AS "primeros"
-         FROM "Productos" p WHERE p."stockMinimo" > 0 AND p."stockAlmacen" <= p."stockMinimo" AND p."grupoEquivalenciaId" IS NULL`,
+        `WITH criticos AS (
+             SELECT p."nombre",
+                    (CASE WHEN p."enFalla" THEN 0 ELSE p."stockAlmacen" END)::float AS stock,
+                    p."stockMinimo"::float AS minimo
+             FROM "Productos" p
+             WHERE p."grupoEquivalenciaId" IS NULL AND p."stockMinimo" > 0
+               AND (CASE WHEN p."enFalla" THEN 0 ELSE p."stockAlmacen" END) <= p."stockMinimo"
+             UNION ALL
+             SELECT g."nombre",
+                    COALESCE(SUM(CASE WHEN p."enFalla" OR (p."inventarioAuditado" AND p."stockAlmacen" <= 0) THEN 0 ELSE p."stockAlmacen" END), 0)::float AS stock,
+                    g."stockMinimoGlobal"::float AS minimo
+             FROM "GruposEquivalencia" g
+             JOIN "Productos" p ON p."grupoEquivalenciaId" = g."id"
+             WHERE g."stockMinimoGlobal" > 0
+             GROUP BY g."id", g."nombre", g."stockMinimoGlobal"
+             HAVING COALESCE(SUM(CASE WHEN p."enFalla" OR (p."inventarioAuditado" AND p."stockAlmacen" <= 0) THEN 0 ELSE p."stockAlmacen" END), 0) <= g."stockMinimoGlobal"
+         )
+         SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE stock <= 0)::int AS agotados,
+                (SELECT string_agg(x."nombre", ', ') FROM (SELECT "nombre" FROM criticos ORDER BY (stock / NULLIF(minimo, 0)) ASC LIMIT 3) x) AS "primeros"
+         FROM criticos`,
         { type: sequelize.QueryTypes.SELECT }
     );
     const [pedidos] = await sequelize.query(

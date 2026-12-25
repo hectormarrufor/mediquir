@@ -5,7 +5,7 @@ import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { calcularFactura } from '@/app/constants/facturacion';
 import db from '@/models/index';
 
-const { sequelize, Venta, VentaDetalle, Producto, SalidaInventario, CuentaPorCobrar, User } = db;
+const { sequelize, Venta, VentaDetalle, Producto, GrupoEquivalencia, SalidaInventario, CuentaPorCobrar, User } = db;
 
 export const dynamic = 'force-dynamic';
 
@@ -73,9 +73,18 @@ export async function POST(request, { params }) {
         if (venta.statusDespacho !== 'Pendiente' || venta.numeroControl) throw new ErrorRevision('Este pedido ya avanzó o su factura ya se imprimió: para corregirlo usa notas de crédito o débito', 409);
 
         if (accion === 'CAMBIAR_CANTIDAD' || accion === 'QUITAR') {
-            const detalle = await VentaDetalle.findOne({ where: { id: detalleId, ventaId: venta.id }, include: [{ model: Producto, as: 'producto', attributes: ['nombre'] }], transaction: t });
+            const detalle = await VentaDetalle.findOne({
+                where: { id: detalleId, ventaId: venta.id },
+                include: [
+                    { model: Producto, as: 'producto', attributes: ['nombre'] },
+                    { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['nombre'], required: false },
+                ],
+                transaction: t,
+            });
             if (!detalle) throw new ErrorRevision('Ese renglón no pertenece al pedido', 404);
-            const nombre = detalle.producto?.nombre || 'Producto';
+            const nombre = detalle.cualquierMarca && detalle.grupoEquivalencia?.nombre
+                ? `${detalle.grupoEquivalencia.nombre} (cualquier marca)`
+                : (detalle.producto?.nombre || 'Producto');
             const etiqueta = (d) => (d.presentacionPedida && d.presentacionPedida !== 'UNIDAD' ? `${d.cantidadPresentacion} × ${d.presentacionPedida === 'CAJA' ? 'caja' : 'bulto'}` : `${Number(d.cantidad)} und`);
 
             if (accion === 'QUITAR') {

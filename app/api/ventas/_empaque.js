@@ -3,6 +3,7 @@ import { Op } from 'sequelize';
 import db from '@/models/index';
 import { codigoCoincide, codigosAceptados, codigosDe, entregaDe, nivelDelCodigo, nivelMayor, normalizarCodigo, presentacionDe, presentacionesDe } from '@/app/constants/presentaciones';
 import { analizarEmpaqueConNotas } from '@/app/api/_lib/empaqueNotas';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
 
 const { Venta, VentaDetalle, Producto, Marca, GrupoEquivalencia, VentaEmpaqueItem, EmpaqueError, User, Empleado } = db;
 
@@ -13,13 +14,16 @@ export function buscarVentaParaEmpaque(id, opciones = {}) {
     return Venta.findOne({
         where: UUID_REGEX.test(id) ? { id } : { numeroDocumento: id },
         include: [
-            { model: VentaDetalle, as: 'detalles', include: [{
-                model: Producto, as: 'producto', attributes: ['id', 'nombre', 'codigo', 'codigoBarras', 'codigoBarrasCaja', 'codigoBarrasBulto', 'presentacion', 'unidadesPorCaja', 'cajasPorBulto', 'unidadesPorBulto', 'imagen', 'inventarioAuditado', 'presentacionesVerificadasAt'],
-                include: [
-                    { model: Marca, as: 'marca', attributes: ['id', 'nombre', 'imagen'] },
-                    { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['id', 'nombre', 'imagen'] },
-                ],
-            }] },
+            { model: VentaDetalle, as: 'detalles', include: [
+                {
+                    model: Producto, as: 'producto', attributes: ['id', 'nombre', 'codigo', 'codigoBarras', 'codigoBarrasCaja', 'codigoBarrasBulto', 'presentacion', 'unidadesPorCaja', 'cajasPorBulto', 'unidadesPorBulto', 'imagen', 'inventarioAuditado', 'presentacionesVerificadasAt', 'grupoEquivalenciaId'],
+                    include: [
+                        { model: Marca, as: 'marca', attributes: ['id', 'nombre', 'imagen'] },
+                        { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['id', 'nombre', 'imagen'] },
+                    ],
+                },
+                { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['id', 'nombre', 'imagen'], required: false },
+            ] },
             { model: User, as: 'empacador', attributes: ['id', 'user'], include: [{ model: Empleado, as: 'empleado', attributes: ['nombre', 'apellido'] }] },
         ],
         ...opciones,
@@ -40,16 +44,19 @@ export async function buscarDetalleParaEmpaque(id, detalleId, opciones = {}) {
     if (!venta) return { venta: null, detalle: null };
     const detalle = await VentaDetalle.findOne({
         where: { id: detalleId, ventaId: venta.id },
-        include: [{
-            model: Producto,
-            as: 'producto',
-            attributes: [
-                'id', 'nombre', 'codigo', 'codigoBarras', 'codigoBarrasCaja', 'codigoBarrasBulto',
-                'presentacion', 'unidadesPorCaja', 'cajasPorBulto', 'unidadesPorBulto',
-                'imagen', 'inventarioAuditado', 'presentacionesVerificadasAt',
-            ],
-            include: [{ model: Marca, as: 'marca', attributes: ['id', 'nombre'] }],
-        }],
+        include: [
+            {
+                model: Producto,
+                as: 'producto',
+                attributes: [
+                    'id', 'nombre', 'codigo', 'codigoBarras', 'codigoBarrasCaja', 'codigoBarrasBulto',
+                    'presentacion', 'unidadesPorCaja', 'cajasPorBulto', 'unidadesPorBulto',
+                    'imagen', 'inventarioAuditado', 'presentacionesVerificadasAt', 'grupoEquivalenciaId',
+                ],
+                include: [{ model: Marca, as: 'marca', attributes: ['id', 'nombre'] }],
+            },
+            { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['id', 'nombre', 'imagen'], required: false },
+        ],
         ...opciones,
     });
     return { venta, detalle };
@@ -203,11 +210,42 @@ export async function opcionesDeMarca(detalle, nombresMarcas = null) {
 // ¿Hay que preguntarle al empacador en qué presentaciones viene este producto? Cuando no tiene registrada la caja ni el bulto
 // y nadie con el producto en la mano ha confirmado ya sus presentaciones (aunque sea «no aplica»).
 export function faltanPresentaciones(detalle) {
+    if (detalle.cualquierMarca) return false;
     const p = detalle.producto;
     if (detalle.isFicticio || !p || p.presentacionesVerificadasAt) return false;
     const tieneCaja = Number(p.unidadesPorCaja) > 0;
     const tieneBulto = Number(p.cajasPorBulto) > 0 || Number(p.unidadesPorBulto) > 1;
     return !(tieneCaja && tieneBulto);
+}
+
+/** Hermanos disponibles (no en falla) de un grupo de equivalencia para el empaque flexible. */
+export async function cargarHermanosDisponiblesGrupo(grupoId, transaction) {
+    if (!grupoId) return [];
+    const rows = await Producto.findAll({
+        where: { grupoEquivalenciaId: Number(grupoId) },
+        attributes: [
+            'id', 'nombre', 'codigo', 'codigoBarras', 'codigoBarrasCaja', 'codigoBarrasBulto',
+            'imagen', 'stockAlmacen', 'inventarioAuditado', 'enFalla', 'unidadesPorCaja', 'unidadesPorBulto',
+        ],
+        include: [{ model: Marca, as: 'marca', attributes: ['id', 'nombre', 'imagen'] }],
+        order: [['stockAlmacen', 'DESC'], ['nombre', 'ASC']],
+        transaction,
+    });
+    return rows
+        .filter((h) => !estaEnFalla(h))
+        .map((h) => ({
+            id: h.id,
+            nombre: h.nombre,
+            codigo: h.codigo,
+            marca: h.marca?.nombre || null,
+            imagen: imagenDe(h),
+            stockAlmacen: Number(h.stockAlmacen) || 0,
+            inventarioAuditado: Boolean(h.inventarioAuditado),
+            unidadesPorCaja: Number(h.unidadesPorCaja) || 0,
+            unidadesPorBulto: Number(h.unidadesPorBulto) || 0,
+            tieneCodigo: Boolean(h.codigoBarras || h.codigoBarrasCaja || h.codigoBarrasBulto),
+            codigos: codigosDe(h),
+        }));
 }
 
 // Lo que falta para poder firmar el empaque (vacío = todo comprobado)

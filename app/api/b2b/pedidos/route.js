@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { primerLibre } from '../../_lib/correlativoLibre';
-import { Cliente, Correlativo, CuentaPorCobrar, Producto, SalidaInventario, Venta, VentaDetalle, sequelize } from '@/models';
+import { Cliente, Correlativo, CuentaPorCobrar, GrupoEquivalencia, Producto, SalidaInventario, Venta, VentaDetalle, sequelize } from '@/models';
 import { notificarCabezas, notificarTodos, notificarUsuario } from '@/app/handlers/notificar';
 import { calcularFactura, precioParaCliente } from '@/app/constants/facturacion';
 import { presentacionDe } from '@/app/constants/presentaciones';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
 import { requerirCliente } from '../../_lib/acceso';
 import { CONFIG_FISCAL } from '@/app/constants/empresa';
 import { tasaVigente } from '../../_lib/tasaBcv';
@@ -70,19 +71,39 @@ export async function POST(request) {
         if (items.length === 0) throw new ErrorNegocio('Tu pedido está vacío');
         if (items.length > MAX_RENGLONES) throw new ErrorNegocio(`Un pedido admite hasta ${MAX_RENGLONES} productos distintos`);
 
-        // Unifica renglones repetidos (mismo producto y misma presentación) y valida cantidades enteras (no se vende a granel).
-        // `presentacion`: UNIDAD (o par/paquete, según el producto), CAJA o BULTO; `cantidad`: cuántas de ESA presentación.
+        // Unifica renglones repetidos (mismo producto específico o mismo grupo "cualquierMarca" y misma presentación).
         const solicitudes = new Map();
         for (const item of items) {
-            const productoId = Number(item.productoId);
             const cantidad = Number(item.cantidad);
             const presentacion = ['UNIDAD', 'CAJA', 'BULTO'].includes(item.presentacion) ? item.presentacion : 'UNIDAD';
-            if (!Number.isInteger(productoId) || productoId <= 0) throw new ErrorNegocio('Producto inválido en el pedido');
             if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > MAX_CANTIDAD) throw new ErrorNegocio('Las cantidades deben ser números enteros mayores a 0');
-            const clave = `${productoId}:${presentacion}`;
-            solicitudes.set(clave, { productoId, presentacion, cantidad: (solicitudes.get(clave)?.cantidad || 0) + cantidad });
+
+            if (item.cualquierMarca) {
+                const grupoEquivalenciaId = Number(item.grupoEquivalenciaId);
+                if (!Number.isInteger(grupoEquivalenciaId) || grupoEquivalenciaId <= 0) throw new ErrorNegocio('Grupo equivalente inválido en el pedido');
+                const clave = `g:${grupoEquivalenciaId}:${presentacion}`;
+                solicitudes.set(clave, {
+                    cualquierMarca: true,
+                    grupoEquivalenciaId,
+                    productoId: null,
+                    presentacion,
+                    cantidad: (solicitudes.get(clave)?.cantidad || 0) + cantidad,
+                });
+            } else {
+                const productoId = Number(item.productoId);
+                if (!Number.isInteger(productoId) || productoId <= 0) throw new ErrorNegocio('Producto inválido en el pedido');
+                const clave = `p:${productoId}:${presentacion}`;
+                solicitudes.set(clave, {
+                    cualquierMarca: false,
+                    grupoEquivalenciaId: null,
+                    productoId,
+                    presentacion,
+                    cantidad: (solicitudes.get(clave)?.cantidad || 0) + cantidad,
+                });
+            }
         }
-        const idsProductos = [...new Set([...solicitudes.values()].map((s) => s.productoId))];
+        const idsProductos = [...new Set([...solicitudes.values()].filter((s) => !s.cualquierMarca).map((s) => s.productoId))];
+        const idsGrupos = [...new Set([...solicitudes.values()].filter((s) => s.cualquierMarca).map((s) => s.grupoEquivalenciaId))];
 
         // Pedido a crédito: se comprueba el cupo con la fila del cliente bloqueada, para que dos pedidos simultáneos no superen el máximo
         const aCredito = body.condicionPago === 'Credito';
@@ -101,34 +122,125 @@ export async function POST(request) {
         const tipoDocumento = quiereFactura ? (CONFIG_FISCAL.convivenciaSistemaAnterior ? 'VENTA_RAPIDA' : 'FACTURA') : 'NOTA_ENTREGA';
         const prefijo = tipoDocumento === 'FACTURA' ? 'F' : (tipoDocumento === 'NOTA_ENTREGA' ? 'NE' : 'V');
 
-        const productos = await Producto.findAll({ where: { id: { [Op.in]: idsProductos } }, transaction: t, lock: t.LOCK.UPDATE });
+        const productos = idsProductos.length
+            ? await Producto.findAll({ where: { id: { [Op.in]: idsProductos } }, transaction: t, lock: t.LOCK.UPDATE })
+            : [];
         if (productos.length !== idsProductos.length) throw new ErrorNegocio('Alguno de los productos ya no está disponible');
         const porId = new Map(productos.map((p) => [p.id, p]));
 
-        // Cada renglón: la presentación pedida se traduce a UNIDADES con lo que dice la ficha del producto (el servidor manda, no el navegador).
-        // `cantidad` queda en unidades (stock, precio e inventario no cambian); la presentación pedida se guarda aparte para el empaque.
-        const lineas = [...solicitudes.values()].map((s) => {
-            const producto = porId.get(s.productoId);
-            const presentacion = presentacionDe(producto, s.presentacion);
-            if (!presentacion) throw new ErrorNegocio(`"${producto.nombre}" ya no se ofrece en esa presentación. Actualiza tu carrito.`, 409);
-            const unidades = s.cantidad * presentacion.unidades;
-            if (unidades > MAX_CANTIDAD * 100) throw new ErrorNegocio(`La cantidad de "${producto.nombre}" es demasiado grande`);
-            return { producto, presentacion, cantidadPresentacion: s.cantidad, cantidad: unidades };
-        });
-
-        // La existencia se comprueba por producto, sumando todas sus presentaciones (stock en unidades)
-        const pedidoPorProducto = new Map();
-        lineas.forEach((l) => pedidoPorProducto.set(l.producto.id, (pedidoPorProducto.get(l.producto.id) || 0) + l.cantidad));
-        // NO se rechaza el pedido por falta de existencias: queda "en revisión" y administración confirma si consigue las cantidades
-        // en 1 o pocos días, o ajusta los renglones. Hasta entonces no hay cuenta por cobrar ni retención (el cliente no paga nada aún).
-        const faltantes = [...pedidoPorProducto].filter(([id, unidades]) => porId.get(id).inventarioAuditado && (Number(porId.get(id).stockAlmacen) || 0) < unidades).map(([id]) => porId.get(id));
-        const enRevision = faltantes.length > 0;
+        // Bloquea todos los hermanos de cada grupo pedido con "cualquierMarca"
+        const hermanosPorGrupo = new Map();
+        const gruposMeta = new Map();
+        if (idsGrupos.length) {
+            const [hermanos, gruposRows] = await Promise.all([
+                Producto.findAll({ where: { grupoEquivalenciaId: { [Op.in]: idsGrupos } }, transaction: t, lock: t.LOCK.UPDATE }),
+                GrupoEquivalencia.findAll({ where: { id: { [Op.in]: idsGrupos } }, attributes: ['id', 'nombre'], transaction: t }),
+            ]);
+            for (const g of gruposRows) gruposMeta.set(g.id, g);
+            for (const h of hermanos) {
+                if (!hermanosPorGrupo.has(h.grupoEquivalenciaId)) hermanosPorGrupo.set(h.grupoEquivalenciaId, []);
+                hermanosPorGrupo.get(h.grupoEquivalenciaId).push(h);
+            }
+        }
 
         // La tarifa (Precio 6 o 7) la fija administración en el perfil del cliente; el servidor cobra con ella, no con lo que mande el navegador
         const clienteTarifa = await Cliente.findByPk(clienteId, { attributes: ['tarifaPrecio'], transaction: t });
         const tarifa = clienteTarifa?.tarifaPrecio || 'precio6';
+
+        // Valida disponibilidad, precios uniformes (para cualquierMarca) y traducciones a UNIDADES
+        const lineas = [...solicitudes.values()].map((s) => {
+            if (s.cualquierMarca) {
+                const disponibles = (hermanosPorGrupo.get(s.grupoEquivalenciaId) || []).filter((h) => !estaEnFalla(h));
+                const nombreGrupo = gruposMeta.get(s.grupoEquivalenciaId)?.nombre || `Grupo #${s.grupoEquivalenciaId}`;
+                if (!disponibles.length) {
+                    throw new ErrorNegocio(`"${nombreGrupo}" está agotado temporalmente (todas sus marcas están en falla).`, 409);
+                }
+                const precios = disponibles.map((h) => precioParaCliente(h, tarifa));
+                const minP = Math.min(...precios);
+                const maxP = Math.max(...precios);
+                const ivas = [...new Set(disponibles.map((h) => Number(h.porcentajeIva) || 0))];
+                const bases = [...new Set(disponibles.map((h) => h.presentacion || 'unidad'))];
+                if (Math.abs(maxP - minP) >= 0.001 || ivas.length > 1 || bases.length > 1) {
+                    throw new ErrorNegocio(`"${nombreGrupo}" tiene marcas con distinto precio o condición: actualiza tu carrito y elige una marca específica.`, 409);
+                }
+                // Producto representativo: prioriza el que tenga mayor stock disponible
+                const representante = [...disponibles].sort((a, b) => (Number(b.stockAlmacen) || 0) - (Number(a.stockAlmacen) || 0))[0];
+                const presentacion = presentacionDe(representante, s.presentacion);
+                if (!presentacion) throw new ErrorNegocio(`"${nombreGrupo}" no se ofrece en esa presentación para cualquier marca.`, 409);
+                if (s.presentacion === 'CAJA') {
+                    const uCaja = Number(representante.unidadesPorCaja) || 0;
+                    if (!disponibles.every((h) => (Number(h.unidadesPorCaja) || 0) === uCaja)) {
+                        throw new ErrorNegocio(`Las marcas de "${nombreGrupo}" tienen cajas de distinto tamaño: elige una marca específica para pedir por caja.`, 409);
+                    }
+                }
+                if (s.presentacion === 'BULTO') {
+                    const uBulto = Number(representante.unidadesPorBulto) || 0;
+                    if (!disponibles.every((h) => (Number(h.unidadesPorBulto) || 0) === uBulto)) {
+                        throw new ErrorNegocio(`Las marcas de "${nombreGrupo}" tienen bultos de distinto tamaño: elige una marca específica para pedir por bulto.`, 409);
+                    }
+                }
+                const unidades = s.cantidad * presentacion.unidades;
+                if (unidades > MAX_CANTIDAD * 100) throw new ErrorNegocio(`La cantidad de "${nombreGrupo}" es demasiado grande`);
+                return {
+                    producto: representante,
+                    cualquierMarca: true,
+                    grupoEquivalenciaId: s.grupoEquivalenciaId,
+                    disponiblesGrupo: disponibles,
+                    nombreEtiqueta: nombreGrupo,
+                    presentacion,
+                    cantidadPresentacion: s.cantidad,
+                    cantidad: unidades,
+                };
+            }
+
+            const producto = porId.get(s.productoId);
+            if (estaEnFalla(producto)) {
+                throw new ErrorNegocio(`"${producto.nombre}" está agotado temporalmente (en falla) y no se puede pedir.`, 409);
+            }
+            const presentacion = presentacionDe(producto, s.presentacion);
+            if (!presentacion) throw new ErrorNegocio(`"${producto.nombre}" ya no se ofrece en esa presentación. Actualiza tu carrito.`, 409);
+            const unidades = s.cantidad * presentacion.unidades;
+            if (unidades > MAX_CANTIDAD * 100) throw new ErrorNegocio(`La cantidad de "${producto.nombre}" es demasiado grande`);
+            return {
+                producto,
+                cualquierMarca: false,
+                grupoEquivalenciaId: producto.grupoEquivalenciaId || null,
+                disponiblesGrupo: null,
+                nombreEtiqueta: producto.nombre,
+                presentacion,
+                cantidadPresentacion: s.cantidad,
+                cantidad: unidades,
+            };
+        });
+
+        // La existencia se comprueba por producto (específico) o por la suma del grupo (cualquierMarca).
+        // Solo manda a revisión si el stock relevante es auditado y no alcanza.
+        const pedidoPorProducto = new Map();
+        const pedidoPorGrupo = new Map();
+        lineas.forEach((l) => {
+            if (l.cualquierMarca) {
+                pedidoPorGrupo.set(l.grupoEquivalenciaId, (pedidoPorGrupo.get(l.grupoEquivalenciaId) || 0) + l.cantidad);
+            } else {
+                pedidoPorProducto.set(l.producto.id, (pedidoPorProducto.get(l.producto.id) || 0) + l.cantidad);
+            }
+        });
+        const faltantes = [];
+        for (const [id, unidades] of pedidoPorProducto) {
+            const p = porId.get(id);
+            if (p.inventarioAuditado && (Number(p.stockAlmacen) || 0) < unidades) faltantes.push(p);
+        }
+        for (const [gid, unidades] of pedidoPorGrupo) {
+            const disponibles = (hermanosPorGrupo.get(gid) || []).filter((h) => !estaEnFalla(h));
+            const todosAuditados = disponibles.length > 0 && disponibles.every((h) => Boolean(h.inventarioAuditado));
+            const sumStock = disponibles.reduce((acc, h) => acc + (Number(h.stockAlmacen) || 0), 0);
+            if (todosAuditados && sumStock < unidades) {
+                faltantes.push({ nombre: gruposMeta.get(gid)?.nombre || `Grupo #${gid}` });
+            }
+        }
+        const enRevision = faltantes.length > 0;
+
         const sinPrecio = lineas.filter(({ producto }) => !(precioParaCliente(producto, tarifa) > 0));
-        if (sinPrecio.length) throw new ErrorNegocio(`Sin precio asignado: ${sinPrecio.map(({ producto }) => producto.nombre).join(', ')}`, 409);
+        if (sinPrecio.length) throw new ErrorNegocio(`Sin precio asignado: ${sinPrecio.map((l) => l.nombreEtiqueta).join(', ')}`, 409);
 
         const factura = calcularFactura({
             renglones: lineas.map(({ producto, cantidad }) => {
@@ -183,11 +295,13 @@ export async function POST(request) {
         }
 
         for (let i = 0; i < lineas.length; i++) {
-            const { producto, presentacion, cantidadPresentacion } = lineas[i];
+            const { producto, presentacion, cantidadPresentacion, cualquierMarca, grupoEquivalenciaId } = lineas[i];
             const renglon = factura.renglones[i];
             await VentaDetalle.create({
                 ventaId: venta.id,
                 productoId: producto.id,
+                grupoEquivalenciaId: grupoEquivalenciaId || null,
+                cualquierMarca: Boolean(cualquierMarca),
                 isFicticio: false,
                 aplicaIva: renglon.aplicaIva,
                 afectaInventario: true,

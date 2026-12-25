@@ -31,6 +31,9 @@ import { asegurarColumnasEmpaqueNotas, analizarEmpaqueConNotas, registrarSnapsho
 import { marcarDiferencialPendiente } from '../../_lib/diferencialPendiente';
 import { emitirRealtime } from '../../_lib/realtime';
 import { normalizarAgenciaEnvio } from '@/app/constants/agencias';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
+import { aplicarDescuentoVentaProducto, registrarAuditoriaLog } from '@/app/api/inventario/_estadoStock';
+import { invalidarCacheCatalogoPublico } from '@/app/api/productos/_cachePublico';
 
 // Error de reglas de logística (permisos, estados) con su código HTTP
 class ErrorLogistica extends Error {
@@ -44,13 +47,86 @@ const ACCIONES_VENDEDOR = ['TOMAR_EMPAQUE', 'FIRMAR_EMPAQUE', 'ACTUALIZAR_BULTOS
 // las entregas en el momento (sitio) y las ventas web (ONLINE) ya descontaron al venderse.
 async function ejecutarEmpaque(venta, t, empacadorId, analisis = null) {
     const cambioPorDet = new Map((analisis?.cambios || []).map((c) => [c.detalleId, c]));
+    const logsAuditoria = [];
+
     if (venta.tipoVenta !== 'ONLINE' && venta.tipoEntrega !== 'sitio') {
+        const empaqueItems = await db.VentaEmpaqueItem.findAll({ where: { ventaId: venta.id }, transaction: t });
+        const empaquePorDet = new Map(empaqueItems.map((ei) => [ei.ventaDetalleId, ei]));
         const cantPorProducto = new Map();
+        const repartoPorDetalle = new Map();
+
+        // Precarga de hermanos para ítems "cualquierMarca" sin reparto explícito (atajo de administración EMPACAR)
+        const gruposSinReparto = [...new Set(
+            venta.detalles
+                .filter((d) => !d.isFicticio && d.afectaInventario !== false && d.cualquierMarca && d.grupoEquivalenciaId && !empaquePorDet.get(d.id)?.repartoMarcas?.length)
+                .map((d) => Number(d.grupoEquivalenciaId))
+        )];
+        const hermanosPorGrupo = new Map();
+        if (gruposSinReparto.length) {
+            const hRows = await Producto.findAll({
+                where: { grupoEquivalenciaId: gruposSinReparto },
+                transaction: t,
+                lock: t.LOCK.UPDATE,
+            });
+            for (const h of hRows) {
+                if (!hermanosPorGrupo.has(h.grupoEquivalenciaId)) hermanosPorGrupo.set(h.grupoEquivalenciaId, []);
+                hermanosPorGrupo.get(h.grupoEquivalenciaId).push(h);
+            }
+        }
+
+        const conseguidoAfuera = venta.revisionStock === 'RESUELTA';
+        const sumar = (pid, c) => {
+            if (!pid || c <= 0) return;
+            cantPorProducto.set(Number(pid), (cantPorProducto.get(Number(pid)) || 0) + Number(c));
+        };
+
         for (const item of venta.detalles) {
             if (item.isFicticio || item.afectaInventario === false || !item.productoId) continue;
             const cantEfectiva = cambioPorDet.has(item.id) ? cambioPorDet.get(item.id).restante : Number(item.cantidad);
             if (cantEfectiva <= 0) continue;
-            cantPorProducto.set(item.productoId, (cantPorProducto.get(item.productoId) || 0) + cantEfectiva);
+
+            if (item.cualquierMarca && item.grupoEquivalenciaId) {
+                const rep = empaquePorDet.get(item.id)?.repartoMarcas;
+                if (Array.isArray(rep) && rep.length > 0) {
+                    const repLimpio = rep.map((r) => ({ productoId: Number(r.productoId), cantidad: Number(r.cantidad) || 0 })).filter((r) => r.productoId > 0 && r.cantidad > 0);
+                    repartoPorDetalle.set(item.id, repLimpio);
+                    for (const r of repLimpio) sumar(r.productoId, r.cantidad);
+                    continue;
+                }
+                // Reparto automático si se empacó con atajo directo de administración
+                const disponibles = (hermanosPorGrupo.get(Number(item.grupoEquivalenciaId)) || []).filter((h) => !estaEnFalla(h));
+                if (!disponibles.length) {
+                    if (conseguidoAfuera) { sumar(item.productoId, cantEfectiva); continue; }
+                    throw new ErrorLogistica('Todas las marcas de este grupo están en falla (stock 0)', 409);
+                }
+                let restante = cantEfectiva;
+                const asignado = [];
+                const auditados = disponibles.filter((h) => h.inventarioAuditado).sort((a, b) => (Number(b.stockAlmacen) || 0) - (Number(a.stockAlmacen) || 0));
+                const pendientes = disponibles.filter((h) => !h.inventarioAuditado);
+                for (const h of auditados) {
+                    if (restante <= 0) break;
+                    const yaReservado = cantPorProducto.get(h.id) || 0;
+                    const libre = Math.max(0, (Number(h.stockAlmacen) || 0) - yaReservado);
+                    const tomar = Math.min(restante, libre);
+                    if (tomar > 0) { asignado.push({ productoId: h.id, cantidad: tomar }); sumar(h.id, tomar); restante -= tomar; }
+                }
+                if (restante > 0 && pendientes.length > 0) {
+                    asignado.push({ productoId: pendientes[0].id, cantidad: restante });
+                    sumar(pendientes[0].id, restante);
+                    restante = 0;
+                }
+                if (restante > 0) {
+                    if (!conseguidoAfuera) {
+                        throw new ErrorLogistica(`Sin existencia suficiente en el grupo (faltan ${restante} unidades)`, 409);
+                    }
+                    asignado.push({ productoId: disponibles[0].id, cantidad: restante });
+                    sumar(disponibles[0].id, restante);
+                }
+                repartoPorDetalle.set(item.id, asignado);
+                continue;
+            }
+
+            sumar(item.productoId, cantEfectiva);
         }
 
         if (cantPorProducto.size > 0) {
@@ -60,28 +136,63 @@ async function ejecutarEmpaque(venta, t, empacadorId, analisis = null) {
                 lock: t.LOCK.UPDATE,
             });
             const prodMap = new Map(productos.map((p) => [p.id, p]));
-            const conseguidoAfuera = venta.revisionStock === 'RESUELTA';
             const guardados = [];
 
             for (const [productoId, cantTotal] of cantPorProducto.entries()) {
                 const productoDB = prodMap.get(productoId);
                 if (!productoDB) continue;
-                // Producto sin auditar (naranja): su stock aún no es confiable, así que NO se mueve ni se exige existencia; solo se suma lo vendido.
-                // Cuando se audita (verde), el stock ya corregido sí se descuenta al empacar.
-                if (!productoDB.inventarioAuditado) {
-                    productoDB.nroVentas = (Number(productoDB.nroVentas) || 0) + cantTotal;
-                    guardados.push(productoDB.save({ fields: ['nroVentas'], transaction: t }));
-                    continue;
-                }
-                const stock = Number(productoDB.stockAlmacen) || 0;
-                if (stock < cantTotal && !conseguidoAfuera) {
-                    throw new ErrorLogistica(`Sin existencia suficiente de "${productoDB.nombre}" (hay ${stock}, se necesitan ${cantTotal})`, 409);
-                }
-                productoDB.stockAlmacen = stock - Math.min(stock, cantTotal);
-                productoDB.nroVentas = (Number(productoDB.nroVentas) || 0) + cantTotal;
-                guardados.push(productoDB.save({ fields: ['stockAlmacen', 'nroVentas'], transaction: t }));
+                const resDesc = aplicarDescuentoVentaProducto({
+                    producto: productoDB,
+                    cantidad: cantTotal,
+                    permitirParcial: conseguidoAfuera,
+                    nota: `Agotado al empacar ${venta.numeroDocumento}`,
+                    usuarioId: Number(empacadorId) || null,
+                });
+                if (!resDesc.ok) throw new ErrorLogistica(resDesc.error, 409);
+                if (resDesc.log) logsAuditoria.push(resDesc.log);
+                guardados.push(productoDB.save({ transaction: t }));
             }
             if (guardados.length) await Promise.all(guardados);
+            if (logsAuditoria.length) await registrarAuditoriaLog(logsAuditoria, t);
+
+            // Actualiza SalidasInventario para renglones repartidos entre marcas reales del grupo
+            for (const item of venta.detalles) {
+                const rep = repartoPorDetalle.get(item.id);
+                if (!rep || !rep.length) continue;
+                const existente = await SalidaInventario.findOne({
+                    where: { ventaId: venta.id, productoId: item.productoId, estado: 'Pendiente' },
+                    transaction: t,
+                });
+                const primero = rep[0];
+                const p0 = prodMap.get(primero.productoId);
+                if (existente) {
+                    await existente.update({
+                        productoId: primero.productoId,
+                        cantidad: primero.cantidad,
+                        costoAlMomento: Number(p0?.costoUsd) || 0,
+                        estado: 'Empacada',
+                        despachadoPorId: Number(empacadorId) || null,
+                        justificacion: `Pedido B2B ${venta.numeroDocumento} (marca elegida al empacar)`,
+                    }, { transaction: t });
+                } else {
+                    await SalidaInventario.create({
+                        ventaId: venta.id, productoId: primero.productoId, cantidad: primero.cantidad,
+                        costoAlMomento: Number(p0?.costoUsd) || 0, estado: 'Empacada',
+                        despachadoPorId: Number(empacadorId) || null, solicitadoPorId: venta.vendedorId || null,
+                        justificacion: `Pedido B2B ${venta.numeroDocumento} (marca elegida al empacar)`,
+                    }, { transaction: t });
+                }
+                for (let idx = 1; idx < rep.length; idx++) {
+                    const r = rep[idx];
+                    const pr = prodMap.get(r.productoId);
+                    await SalidaInventario.create({
+                        ventaId: venta.id, productoId: r.productoId, cantidad: r.cantidad,
+                        costoAlMomento: Number(pr?.costoUsd) || 0, estado: 'Empacada',
+                        despachadoPorId: Number(empacadorId) || null, solicitadoPorId: venta.vendedorId || null,
+                        justificacion: `Pedido B2B ${venta.numeroDocumento} (reparto grupo al empacar)`,
+                    }, { transaction: t });
+                }
+            }
         }
     }
     await SalidaInventario.update(
@@ -144,12 +255,20 @@ export async function GET(request, { params }) {
                 {
                     model: VentaDetalle,
                     as: 'detalles',
-                    include: [{
-                        model: Producto,
-                        as: 'producto',
-                        attributes: ['nombre', 'codigo', 'imagen', 'stockAlmacen', 'porcentajeIva'],
-                        include: [{ model: Marca, as: 'marca', attributes: ['nombre', 'imagen'] }, {model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['nombre', 'imagen']}]
-                    }]
+                    include: [
+                        {
+                            model: Producto,
+                            as: 'producto',
+                            attributes: ['nombre', 'codigo', 'imagen', 'stockAlmacen', 'porcentajeIva', 'grupoEquivalenciaId'],
+                            include: [{ model: Marca, as: 'marca', attributes: ['nombre', 'imagen'] }, {model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['id', 'nombre', 'imagen']}]
+                        },
+                        {
+                            model: GrupoEquivalencia,
+                            as: 'grupoEquivalencia',
+                            attributes: ['id', 'nombre', 'imagen'],
+                            required: false,
+                        },
+                    ]
                 },
                 { model: Cliente, as: 'cliente', attributes: ['id', 'nombre', 'identificacion', 'direccion', 'telefono'] },
                 { model: RetencionIva, as: 'retenciones' },
@@ -217,7 +336,26 @@ export async function GET(request, { params }) {
         const aprobacionPendiente = venta.tipoDocumento === 'FACTURA' && await estaPorAprobar('VENTA', venta.id);
         const puedeAprobarla = aprobacionPendiente && await puedeAprobar(acceso.sesion);
         const empaqueNc = await analizarEmpaqueConNotas(venta.id);
-        return NextResponse.json({ ...venta.toJSON(), ...(vendedorExterno ? { vendedorExterno } : {}), puedeCorregir, aprobacionPendiente, puedeAprobar: puedeAprobarla, empaqueNc });
+        const ventaJson = venta.toJSON();
+        const gruposIds = [...new Set((ventaJson.detalles || []).map((d) => Number(d.grupoEquivalenciaId || d.producto?.grupoEquivalenciaId)).filter(Boolean))];
+        if (gruposIds.length) {
+            const hermanos = await Producto.findAll({
+                where: { grupoEquivalenciaId: gruposIds },
+                attributes: ['grupoEquivalenciaId', 'stockAlmacen', 'enFalla', 'inventarioAuditado'],
+                raw: true,
+            });
+            const stockPorGrupo = new Map();
+            for (const h of hermanos) {
+                const gid = Number(h.grupoEquivalenciaId);
+                const s = estaEnFalla(h) ? 0 : (Number(h.stockAlmacen) || 0);
+                stockPorGrupo.set(gid, (stockPorGrupo.get(gid) || 0) + s);
+            }
+            ventaJson.detalles = ventaJson.detalles.map((d) => {
+                const gid = Number(d.grupoEquivalenciaId || d.producto?.grupoEquivalenciaId);
+                return gid ? { ...d, stockGrupo: stockPorGrupo.get(gid) ?? 0 } : d;
+            });
+        }
+        return NextResponse.json({ ...ventaJson, ...(vendedorExterno ? { vendedorExterno } : {}), puedeCorregir, aprobacionPendiente, puedeAprobar: puedeAprobarla, empaqueNc });
     } catch (error) {
         console.error('Error obteniendo detalle de venta:', error);
         return NextResponse.json({ error: 'Error interno del servidor', detalle: error.message }, { status: 500 });
@@ -437,6 +575,7 @@ export async function PUT(request, { params }) {
                 registrarSnapshotEmpaque(venta, t, analisis),
             ]);
             await t.commit();
+            invalidarCacheCatalogoPublico();
 
             const snapshotVenta = {
                 id: venta.id,
@@ -521,6 +660,7 @@ export async function PUT(request, { params }) {
             await registrarSnapshotEmpaque(venta, t);
 
             await t.commit();
+            invalidarCacheCatalogoPublico();
             await emitirRealtime('empaque:cambio', { motivo: 'empacado', ventaId: venta.id });
             await avisosDeEmpaque(venta);
             return NextResponse.json({ success: true, message: 'Caja armada, personal asignado y stock descontado' });

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Op, fn, col } from 'sequelize';
 import { Categoria, Marca, GrupoEquivalencia, Producto } from '@/models';
 import { requerirStaff, puedeEditarInventario } from '../_lib';
+import { cargarGrupos } from '../_grupos';
 
 // Cuántos productos usan cada categoría / marca / grupo (una consulta agrupada por campo)
 const conteo = async (Modelo, campo) => {
@@ -32,11 +33,25 @@ export async function GET() {
             puedeEditarInventario(sesion),
         ]);
 
+        const gruposInfo = grupos.length ? await cargarGrupos(grupos.map((g) => g.id)) : new Map();
         const nombreCategoria = new Map(categorias.map((c) => [c.id, c.nombre]));
         return NextResponse.json({
             categorias: categorias.map((c) => ({ ...c, nProductos: porCategoria.get(c.id) || 0, nGrupos: gruposPorCategoria.get(c.id) || 0 })),
             marcas: marcas.map((m) => ({ ...m, nProductos: porMarca.get(m.id) || 0 })),
-            grupos: grupos.map((g) => ({ ...g, categoria: nombreCategoria.get(g.categoriaId) || null, nProductos: porGrupo.get(g.id) || 0 })),
+            grupos: grupos.map((g) => {
+                const info = gruposInfo.get(g.id);
+                return {
+                    ...g,
+                    categoria: nombreCategoria.get(g.categoriaId) || null,
+                    nProductos: porGrupo.get(g.id) || 0,
+                    stockTotal: info?.stockTotal ?? 0,
+                    estadoAuditoria: info?.estadoAuditoria || 'pendiente',
+                    parcial: Boolean(info?.parcial),
+                    nAuditados: info?.nAuditados ?? 0,
+                    nFalla: info?.nFalla ?? 0,
+                    nPendientes: info?.nPendientes ?? 0,
+                };
+            }),
             permisos: { editar: puedeEditar },
         });
     } catch (err) {

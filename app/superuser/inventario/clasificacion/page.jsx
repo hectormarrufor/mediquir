@@ -12,6 +12,7 @@ import { IconAlertCircle, IconArrowLeft, IconCategory, IconEdit, IconLink, IconP
 import ModalBorrar from './_components/ModalBorrar';
 import ModalFormulario from './_components/ModalFormulario';
 import { useVolver } from '@/app/helpers/useVolver';
+import { ETIQUETA_AUDITORIA, COLOR_AUDITORIA } from '@/app/constants/estadoInventario';
 
 // Marcas, categorías y grupos de equivalencia en un solo lugar (antes marcas y grupos tenían cada uno su pantalla suelta,
 // sin enlace en ningún menú, y las categorías no tenían ninguna). Se llega desde Inventario y desde la hoja de productos.
@@ -135,6 +136,12 @@ function Clasificacion() {
             { titulo: 'Imagen', w: 64, celda: foto },
             { titulo: 'Grupo', celda: (x) => <Text fw={600}>{x.nombre}</Text> },
             { titulo: 'Categoría', celda: (x) => <Text size="sm" c={x.categoria ? undefined : 'red'}>{x.categoria || 'Sin categoría'}</Text> },
+            { titulo: 'Stock total', ta: 'center', w: 100, celda: (x) => <Text size="sm" fw={800} c={x.estadoAuditoria === 'falla' ? 'red.7' : 'navy.9'}>{x.stockTotal ?? 0}</Text> },
+            { titulo: 'Estado', ta: 'center', w: 130, celda: (x) => (
+                <Badge size="xs" color={COLOR_AUDITORIA[x.estadoAuditoria] || 'orange'} variant={x.estadoAuditoria === 'falla' ? 'filled' : 'light'} tt="none">
+                    {x.parcial ? `Parcial ${(x.nAuditados || 0) + (x.nFalla || 0)}/${x.nProductos}` : (ETIQUETA_AUDITORIA[x.estadoAuditoria] || 'Sin auditar')}
+                </Badge>
+            ) },
             { titulo: 'Stock mínimo', ta: 'center', w: 110, celda: (x) => <Text size="sm" fw={700} c="teal.8">{x.stockMinimoGlobal}</Text> },
             { titulo: 'Productos', ta: 'center', w: 100, celda: celdaProductos },
         ],

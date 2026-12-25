@@ -3,6 +3,8 @@ import { Op } from 'sequelize';
 import { GrupoEquivalencia, Marca, Producto } from '@/models';
 import { preciosBase, precioUnitario } from '@/app/constants/facturacion';
 import { rolDe } from '@/app/constants/roles';
+import { estaEnFalla, estadoAuditoriaProducto } from '@/app/constants/estadoInventario';
+import { cargarGrupos } from '../../inventario/_grupos';
 import { requerirStaff } from '../../inventario/_lib';
 import { puedeCambiarPrecios, historialDisponible } from '../../_lib/preciosAcceso';
 
@@ -25,25 +27,35 @@ export async function GET(request) {
         }
         const filas = await Producto.findAll({
             where,
-            attributes: ['id', 'codigo', 'nombre', 'presentacion', 'unidadesPorCaja', 'stockAlmacen', 'stockMinimo', 'porcentajeIva', 'precio6', 'precio7', 'porcentajeDescuento', 'costoUsd', 'imagen'],
+            attributes: ['id', 'codigo', 'nombre', 'presentacion', 'unidadesPorCaja', 'stockAlmacen', 'stockMinimo', 'porcentajeIva', 'precio6', 'precio7', 'porcentajeDescuento', 'costoUsd', 'imagen', 'grupoEquivalenciaId', 'inventarioAuditado', 'enFalla'],
             include: [
                 { model: Marca, as: 'marca', attributes: ['nombre', 'imagen'] },
-                { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['imagen'] },
+                { model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['id', 'nombre', 'imagen'] },
             ],
             order: [['nombre', 'ASC']],
             limit: LIMITE,
         });
+        const grupoIds = [...new Set(filas.map((p) => p.grupoEquivalenciaId).filter(Boolean))];
+        const gruposMap = grupoIds.length ? await cargarGrupos(grupoIds) : new Map();
         const productos = filas.map((p) => {
             const j = p.toJSON();
             const b = preciosBase(j, { sinCosto: true }); // el precio faltante nunca se rellena con el costo
             const real = (v) => Number(v) > 0;
             const p7Final = b.descuento > 0 ? b.p7 - b.p7 * (b.descuento / 100) : b.p7;
-            const stock = Math.floor(Number(j.stockAlmacen) || 0);
+            const enFalla = estaEnFalla(j);
+            const estAud = estadoAuditoriaProducto(j);
+            const stock = enFalla ? 0 : Math.floor(Number(j.stockAlmacen) || 0);
+            const gInfo = j.grupoEquivalenciaId ? gruposMap.get(j.grupoEquivalenciaId) : null;
             return {
                 id: j.id, codigo: j.codigo, nombre: j.nombre, marca: j.marca?.nombre || null,
                 // la foto del producto, o la de su grupo de equivalencia, o la de la marca (la misma prioridad de la tienda)
                 imagen: j.imagen || null, grupoEquivalencia: j.grupoEquivalencia ? { imagen: j.grupoEquivalencia.imagen } : null, marcaImagen: j.marca?.imagen || null, presentacion: j.presentacion, unidadesPorCaja: j.unidadesPorCaja,
-                stock, bajo: stock > 0 && stock <= (Number(j.stockMinimo) || 0), porcentajeIva: Number(j.porcentajeIva) || 0, descuento: b.descuento,
+                stock, bajo: !enFalla && stock > 0 && stock <= (Number(j.stockMinimo) || 0),
+                enFalla,
+                estadoAuditoria: estAud,
+                grupoNombre: j.grupoEquivalencia?.nombre || null,
+                stockGrupo: gInfo ? gInfo.stockTotal : null,
+                porcentajeIva: Number(j.porcentajeIva) || 0, descuento: b.descuento,
                 precio7: real(j.precio7) ? precioUnitario(p7Final) : null, // con la oferta aplicada, como lo cobra el POS
                 precio7Lista: real(j.precio7) ? precioUnitario(b.p7) : null,
                 precio6: real(j.precio6) ? precioUnitario(b.p6) : null,

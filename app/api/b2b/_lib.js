@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import { Abono, CuentaPorCobrar, Venta, VentaDetalle, Producto, Marca } from '@/models';
+import { Abono, CuentaPorCobrar, GrupoEquivalencia, Venta, VentaDetalle, Producto, Marca } from '@/models';
 import { aDolares } from '@/app/constants/facturacion';
 import { fechaCaracas } from '@/app/constants/hora';
 
@@ -115,11 +115,16 @@ export async function ventasDelCliente(clienteId, { where = {}, extraInclude = [
 export const INCLUDE_DETALLES = {
     model: VentaDetalle,
     as: 'detalles',
-    attributes: ['id', 'cantidad', 'precioUnitario', 'subtotal', 'aplicaIva', 'isFicticio', 'nombreFicticio', 'presentacionPedida', 'cantidadPresentacion', 'unidadesPorPresentacion'],
-    include: [{
-        model: Producto, as: 'producto', attributes: ['id', 'nombre', 'codigo', 'imagen', 'presentacion', 'unidadesPorCaja'],
-        include: [{ model: Marca, as: 'marca', attributes: ['nombre', 'imagen'] }],
-    }],
+    attributes: ['id', 'cantidad', 'precioUnitario', 'subtotal', 'aplicaIva', 'isFicticio', 'nombreFicticio', 'presentacionPedida', 'cantidadPresentacion', 'unidadesPorPresentacion', 'grupoEquivalenciaId', 'cualquierMarca'],
+    include: [
+        {
+            model: Producto, as: 'producto', attributes: ['id', 'nombre', 'codigo', 'imagen', 'presentacion', 'unidadesPorCaja'],
+            include: [{ model: Marca, as: 'marca', attributes: ['nombre', 'imagen'] }],
+        },
+        {
+            model: GrupoEquivalencia, as: 'grupoEquivalencia', attributes: ['id', 'nombre', 'imagen'], required: false,
+        },
+    ],
 };
 
 export { Op };

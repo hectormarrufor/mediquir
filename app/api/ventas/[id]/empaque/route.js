@@ -7,9 +7,10 @@ import { leerEfectosPendientes } from '@/app/api/_lib/aprobacion';
 import { aplicarLote } from '@/app/api/inventario/productos/_lote';
 import { nivelMayor, textoEntrega } from '@/app/constants/presentaciones';
 import {
-    buscarVentaParaEmpaque, buscarDetalleParaEmpaque, codigosDelRenglon, faltanPresentaciones,
+    buscarVentaParaEmpaque, buscarDetalleParaEmpaque, cargarHermanosDisponiblesGrupo, codigosDelRenglon, faltanPresentaciones,
     entregaDeDetalle, evaluarCodigo, imagenDe, nombreDe, modoVerificacion, opcionesDeMarca, registrarError,
 } from '../../_empaque';
+import { codigoCoincide } from '@/app/constants/presentaciones';
 import { asegurarColumnasEmpaqueNotas, analizarEmpaqueConNotas, detalleEfectivo } from '@/app/api/_lib/empaqueNotas';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
 
@@ -86,11 +87,18 @@ export async function GET(request, { params }) {
             }
             const dEf = !venta.empacadoAt ? detalleEfectivo(d, cantEfectiva) : d;
             const r = porDetalle.get(d.id);
-            const modo = modoVerificacion(dEf);
+            const modo = d.cualquierMarca ? 'grupo' : modoVerificacion(dEf);
             const entrega = entregaDeDetalle(dEf);
+            const hermanosGrupo = d.cualquierMarca && d.grupoEquivalenciaId
+                ? (await cargarHermanosDisponiblesGrupo(d.grupoEquivalenciaId)).map(({ codigos, ...pub }) => pub)
+                : null;
             items.push({
                 detalleId: d.id,
-                productoCodigo: d.producto?.codigo || null,
+                cualquierMarca: Boolean(d.cualquierMarca),
+                grupoEquivalenciaId: d.grupoEquivalenciaId || null,
+                hermanosGrupo,
+                repartoMarcas: r?.repartoMarcas || null,
+                productoCodigo: d.cualquierMarca ? null : (d.producto?.codigo || null),
                 // Solo para el personal: si el stock de este producto ya se auditó (verde) o no (naranja: no mueve stock)
                 inventarioAuditado: Boolean(d.producto?.inventarioAuditado),
                 faltanPresentaciones: faltanPresentaciones(d),
@@ -99,9 +107,11 @@ export async function GET(request, { params }) {
                     caja: { unidades: d.producto.unidadesPorCaja || null, codigo: d.producto.codigoBarrasCaja || null },
                     bulto: { cajas: d.producto.cajasPorBulto || null, unidades: d.producto.unidadesPorBulto > 1 ? d.producto.unidadesPorBulto : null, codigo: d.producto.codigoBarrasBulto || null },
                 } : null,
-                nombre: nombreDe(d),
-                marca: d.producto?.marca?.nombre || null,
-                imagen: imagenDe(d.producto),
+                nombre: d.cualquierMarca && d.grupoEquivalencia?.nombre ? d.grupoEquivalencia.nombre : nombreDe(d),
+                marca: d.cualquierMarca ? null : (d.producto?.marca?.nombre || null),
+                imagen: d.cualquierMarca && d.grupoEquivalencia?.imagen
+                    ? imagenDe({ imagen: d.grupoEquivalencia.imagen })
+                    : imagenDe(d.producto),
                 cantidadPedida: !venta.empacadoAt ? cantEfectiva : Number(d.cantidad),
                 cantidadOriginal: c?.original ?? Number(d.cantidad),
                 acreditadoCxc: c?.acreditadoCxc ?? 0,
@@ -177,6 +187,26 @@ export async function POST(request, { params }) {
             }
             if (cantEfectiva <= 0) {
                 return NextResponse.json({ error: 'Este producto fue retirado del pedido por una nota de crédito' }, { status: 409 });
+            }
+
+            if (detalle.cualquierMarca && detalle.grupoEquivalenciaId) {
+                const hermanos = await cargarHermanosDisponiblesGrupo(detalle.grupoEquivalenciaId);
+                const match = hermanos.find((h) => Object.values(h.codigos || {}).some((c) => c && codigoCoincide(c, codigo, Boolean(escaneado))));
+                if (!match) {
+                    return NextResponse.json({
+                        aceptado: false,
+                        productoOk: false,
+                        alerta: { tipo: 'error', titulo: 'NO PERTENECE AL GRUPO', detalle: 'Ese código no coincide con ninguna marca disponible de este grupo de equivalencia.' },
+                    });
+                }
+                return NextResponse.json({
+                    aceptado: true,
+                    productoOk: true,
+                    hermanoId: match.id,
+                    hermanoNombre: match.nombre,
+                    marca: match.marca,
+                    alerta: { tipo: 'ok', titulo: 'MARCA VÁLIDA DEL GRUPO', detalle: `${match.marca || match.nombre} (disp: ${match.stockAlmacen})` },
+                });
             }
 
             const ev = evaluarCodigo(detalleEf, codigo, Boolean(escaneado));
@@ -280,13 +310,34 @@ export async function POST(request, { params }) {
         if (reg.estado === 'NOVEDAD') throw new ErrorEmpaque('Este producto tiene una novedad reportada: espera a que administración la resuelva', 409);
 
         // 1) ¿Es el producto correcto?
-        const modo = modoVerificacion(detalleEf);
+        const modo = detalle.cualquierMarca ? 'grupo' : modoVerificacion(detalleEf);
         let metodo = 'manual';
         let coincide = true;
         let nivelVerificado = null;
         const entrega = entregaDeDetalle(detalleEf);
         let alerta = null;
-        if (modo === 'codigo') {
+        let repartoNormalizado = null;
+        if (modo === 'grupo') {
+            const hermanos = await cargarHermanosDisponiblesGrupo(detalle.grupoEquivalenciaId, t);
+            const porIdH = new Map(hermanos.map((h) => [h.id, h]));
+            const rep = Array.isArray(body.repartoMarcas) ? body.repartoMarcas : [];
+            if (!rep.length) throw new ErrorEmpaque('Selecciona al menos una marca disponible del grupo para empacar.');
+            const acumuladoH = new Map();
+            for (const entry of rep) {
+                const pid = Number(entry?.productoId);
+                const c = Number(entry?.cantidad);
+                const h = porIdH.get(pid);
+                if (!h) throw new ErrorEmpaque('Alguna marca elegida no está disponible en este grupo (o está en falla).', 400);
+                if (!Number.isInteger(c) || c < 1) throw new ErrorEmpaque(`Cantidad inválida para "${h.nombre}" (entero mayor a 0).`, 400);
+                acumuladoH.set(pid, (acumuladoH.get(pid) || 0) + c);
+            }
+            repartoNormalizado = [...acumuladoH.entries()].map(([productoId, cantidadH]) => {
+                const h = porIdH.get(productoId);
+                return { productoId, nombre: h.nombre, marca: h.marca || null, cantidad: cantidadH };
+            });
+            metodo = escaneado ? 'escaneo' : 'marca';
+            coincide = true;
+        } else if (modo === 'codigo') {
             const ev = evaluarCodigo(detalleEf, codigo, Boolean(escaneado));
             alerta = ev.alerta;
             if (!ev.productoOk) await registrarError({ venta, detalle: detalleEf, empacadorId: yo, tipo: 'PRODUCTO', codigo }, t);
@@ -313,7 +364,11 @@ export async function POST(request, { params }) {
         const pedida = cantEfectiva;
         let cant;
         let coincideCantidad;
-        if (empacado && typeof empacado === 'object') {
+        if (repartoNormalizado) {
+            cant = repartoNormalizado.reduce((acc, r) => acc + r.cantidad, 0);
+            coincideCantidad = cant === pedida;
+            reg.repartoMarcas = repartoNormalizado;
+        } else if (empacado && typeof empacado === 'object') {
             const conteo = { BULTO: empacado.bultos, CAJA: empacado.cajas, UNIDAD: empacado.sueltas };
             for (const [nivel, v] of Object.entries(conteo)) {
                 const n = Number(v ?? 0);
@@ -394,6 +449,7 @@ export async function POST(request, { params }) {
                 sueltasEmpacadas: reg.sueltasEmpacadas ?? null,
                 nivelVerificado: reg.nivelVerificado || null,
                 metodo: reg.metodo || null,
+                repartoMarcas: reg.repartoMarcas || null,
                 observacion: reg.observacion || null,
                 verificadoAt: reg.verificadoAt,
             },

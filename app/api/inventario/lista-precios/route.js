@@ -5,6 +5,7 @@ import { leerParametros, construirWhere } from '../productos/_consulta';
 import { crearXlsxListaPrecios } from '@/app/api/_lib/xlsxListaPrecios';
 import { NOTA_IVA, presentacionDe } from '@/app/superuser/inventario/productos/_lib/listaPreciosPdf';
 import { montoRenglon } from '@/app/constants/facturacion';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
 
 const ETIQUETAS = { 6: 'Precio 6 (Mayor)', 7: 'Precio 7 (Detal)' };
 const num = (v) => (v === null || v === undefined ? null : Number(v));
@@ -24,11 +25,12 @@ export async function GET(request) {
         const precio = params.get('precio') === '6' ? 6 : 7;
         const campo = precio === 6 ? 'precio6' : 'precio7';
         const soloConStock = params.get('conStock') === '1';
+        const excluirFallas = params.get('excluirFallas') === '1';
         const incluirSinPrecio = params.get('sinPrecio') === '1';
         const where = params.get('filtros') === '1' ? construirWhere(leerParametros(params)) : {};
 
         const productos = await Producto.findAll({
-            attributes: ['id', 'codigo', 'nombre', 'imagen', 'presentacion', 'unidadesPorCaja', 'stockAlmacen', 'precio6', 'precio7', 'porcentajeIva'],
+            attributes: ['id', 'codigo', 'nombre', 'imagen', 'presentacion', 'unidadesPorCaja', 'stockAlmacen', 'precio6', 'precio7', 'porcentajeIva', 'enFalla', 'inventarioAuditado'],
             include: [
                 { model: Categoria, as: 'categoria', attributes: ['nombre'] },
                 { model: Marca, as: 'marca', attributes: ['nombre', 'imagen'] },
@@ -40,12 +42,15 @@ export async function GET(request) {
 
         let omitidosSinPrecio = 0;
         let omitidosSinStock = 0;
+        let omitidosFalla = 0;
         const filas = [];
 
         productos.forEach((p) => {
             const j = p.toJSON();
             const valor = num(j[campo]);
-            if (soloConStock && !(num(j.stockAlmacen) > 0)) { omitidosSinStock += 1; return; }
+            const enFalla = estaEnFalla(j);
+            if (excluirFallas && enFalla) { omitidosFalla += 1; return; }
+            if (soloConStock && (enFalla || !(num(j.stockAlmacen) > 0))) { omitidosSinStock += 1; return; }
             if (!incluirSinPrecio && !(valor > 0)) { omitidosSinPrecio += 1; return; }
 
             // Jerarquía de la imagen: producto -> grupo de equivalencia -> marca
@@ -100,6 +105,7 @@ export async function GET(request) {
             total: filas.length,
             omitidosSinPrecio,
             omitidosSinStock,
+            omitidosFalla,
             filas,
         });
     } catch (err) {

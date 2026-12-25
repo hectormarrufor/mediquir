@@ -45,10 +45,14 @@ export async function GET(request, { params }) {
             lineaDeTiempo: lineaDeTiempo(venta),
             detalles: venta.detalles.map((d) => ({
                 id: d.id,
-                nombre: d.isFicticio ? d.nombreFicticio : d.producto?.nombre,
-                codigo: d.producto?.codigo || null,
-                imagen: d.producto?.imagen || null,
-                marca: d.producto?.marca || null,
+                nombre: d.cualquierMarca && d.grupoEquivalencia?.nombre
+                    ? d.grupoEquivalencia.nombre
+                    : (d.isFicticio ? d.nombreFicticio : d.producto?.nombre),
+                codigo: d.cualquierMarca ? null : (d.producto?.codigo || null),
+                imagen: d.cualquierMarca ? (d.grupoEquivalencia?.imagen || d.producto?.imagen || null) : (d.producto?.imagen || null),
+                marca: d.cualquierMarca ? null : (d.producto?.marca || null),
+                cualquierMarca: Boolean(d.cualquierMarca),
+                grupoEquivalencia: d.grupoEquivalencia ? { id: d.grupoEquivalencia.id, nombre: d.grupoEquivalencia.nombre } : null,
                 cantidad: Number(d.cantidad),
                 // Lo que pidió: p. ej. 2 cajas de 100 (cantidad ya viene en unidades). Nulo en pedidos anteriores.
                 presentacion: d.presentacionPedida || null,
