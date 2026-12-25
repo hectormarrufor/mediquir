@@ -23,6 +23,7 @@ import { retencionCompra } from '@/app/constants/facturacion';
 import PrecioVisual from '../ui/PrecioVisual';
 import { useAuth } from '@/hooks/useAuth';
 import { buscarProductos } from '@/app/helpers/busquedaProductos';
+import { estadoAuditoriaProducto, ETIQUETA_AUDITORIA, COLOR_AUDITORIA } from '@/app/constants/estadoInventario';
 
 const BORRADOR_COMPRA = 'mediquir:borrador-compra';
 import { fechaCaracas } from '@/app/constants/hora';
@@ -33,13 +34,22 @@ import { PreguntarNumero, useNumeracion } from '@/app/superuser/_components/Nume
 const MAX_LISTA = 60; // renderizar el catálogo completo (600+ productos) en cada cambio del formulario era lo que volvía lenta la pantalla
 
 const FilaProducto = memo(function FilaProducto({ prod, isMobile, onAgregar }) {
+    const est = estadoAuditoriaProducto(prod);
     return (
-        <Paper p="sm" withBorder radius="sm" style={{ cursor: 'pointer' }} onClick={() => onAgregar(prod)}>
+        <Paper p="sm" withBorder radius="sm" style={{ cursor: 'pointer', borderLeft: `3px solid var(--mantine-color-${COLOR_AUDITORIA[est]}-6)` }} onClick={() => onAgregar(prod)}>
             <Group justify="space-between" wrap="nowrap">
                 <Box style={{ minWidth: 0, flex: 1 }}>
-                    <Text fw={600} size={isMobile ? 'sm' : 'md'} lineClamp={isMobile ? 2 : 1}>{prod.nombre}</Text>
+                    <Group gap={6} wrap="nowrap" align="center">
+                        <Text fw={600} size={isMobile ? 'sm' : 'md'} lineClamp={isMobile ? 2 : 1}>{prod.nombre}</Text>
+                        <Badge size="xs" color={COLOR_AUDITORIA[est]} variant={est === 'falla' ? 'filled' : 'light'} tt="none" style={{ flexShrink: 0 }}>
+                            {est === 'falla' ? 'En falla (0)' : ETIQUETA_AUDITORIA[est]}
+                        </Badge>
+                    </Group>
                     {prod.marca?.nombre && <Text size={isMobile ? 'xs' : 'sm'} fw={700} c="grape.7">Marca: {prod.marca.nombre}</Text>}
-                    <Text size={isMobile ? 'xs' : 'sm'} c="dimmed">SKU: {prod.codigo} | Stock: {prod.stockAlmacen}</Text>
+                    <Text size={isMobile ? 'xs' : 'sm'} c="dimmed">
+                        SKU: {prod.codigo} | Stock: {prod.stockAlmacen}
+                        {est === 'falla' && <Text span c="teal.7" fw={600}> · Al registrar esta compra pasa a Auditado (verde)</Text>}
+                    </Text>
                 </Box>
                 {prod.costoUsd !== undefined && (
                     <Badge color="blue" size={isMobile ? 'md' : 'lg'} variant="light" tt="none" style={{ flexShrink: 0 }}>
@@ -1325,9 +1335,16 @@ export default function CompraModal({ opened, onClose, tasaBcv = 1, iniciarComoG
                                                     <Text size="sm" c="dimmed">SKU: {sim.codigo}</Text>
                                                 </Table.Td>
                                                 <Table.Td ta="center">
-                                                    <Badge size="lg" variant="outline" color="blue">
-                                                        Existía: {sim.stockActual} | Entran: +{sim.cantidadComprada}
-                                                    </Badge>
+                                                    <Stack gap={4} align="center">
+                                                        <Badge size="lg" variant="outline" color="blue">
+                                                            Existía: {sim.stockActual} | Entran: +{sim.cantidadComprada}
+                                                        </Badge>
+                                                        {sim.estabaEnFalla && (
+                                                            <Badge size="sm" color="teal" variant="filled" tt="none">
+                                                                Pasa de En falla a Auditado (verde)
+                                                            </Badge>
+                                                        )}
+                                                    </Stack>
                                                 </Table.Td>
                                                 {!soloRegistro && <>
                                                 <Table.Td ta="center">

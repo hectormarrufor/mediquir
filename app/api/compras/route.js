@@ -15,6 +15,9 @@ import { buscarCompraDuplicada } from '../_lib/compraDuplicada';
 import { CONFIG_FISCAL } from '@/app/constants/empresa';
 import { datosProveedor, rifRepetido } from '../proveedores/_datos';
 import { esSinRif } from '@/app/constants/identificacion';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
+import { aplicarEntradaCompraProducto, registrarAuditoriaLog } from '@/app/api/inventario/_estadoStock';
+import { invalidarCacheCatalogoPublico } from '@/app/api/productos/_cachePublico';
 const { RetencionIva, Proveedor, Producto, EntradaInventario, FacturaCompra, CategoriaFinanciera, MovimientoFinanciero, CuentaPorPagar, User, Empleado } = db;
 
 class ErrorCompra extends Error {
@@ -193,7 +196,8 @@ export async function POST(request) {
             const producto = productosPorId.get(prodId);
             if (!producto) continue;
 
-            const stockActual = Number(producto.stockAlmacen) || 0;
+            const estabaEnFalla = estaEnFalla(producto);
+            const stockActual = estabaEnFalla ? 0 : (Number(producto.stockAlmacen) || 0);
             const costoActual = Number(producto.costoUsd) || 0;
             const cantidadComprada = Number(item.cantidad) || 0;
             const precioCompraUsd = precioUsdDe(item);
@@ -240,6 +244,7 @@ export async function POST(request) {
                 codigo: producto.codigo,
                 stockActual,
                 cantidadComprada,
+                estabaEnFalla,
                 costoActual: Number(costoActual.toFixed(5)),
                 nuevoCostoPonderado: Number(nuevoCostoPonderado.toFixed(5)), // el costo por unidad se guarda con 5 decimales
                 porcentajeAumento: Number(porcentajeAumento.toFixed(2)),
@@ -352,6 +357,8 @@ export async function POST(request) {
                 (idsProductos.length ? await Producto.findAll({ where: { id: idsProductos }, transaction: t }) : []).map((p) => [p.id, p])
             );
             const entradas = [];
+            const logsAuditoria = [];
+            const usuarioAccionId = registradoPorId || acceso.sesion?.id || null;
             for (const item of lineas) {
                 const pId = Number(item.productoId || item.id);
                 const sim = simPorId.get(pId);
@@ -360,7 +367,13 @@ export async function POST(request) {
                 const producto = productosTx.get(pId);
                 if (!producto) continue;
 
-                producto.stockAlmacen = Number(producto.stockAlmacen || 0) + Number(item.cantidad);
+                const logAud = aplicarEntradaCompraProducto({
+                    producto,
+                    cantidad: Number(item.cantidad),
+                    usuarioId: usuarioAccionId,
+                    nota: `Reactivado por compra ${tipoDocumento} Nro: ${numeroDocumento} (+${Number(item.cantidad)})`,
+                });
+                if (logAud) logsAuditoria.push(logAud);
                 producto.costoUsd = sim.nuevoCostoPonderado;
 
                 // Si el usuario aceptó el cambio para este ítem específico
@@ -384,6 +397,7 @@ export async function POST(request) {
                 });
             }
             if (entradas.length) await EntradaInventario.bulkCreate(entradas, { transaction: t });
+            if (logsAuditoria.length) await registrarAuditoriaLog(logsAuditoria, t);
 
             const montoGastoNeto = exacto(Number(totalFinal) - (Number(montoRetencion) || 0));
 
@@ -420,6 +434,7 @@ export async function POST(request) {
             }
 
             await t.commit();
+            invalidarCacheCatalogoPublico();
             await emitirRealtime('compras:cambio', { motivo: 'compra_creada' });
             await emitirRealtime('inventario:cambio', { motivo: 'compra_creada' });
 

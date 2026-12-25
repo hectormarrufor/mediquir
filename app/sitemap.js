@@ -1,5 +1,6 @@
 import { Categoria, Producto } from '@/models';
 import { SITIO, rutaCategoria, rutaProducto } from '@/app/lib/seo';
+import { whereNoEnFalla } from '@/app/api/inventario/_estadoStock';
 
 export const dynamic = 'force-dynamic'; // se arma con los productos de ese momento; Google lo pide pocas veces
 
@@ -12,7 +13,7 @@ export default async function sitemap() {
     try {
         const [categorias, productos] = await Promise.all([
             Categoria.findAll({ attributes: ['id', 'nombre'] }),
-            Producto.findAll({ attributes: ['id', 'nombre', 'updatedAt'] }),
+            Producto.findAll({ where: whereNoEnFalla(), attributes: ['id', 'nombre', 'updatedAt'] }),
         ]);
         return [
             ...base,

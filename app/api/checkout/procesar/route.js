@@ -11,6 +11,9 @@ import { presentacionDe } from '@/app/constants/presentaciones';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { inicioDiaCaracas } from '@/app/constants/hora';
 import { conciliarPagoTienda, TOLERANCIA_BS } from '../../_lib/pagoTienda';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
+import { aplicarDescuentoVentaProducto, registrarAuditoriaLog } from '@/app/api/inventario/_estadoStock';
+import { invalidarCacheCatalogoPublico } from '@/app/api/productos/_cachePublico';
 
 class ErrorNegocio extends Error {}
 
@@ -132,6 +135,7 @@ export async function POST(req) {
             if (!productoBD) {
                 productoBD = await Producto.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
                 if (!productoBD) throw new ErrorNegocio('Un producto del carrito ya no existe');
+                if (estaEnFalla(productoBD)) throw new ErrorNegocio(`"${productoBD.nombre}" está agotado temporalmente y no está disponible para compra.`);
                 productosPorId.set(id, productoBD);
             }
             // La presentación pedida (unidad o caja) se valida contra la ficha: solo se guarda si la cantidad cuadra con lo que trae
@@ -163,7 +167,10 @@ export async function POST(req) {
             const renglon = factura.renglones[i];
             const yaPedido = (acumulado.get(productoBD.id) || 0) + renglon.cantidad;
             acumulado.set(productoBD.id, yaPedido);
-            if ((Number(productoBD.stockAlmacen) || 0) < yaPedido) {
+            if (estaEnFalla(productoBD)) {
+                throw new ErrorNegocio(`"${productoBD.nombre}" está agotado temporalmente y no está disponible para compra.`);
+            }
+            if (productoBD.inventarioAuditado && (Number(productoBD.stockAlmacen) || 0) < yaPedido) {
                 throw new ErrorNegocio(`Inventario insuficiente para el producto: ${productoBD.nombre}`);
             }
             detallesVentaData.push({
@@ -178,13 +185,18 @@ export async function POST(req) {
                 afectaInventario: true,
             });
         });
+        const logsAuditoria = [];
         for (let i = 0; i < lineas.length; i++) {
-            lineas[i].productoBD.stockAlmacen = Number(lineas[i].productoBD.stockAlmacen) - factura.renglones[i].cantidad;
-            // Más vendidos de la tienda: Productos.nroVentas cuenta las unidades vendidas. Antes la venta online no lo sumaba (solo el punto de venta
-            // y el empaque del mayor), así que lo que más se vendía por la web nunca aparecía en "los más vendidos".
-            lineas[i].productoBD.nroVentas = (Number(lineas[i].productoBD.nroVentas) || 0) + factura.renglones[i].cantidad;
+            const resDesc = aplicarDescuentoVentaProducto({
+                producto: lineas[i].productoBD,
+                cantidad: factura.renglones[i].cantidad,
+                nota: 'Agotado por compra web',
+            });
+            if (!resDesc.ok) throw new ErrorNegocio(resDesc.error);
+            if (resDesc.log) logsAuditoria.push(resDesc.log);
             await lineas[i].productoBD.save({ transaction });
         }
+        if (logsAuditoria.length) await registrarAuditoriaLog(logsAuditoria, transaction);
 
         const subtotalCalculado = factura.subtotal;
         const totalFinalCalculado = factura.totalFinal;
@@ -300,6 +312,7 @@ export async function POST(req) {
         if (pagoEncontrado) await conciliarPagoTienda({ venta: nuevaVenta, pago: pagoEncontrado, origen: 'CHECKOUT', transaction });
 
         await transaction.commit();
+        invalidarCacheCatalogoPublico();
         await emitirRealtime('ventas:cambio', { motivo: 'web_creada', ventaId: nuevaVenta.id, afectaCxc: true });
         if (pagoEncontrado || porVerificar) {
             await emitirRealtime('pagos:cambio', { motivo: 'web_pago', ventaId: nuevaVenta.id });

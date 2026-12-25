@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { Categoria, Producto } from '@/models';
+import { Op } from 'sequelize';
 import { precioVentaWeb } from '@/app/constants/facturacion';
+import { whereNoEnFalla } from '@/app/api/inventario/_estadoStock';
 import { SITIO, absoluta, idDeSlug, recortar, rutaCategoria, rutaProducto, urlImagen } from '@/app/lib/seo';
 import estilos from '@/app/components/seo/seo.module.css';
 
@@ -15,7 +17,7 @@ async function cargar(slug) {
         const categoria = await Categoria.findByPk(id, { attributes: ['id', 'nombre'] });
         if (!categoria) return null;
         const productos = await Producto.findAll({
-            where: { categoriaId: id }, order: [['nombre', 'ASC']], limit: 400,
+            where: { categoriaId: id, stockAlmacen: { [Op.gt]: 0 }, ...whereNoEnFalla() }, order: [['nombre', 'ASC']], limit: 400,
             attributes: ['id', 'nombre', 'imagen', 'precio7', 'costoUsd', 'porcentajeDescuento', 'stockAlmacen'],
         });
         return { categoria, productos };

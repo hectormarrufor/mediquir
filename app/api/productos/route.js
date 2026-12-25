@@ -6,14 +6,14 @@ import { emitirRealtime } from '@/app/api/_lib/realtime';
 import { precioVentaWeb, preciosBase, precioUnitario } from '@/app/constants/facturacion';
 import { rolDe } from '@/app/constants/roles';
 import { resolverEmpaque } from '@/app/constants/inventarioCampos';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
+import { getCachePublico, setCachePublico, invalidarCacheCatalogoPublico } from './_cachePublico';
 
 // =======================================================================
 // GET: Listar todo el inventario con sus relaciones completas
 // =======================================================================
-// Catálogo público en memoria por 30 s: evita repetir la consulta pesada (600+ productos con relaciones) por cada visitante.
+// Catálogo público en memoria por 30 s (compartido vía _cachePublico.js para invalidación desde otras rutas).
 // Solo la versión pública se guarda; la de personal (con costos) siempre se calcula en el momento.
-const TTL_PUBLICO_MS = 30_000;
-let cachePublico = { t: 0, datos: null };
 
 export async function GET(request) {
     const fresco = new URL(request.url).searchParams.get('fresh') === '1'; // el chequeo previo al pago pide datos al instante
@@ -21,8 +21,11 @@ export async function GET(request) {
         const { sesion, error: noEsStaff } = await requerirStaff();
         const esPublico = Boolean(noEsStaff || !sesion);
         const esVend = !esPublico && rolDe(sesion) === 'vendedor';
-        if (esPublico && !fresco && cachePublico.datos && Date.now() - cachePublico.t < TTL_PUBLICO_MS) {
-            return NextResponse.json(cachePublico.datos, { status: 200, headers: { 'Cache-Control': 'private, max-age=0' } });
+        if (esPublico && !fresco) {
+            const cacheado = getCachePublico();
+            if (cacheado) {
+                return NextResponse.json(cacheado, { status: 200, headers: { 'Cache-Control': 'private, max-age=0' } });
+            }
         }
 
         const productos = await Producto.findAll({
@@ -37,6 +40,17 @@ export async function GET(request) {
         });
         
 
+        // Stock sumado por grupo de equivalencia para staff (POS / consulta / compras)
+        const stockGrupoMap = new Map();
+        if (!esPublico) {
+            for (const p of productos) {
+                const gid = p.grupoEquivalenciaId;
+                if (!gid) continue;
+                const s = estaEnFalla(p) ? 0 : (Number(p.stockAlmacen) || 0);
+                stockGrupoMap.set(gid, (stockGrupoMap.get(gid) || 0) + s);
+            }
+        }
+
         // Un vendedor ve precios de venta ya resueltos pero nunca el costo (los faltantes se completan aquí, en el servidor)
         if (esVend) {
             const paraVendedor = productos.map((p) => {
@@ -44,29 +58,52 @@ export async function GET(request) {
                 // Ni el costo ni cuánto se vende cada producto (nroVentas): con las unidades y el precio se calcularía el total de ventas, que solo ven los administradores
                 const { costoUsd, nroVentas, ...resto } = j;
                 const b = preciosBase(j, { sinCosto: true });
-                return { ...resto, precio6: precioUnitario(b.p6), precio7: precioUnitario(b.p7) };
+                return {
+                    ...resto,
+                    precio6: precioUnitario(b.p6),
+                    precio7: precioUnitario(b.p7),
+                    enFalla: estaEnFalla(j),
+                    inventarioAuditado: Boolean(j.inventarioAuditado),
+                    stockGrupo: j.grupoEquivalenciaId ? (stockGrupoMap.get(j.grupoEquivalenciaId) ?? 0) : null,
+                };
             });
             return NextResponse.json(paraVendedor, { status: 200, headers: { 'Cache-Control': 'private, max-age=0' } });
         }
 
         // El catálogo es público (landing), pero costos y precio mayor son solo del personal.
         if (esPublico) {
+            const disponibles = productos.filter((p) => !estaEnFalla(p));
             // "Más vendidos" solo necesita el ORDEN: se entrega un puesto (mayor = más vendido) en vez de las ventas reales
-            const porVentas = [...productos].sort((a, b) => (Number(b.nroVentas) || 0) - (Number(a.nroVentas) || 0));
+            const porVentas = [...disponibles].sort((a, b) => (Number(b.nroVentas) || 0) - (Number(a.nroVentas) || 0));
             const puesto = new Map(porVentas.map((p, i) => [p.id, porVentas.length - i]));
-            const publicos = productos.map((p) => {
+            const publicos = disponibles.map((p) => {
                 const j = p.toJSON();
-                // Internos del negocio que no se publican: costo, precio mayor, stock mínimo (punto de reposición) y cuánto se vende cada producto
-                const { costoUsd, precio6, stockMinimo, nroVentas, inventarioAuditado, inventarioAuditadoAt, inventarioAuditadoPorId, presentacionesVerificadasAt, presentacionesVerificadasPorId, ...resto } = j;
+                // Internos del negocio que no se publican: costo, precio mayor, stock mínimo (punto de reposición), auditoría/fallas y cuánto se vende cada producto
+                const {
+                    costoUsd, precio6, stockMinimo, nroVentas,
+                    inventarioAuditado, inventarioAuditadoAt, inventarioAuditadoPorId,
+                    enFalla, fallaReportadaAt, fallaReportadaPorId,
+                    presentacionesVerificadasAt, presentacionesVerificadasPorId,
+                    ...resto
+                } = j;
                 if (resto.grupoEquivalencia) { const { stockMinimoGlobal, ...grupo } = resto.grupoEquivalencia; resto.grupoEquivalencia = grupo; }
                 resto.nroVentas = puesto.get(j.id);
                 // La landing calcula el precio web con precio7; si falta se le entrega ya resuelto (sin revelar el costo)
                 return { ...resto, precio7: precioVentaWeb({ precio7: j.precio7, costoUsd, porcentajeDescuento: 0 }) };
             }).filter((p) => Number(p.precio7) > 0); // sin precio de venta (recién cargados, sin costo ni precio 7) no salen en la tienda
-            cachePublico = { t: Date.now(), datos: publicos };
+            setCachePublico(publicos);
             return NextResponse.json(publicos, { status: 200, headers: { 'Cache-Control': 'private, max-age=0' } });
         }
-        return NextResponse.json(productos, { status: 200 });
+        const paraAdmin = productos.map((p) => {
+            const j = p.toJSON();
+            return {
+                ...j,
+                enFalla: estaEnFalla(j),
+                inventarioAuditado: Boolean(j.inventarioAuditado),
+                stockGrupo: j.grupoEquivalenciaId ? (stockGrupoMap.get(j.grupoEquivalenciaId) ?? 0) : null,
+            };
+        });
+        return NextResponse.json(paraAdmin, { status: 200 });
     } catch (error) {
         console.error("Error al obtener productos:", error);
         return NextResponse.json({ error: 'Error interno del servidor al cargar inventario' }, { status: 500 });
@@ -136,6 +173,7 @@ export async function POST(req) {
 
         // 4. Si todo salió perfecto, confirmamos (Commit)
         await t.commit();
+        invalidarCacheCatalogoPublico();
         await emitirRealtime('inventario:cambio', { motivo: 'producto_creado', productoId: nuevoProducto.id });
         
         return NextResponse.json({ 

@@ -10,6 +10,8 @@
 import db from '../../../models/index.js';
 import { aBolivares } from '../../constants/facturacion.js';
 import { fechaCaracas } from '../../constants/hora.js';
+import { aplicarDevolucionVentaProducto } from '../inventario/_estadoStock.js';
+import { invalidarCacheCatalogoPublico } from '../productos/_cachePublico.js';
 
 const { CategoriaFinanciera, MovimientoFinanciero, VentaDetalle, Producto, Venta, PagoSms } = db;
 const { Op } = db.Sequelize;
@@ -104,11 +106,21 @@ export async function cancelarPedidoTienda({ venta, estado = 'RECHAZADO', nota =
         const producto = await Producto.findByPk(d.productoId, { transaction: t, lock: t.LOCK.UPDATE });
         if (!producto) continue;
         // stockAlmacen es DECIMAL: llega como texto, hay que convertirlo (sumar texto + número concatenaría)
-        producto.stockAlmacen = Number(producto.stockAlmacen) + Number(d.cantidad);
-        // La venta online sumó nroVentas al hacerse (checkout): al cancelarse se resta. El mayor lo suma al empacar, por eso no se toca aquí.
-        if (venta.tipoVenta === 'ONLINE') producto.nroVentas = Math.max(0, (Number(producto.nroVentas) || 0) - Number(d.cantidad));
+        // Solo devuelve stock si el producto está auditado; si estaba en falla y vuelve > 0 se reactiva a verde.
+        if (venta.tipoVenta === 'ONLINE') {
+            aplicarDevolucionVentaProducto({ producto, cantidad: Number(d.cantidad) });
+        } else if (producto.inventarioAuditado) {
+            const nuevoStock = Number(producto.stockAlmacen) + Number(d.cantidad);
+            producto.stockAlmacen = nuevoStock;
+            if (producto.enFalla && nuevoStock > 0) {
+                producto.enFalla = false;
+                producto.fallaReportadaAt = null;
+                producto.fallaReportadaPorId = null;
+            }
+        }
         await producto.save({ transaction: t });
     }
+    invalidarCacheCatalogoPublico();
     venta.statusDespacho = 'Cancelado';
     venta.statusPago = 'Vencido';
     if (estado) {

@@ -5,6 +5,8 @@ import { requerirStaff } from '@/app/api/inventario/_lib';
 import { resolverEmpaque } from '@/app/constants/inventarioCampos';
 import { borrarBlob } from '@/app/lib/blob';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
+import { calcularEstadoTrasEdicionStock, registrarAuditoriaLog } from '@/app/api/inventario/_estadoStock';
+import { invalidarCacheCatalogoPublico } from '../_cachePublico';
 
 const BLOB = process.env.NEXT_PUBLIC_BLOB_BASE_URL;
 
@@ -38,7 +40,7 @@ export async function GET(req, { params }) {
 
 export async function PUT(req, { params }) {
     // Antes esta ruta no validaba sesión: cualquiera podía cambiar precios. Va ANTES de abrir la transacción.
-    const { error: sinAcceso } = await requerirStaff();
+    const { sesion, error: sinAcceso } = await requerirStaff();
     if (sinAcceso) return sinAcceso;
 
     const t = await sequelize.transaction();
@@ -63,9 +65,42 @@ export async function PUT(req, { params }) {
             Object.assign(productData, resuelto.cambios);
         }
 
+        let logEdicionStock = null;
+        if ('stockAlmacen' in productData) {
+            const stockAnterior = Number(producto.stockAlmacen) || 0;
+            const stockNuevo = Number(productData.stockAlmacen) || 0;
+            if (stockNuevo !== stockAnterior) {
+                const sync = calcularEstadoTrasEdicionStock({ antes: producto, stockNuevo });
+                if (sync.cambio) {
+                    productData.enFalla = sync.enFalla;
+                    productData.inventarioAuditado = sync.inventarioAuditado;
+                    if (!sync.inventarioAuditado) {
+                        productData.inventarioAuditadoAt = null;
+                        productData.inventarioAuditadoPorId = null;
+                    }
+                    productData.fallaReportadaAt = sync.enFalla ? new Date() : null;
+                    productData.fallaReportadaPorId = sync.enFalla ? (Number(sesion?.id) || null) : null;
+                }
+                logEdicionStock = {
+                    productoId: producto.id,
+                    grupoEquivalenciaId: producto.grupoEquivalenciaId || null,
+                    accion: 'EDICION_HOJA',
+                    stockAnterior,
+                    stockNuevo,
+                    auditadoAnterior: Boolean(producto.inventarioAuditado),
+                    auditadoNuevo: Boolean(sync.inventarioAuditado),
+                    enFallaAnterior: Boolean(producto.enFalla),
+                    enFallaNuevo: Boolean(sync.enFalla),
+                    usuarioId: Number(sesion?.id) || null,
+                    nota: sync.nota || 'Stock editado desde ficha de producto',
+                };
+            }
+        }
+
         if (Object.keys(productData).length > 0) {
             await producto.update(productData, { transaction: t });
         }
+        if (logEdicionStock) await registrarAuditoriaLog([logEdicionStock], t);
 
         // 2. Sincronizamos las Etiquetas SÓLO si vienen explícitamente en el body
         if (tags !== undefined) {
@@ -88,6 +123,7 @@ export async function PUT(req, { params }) {
         }
 
         await t.commit();
+        invalidarCacheCatalogoPublico();
         await emitirRealtime('inventario:cambio', { motivo: 'producto_editado', productoId: producto.id });
 
         // El nombre del archivo es único (lleva el timestamp): si se reemplazó, la foto anterior queda huérfana en el
@@ -122,6 +158,7 @@ export async function DELETE(req, { params }) {
 
         const imagenProducto = producto.imagen;
         await producto.destroy();
+        invalidarCacheCatalogoPublico();
         await borrarBlob(imagenProducto);
         await emitirRealtime('inventario:cambio', { motivo: 'producto_eliminado', productoId: id });
         return NextResponse.json({ message: 'Producto eliminado' }, { status: 200 });

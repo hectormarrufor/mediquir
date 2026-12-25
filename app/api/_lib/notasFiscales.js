@@ -16,6 +16,8 @@ import { fechaCaracas } from '../../constants/hora.js';
 import { controlAlNacer } from './numeracion.js';
 import { sincronizarLogisticaTrasNota, reconciliarLogisticaTrasAnularNota } from './empaqueNotas.js';
 import { ajustarComisionPorNotaCredito } from './comisionesPago.js';
+import { aplicarDevolucionVentaProducto, aplicarDescuentoVentaProducto, registrarAuditoriaLog } from '../inventario/_estadoStock.js';
+import { invalidarCacheCatalogoPublico } from '../productos/_cachePublico.js';
 
 const {
     sequelize, NotaFiscal, NotaFiscalDetalle, Venta, VentaDetalle, Producto, Abono, CuentaPorCobrar, CuentaPorPagar, Correlativo,
@@ -233,10 +235,10 @@ async function efectosNota({ nota, venta, afectaCxc, transaction: t }) {
                 const producto = await Producto.findByPk(l.productoId, { transaction: t, lock: t.LOCK.UPDATE });
                 if (!producto) continue;
                 // Producto sin auditar: su stock no se movió al vender, así que tampoco se reintegra
-                if (producto.inventarioAuditado) producto.stockAlmacen = Number(producto.stockAlmacen) + l.cantidad;
-                producto.nroVentas = Math.max(0, (Number(producto.nroVentas) || 0) - l.cantidad);
+                aplicarDevolucionVentaProducto({ producto, cantidad: l.cantidad });
                 await producto.save({ transaction: t });
             }
+            invalidarCacheCatalogoPublico();
         }
 
         // 2) Deuda del cliente: la nota se aplica como un abono (no es dinero, es un descuento de la deuda)
@@ -387,16 +389,26 @@ export async function anularNota({ nota, transaction: t }) {
 
         if (nota.tipo === 'CREDITO') {
             if (nota.devuelveInventario) {
+                const logsAuditoria = [];
                 for (const d of detalles.filter((x) => x.productoId)) {
                     const producto = await Producto.findByPk(d.productoId, { transaction: t, lock: t.LOCK.UPDATE });
                     if (!producto) continue;
                     if (producto.inventarioAuditado) {
                         if (Number(producto.stockAlmacen) < d.cantidad) throw new ErrorNota(`No se puede anular: "${d.descripcion}" ya salió del inventario que esta nota había reintegrado`, 409);
-                        producto.stockAlmacen = Number(producto.stockAlmacen) - d.cantidad;
+                        const resDesc = aplicarDescuentoVentaProducto({
+                            producto,
+                            cantidad: Number(d.cantidad),
+                            nota: `Agotado al anular nota de crédito ${nota.numeroDocumento}`,
+                        });
+                        if (!resDesc.ok) throw new ErrorNota(resDesc.error, 409);
+                        if (resDesc.log) logsAuditoria.push(resDesc.log);
+                    } else {
+                        producto.nroVentas = (Number(producto.nroVentas) || 0) + d.cantidad;
                     }
-                    producto.nroVentas = (Number(producto.nroVentas) || 0) + d.cantidad;
                     await producto.save({ transaction: t });
                 }
+                if (logsAuditoria.length) await registrarAuditoriaLog(logsAuditoria, t);
+                invalidarCacheCatalogoPublico();
             }
             if (nota.abonoId) {
                 await Abono.destroy({ where: { id: nota.abonoId }, transaction: t });

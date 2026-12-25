@@ -3,6 +3,8 @@
 import { listarBlob, borrarBlob } from '@/app/lib/blob';
 import db from '../../../models/index.js';
 import { sinEfectosAplicados } from './_sinEfectos.js';
+import { aplicarDevolucionVentaProducto } from '../inventario/_estadoStock.js';
+import { invalidarCacheCatalogoPublico } from '../productos/_cachePublico.js';
 
 const {
     Venta, VentaDetalle, VentaEmpaqueItem, EmpaqueError, Producto, SalidaInventario, MovimientoFinanciero, Abono, CuentaPorCobrar, RetencionIva,
@@ -50,19 +52,34 @@ export async function eliminarVenta({ venta, transaction: t }) {
     }
     let unidadesDevueltas = 0;
     if (salioMercancia) {
+        const empaqueItems = await VentaEmpaqueItem.findAll({
+            where: { ventaId: id },
+            attributes: ['ventaDetalleId', 'repartoMarcas'],
+            transaction: t,
+        });
+        const repartoPorDet = new Map(
+            empaqueItems
+                .filter((ei) => Array.isArray(ei.repartoMarcas) && ei.repartoMarcas.length > 0)
+                .map((ei) => [ei.ventaDetalleId, ei.repartoMarcas])
+        );
         for (const item of detalles) {
             if (item.isFicticio || item.afectaInventario === false || !item.productoId) continue;
-            const reintegrado = Math.min(yaDevuelto.get(item.productoId) || 0, Number(item.cantidad));
-            yaDevuelto.set(item.productoId, (yaDevuelto.get(item.productoId) || 0) - reintegrado);
-            const aDevolver = Number(item.cantidad) - reintegrado;
-            if (aDevolver <= 0) continue;
-            const producto = await Producto.findByPk(item.productoId, { transaction: t, lock: t.LOCK.UPDATE });
-            if (!producto) continue;
-            if (producto.inventarioAuditado) producto.stockAlmacen = Number(producto.stockAlmacen) + aDevolver; // sin auditar no se descontó: no se reintegra
-            producto.nroVentas = Math.max(0, (Number(producto.nroVentas) || 0) - aDevolver);
-            await producto.save({ transaction: t });
-            unidadesDevueltas += aDevolver;
+            const destinoReparto = item.cualquierMarca && repartoPorDet.has(item.id)
+                ? repartoPorDet.get(item.id).map((r) => ({ productoId: Number(r.productoId), cantidad: Number(r.cantidad) || 0 })).filter((r) => r.productoId > 0 && r.cantidad > 0)
+                : [{ productoId: item.productoId, cantidad: Number(item.cantidad) }];
+            for (const dest of destinoReparto) {
+                const reintegrado = Math.min(yaDevuelto.get(dest.productoId) || 0, dest.cantidad);
+                yaDevuelto.set(dest.productoId, (yaDevuelto.get(dest.productoId) || 0) - reintegrado);
+                const aDevolver = dest.cantidad - reintegrado;
+                if (aDevolver <= 0) continue;
+                const producto = await Producto.findByPk(dest.productoId, { transaction: t, lock: t.LOCK.UPDATE });
+                if (!producto) continue;
+                aplicarDevolucionVentaProducto({ producto, cantidad: aDevolver }); // sin auditar no se descontó: no se reintegra
+                await producto.save({ transaction: t });
+                unidadesDevueltas += aDevolver;
+            }
         }
+        invalidarCacheCatalogoPublico();
     }
 
     // ---- Archivos que hay que borrar del Blob (comprobantes de retención y fotos de empaque)

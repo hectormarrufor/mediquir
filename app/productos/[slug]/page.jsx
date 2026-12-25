@@ -3,6 +3,7 @@ import { Categoria, GrupoEquivalencia, Marca, Producto, Tag } from '@/models';
 import { precioVentaWeb } from '@/app/constants/facturacion';
 import { SITIO, absoluta, idDeSlug, recortar, rutaCategoria, rutaProducto, urlImagen } from '@/app/lib/seo';
 import { productoPublico } from '@/app/lib/productoPublico';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
 import FichaProductoTienda from '@/app/components/producto/FichaProducto';
 
 // Ficha pública de cada producto: dirección propia (indexable), datos estructurados para Google y texto con los nombres populares
@@ -52,7 +53,7 @@ export default async function FichaProducto({ params }) {
     if (slug !== rutaProducto(p).split('/').pop()) permanentRedirect(rutaProducto(p)); // una sola dirección por producto
 
     const precio = precioVentaWeb(p);
-    const enStock = Number(p.stockAlmacen) > 0;
+    const enStock = !estaEnFalla(p) && Number(p.stockAlmacen) > 0;
     const img = imagenDe(p);
     const url = absoluta(rutaProducto(p));
 
@@ -69,7 +70,7 @@ export default async function FichaProducto({ params }) {
             limit: 80, order: [['nroVentas', 'DESC']],
         });
         relacionados = candidatos
-            .filter((r) => r.id !== p.id && precioVentaWeb(r) > 0)
+            .filter((r) => r.id !== p.id && !estaEnFalla(r) && precioVentaWeb(r) > 0)
             .map((r) => ({ r, puntos: (p.grupoEquivalenciaId && r.grupoEquivalenciaId === p.grupoEquivalenciaId ? 4 : 0) + (p.marcaId && r.marcaId === p.marcaId ? 2 : 0) + (Number(r.stockAlmacen) > 0 ? 1 : 0) }))
             .sort((a, b) => b.puntos - a.puntos)
             .slice(0, 10)

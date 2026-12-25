@@ -15,6 +15,9 @@ import { tienePuestoAdmin } from '../../constants/roles.js';
 import { asegurarComisionFactura } from './comisionesPago.js';
 import { eliminarVenta } from '../ventas/_eliminar.js';
 import { sinEfectosAplicados, anotarPagoPendiente } from '../ventas/_sinEfectos.js';
+import { estaEnFalla } from '../../constants/estadoInventario.js';
+import { aplicarDescuentoVentaProducto, aplicarDevolucionVentaProducto, registrarAuditoriaLog } from '../inventario/_estadoStock.js';
+import { invalidarCacheCatalogoPublico } from '../productos/_cachePublico.js';
 
 const {
     sequelize, User, Venta, VentaDetalle, Producto, SalidaInventario, MovimientoFinanciero, CategoriaFinanciera, CuentaPorCobrar, Abono, RetencionIva,
@@ -137,10 +140,9 @@ export async function modificarFactura({ venta, condicionPago, diasCredito, meto
         if (detal && !diferida) {
             for (const a of actuales) {
                 if (a.isFicticio || a.afectaInventario === false || !a.productoId) continue;
-                const p = await Producto.findByPk(a.productoId, { transaction: t, lock: t.LOCK.UPDATE });
+                const p = productos.get(Number(a.productoId)) || await Producto.findByPk(a.productoId, { transaction: t, lock: t.LOCK.UPDATE });
                 if (!p) continue;
-                if (p.inventarioAuditado) p.stockAlmacen = Number(p.stockAlmacen) + Number(a.cantidad);
-                p.nroVentas = Math.max(0, (Number(p.nroVentas) || 0) - Number(a.cantidad));
+                aplicarDevolucionVentaProducto({ producto: p, cantidad: Number(a.cantidad) });
                 await p.save({ transaction: t });
             }
         }
@@ -148,6 +150,7 @@ export async function modificarFactura({ venta, condicionPago, diasCredito, meto
         const solicitadoPorId = salidas[0]?.solicitadoPorId || null;
         await SalidaInventario.destroy({ where: { ventaId: venta.id }, transaction: t });
         await VentaDetalle.destroy({ where: { ventaId: venta.id }, transaction: t });
+        const logsAuditoria = [];
         for (let i = 0; i < nuevos.detalles.length; i++) {
             const item = nuevos.detalles[i];
             const r = nuevos.factura.renglones[i];
@@ -161,13 +164,17 @@ export async function modificarFactura({ venta, condicionPago, diasCredito, meto
             }, { transaction: t });
             if (item.isFicticio || item.afectaInventario === false || diferida) continue;
             const p = productos.get(Number(item.productoId));
+            if (estaEnFalla(p)) {
+                throw new ErrorCorreccion(`"${p.nombre}" está en falla (stock 0) y no se puede agregar a la factura`, 409);
+            }
             if (detal) {
-                const stock = Number(p.stockAlmacen) || 0;
-                if (p.inventarioAuditado) {
-                    if (stock < r.cantidad) throw new ErrorCorreccion(`Inventario insuficiente: ${p.nombre} (disponible ${stock})`);
-                    p.stockAlmacen = stock - r.cantidad;
-                }
-                p.nroVentas = (Number(p.nroVentas) || 0) + r.cantidad;
+                const resDesc = aplicarDescuentoVentaProducto({
+                    producto: p,
+                    cantidad: r.cantidad,
+                    nota: `Agotado al corregir ${venta.numeroDocumento}`,
+                });
+                if (!resDesc.ok) throw new ErrorCorreccion(resDesc.error, 409);
+                if (resDesc.log) logsAuditoria.push(resDesc.log);
                 await p.save({ transaction: t });
             }
             await SalidaInventario.create({
@@ -175,6 +182,8 @@ export async function modificarFactura({ venta, condicionPago, diasCredito, meto
                 justificacion: `Venta ${venta.numeroDocumento}`, estado: detal ? 'Entregada' : 'Pendiente', solicitadoPorId,
             }, { transaction: t });
         }
+        if (logsAuditoria.length) await registrarAuditoriaLog(logsAuditoria, t);
+        invalidarCacheCatalogoPublico();
         venta.subtotal = factura.subtotal; venta.montoIva = factura.montoIva; venta.totalFinal = factura.totalFinal;
     }
 

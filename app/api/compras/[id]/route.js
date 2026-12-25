@@ -8,6 +8,7 @@ import { aBolivaresExacto, retencionCompra } from '@/app/constants/facturacion';
 import { exacto } from '@/app/helpers/sinRedondeo';
 import { rolDe } from '@/app/constants/roles';
 import { emitirRealtime } from '@/app/api/_lib/realtime';
+import { invalidarCacheCatalogoPublico } from '@/app/api/productos/_cachePublico';
 const { sequelize, FacturaCompra, EntradaInventario, Producto, MovimientoFinanciero, CuentaPorPagar, Proveedor, RetencionIva, User, Empleado, NotaFiscal, Correlativo } = db;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -351,7 +352,13 @@ export async function DELETE(request, { params }) {
             const producto = await Producto.findByPk(entrada.productoId, { transaction: t });
             if (producto) {
                 // Restamos del stock actual las unidades que habían entrado en esta factura
-                producto.stockAlmacen = Math.max(0, Number(producto.stockAlmacen) - Number(entrada.cantidad));
+                const nuevoStock = Math.max(0, Number(producto.stockAlmacen) - Number(entrada.cantidad));
+                producto.stockAlmacen = nuevoStock;
+                if (producto.inventarioAuditado && nuevoStock <= 0) {
+                    producto.enFalla = true;
+                    producto.fallaReportadaAt = new Date();
+                    producto.fallaReportadaPorId = null;
+                }
                 
                 // Nota sobre costos y precios: 
                 // Revertir matemáticamente un costo ponderado exacto requiere recalcular el estado anterior del inventario. 
@@ -391,6 +398,7 @@ export async function DELETE(request, { params }) {
         await facturaAMatar.destroy({ transaction: t });
 
         await t.commit();
+        invalidarCacheCatalogoPublico();
         await emitirRealtime('compras:cambio', { motivo: 'compra_eliminada', compraId: facturaAMatar.id });
         await emitirRealtime('inventario:cambio', { motivo: 'compra_eliminada' });
 

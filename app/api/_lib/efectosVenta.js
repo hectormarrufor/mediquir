@@ -9,6 +9,9 @@ import { fechaCaracas } from '@/app/constants/hora';
 import { notificarTodos } from '@/app/handlers/notificar';
 import { leerEfectosPendientes, limpiarEfectosPendientes } from './aprobacion';
 import { asegurarComisionFactura } from './comisionesPago';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
+import { aplicarDescuentoVentaProducto, registrarAuditoriaLog } from '@/app/api/inventario/_estadoStock';
+import { invalidarCacheCatalogoPublico } from '@/app/api/productos/_cachePublico';
 
 const { Venta, VentaDetalle, Producto, SalidaInventario, MovimientoFinanciero, CategoriaFinanciera, CuentaPorCobrar } = db;
 
@@ -42,18 +45,24 @@ export async function aplicarEfectosVenta({ ventaId, transaction: t }) {
     // ---- Inventario: entrega en sitio descuenta de inmediato; si requiere empaque (pickup o chofer) deja la salida pendiente y descuenta al empacar
     const detalles = await VentaDetalle.findAll({ where: { ventaId: venta.id }, transaction: t });
     const entregaInmediata = venta.tipoEntrega === 'sitio' || venta.tipoDocumento === 'VENTA_RAPIDA';
+    const logsAuditoria = [];
     for (const d of detalles) {
         if (d.isFicticio || d.afectaInventario === false || !d.productoId) continue;
         const producto = await Producto.findByPk(d.productoId, { transaction: t, lock: t.LOCK.UPDATE });
         if (!producto) continue;
         const cantidad = Number(d.cantidad);
+        if (estaEnFalla(producto)) {
+            throw new ErrorEfectos(`"${producto.nombre}" está en falla (stock 0) y no se puede aprobar.`);
+        }
         if (entregaInmediata) {
-            const stock = Number(producto.stockAlmacen) || 0;
-            if (producto.inventarioAuditado) {
-                if (stock < cantidad) throw new ErrorEfectos(`Inventario insuficiente para aprobar: ${producto.nombre} (disponible ${stock}, la factura pide ${cantidad})`);
-                producto.stockAlmacen = stock - cantidad;
-            }
-            producto.nroVentas = (Number(producto.nroVentas) || 0) + cantidad;
+            const resDesc = aplicarDescuentoVentaProducto({
+                producto,
+                cantidad,
+                nota: `Agotado al aprobar venta ${numero}`,
+                usuarioId: efectos.solicitadoPorId || venta.vendedorId || null,
+            });
+            if (!resDesc.ok) throw new ErrorEfectos(resDesc.error);
+            if (resDesc.log) logsAuditoria.push(resDesc.log);
         }
         await producto.save({ transaction: t });
         await SalidaInventario.create({
@@ -61,6 +70,8 @@ export async function aplicarEfectosVenta({ ventaId, transaction: t }) {
             estado: entregaInmediata ? 'Entregada' : 'Pendiente', solicitadoPorId: efectos.solicitadoPorId || venta.vendedorId || null,
         }, { transaction: t });
     }
+    if (logsAuditoria.length) await registrarAuditoriaLog(logsAuditoria, t);
+    invalidarCacheCatalogoPublico();
 
     // ---- Caja (contado): ingreso propio e IVA que se le debe al SENIAT
     if (venta.condicionPago === 'Contado') {

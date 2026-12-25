@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Producto, Marca, Categoria, GrupoEquivalencia } from '@/models';
 import { Op } from 'sequelize';
 import { precioVentaWeb } from '@/app/constants/facturacion';
+import { whereNoEnFalla } from '@/app/api/inventario/_estadoStock';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,19 +23,19 @@ const publico = (p) => {
 
 export async function GET() {
     try {
-        // 1. Los 10 más vendidos con existencia (desempate: los más recientes)
+        // 1. Los 10 más vendidos con existencia (excluye productos en falla)
         const masVendidos = await Producto.findAll({
             attributes: CAMPOS_PUBLICOS,
-            where: { stockAlmacen: { [Op.gt]: 0 } },
+            where: { stockAlmacen: { [Op.gt]: 0 }, ...whereNoEnFalla() },
             order: [['nroVentas', 'DESC'], ['updatedAt', 'DESC']],
             limit: 10,
             include: INCLUIR,
         });
 
-        // 2. Ofertas: productos con descuento y existencia
+        // 2. Ofertas: productos con descuento y existencia (excluye productos en falla)
         const ofertas = await Producto.findAll({
             attributes: CAMPOS_PUBLICOS,
-            where: { porcentajeDescuento: { [Op.gt]: 0 }, stockAlmacen: { [Op.gt]: 0 } },
+            where: { porcentajeDescuento: { [Op.gt]: 0 }, stockAlmacen: { [Op.gt]: 0 }, ...whereNoEnFalla() },
             order: [['updatedAt', 'DESC']],
             limit: 10,
             include: INCLUIR,

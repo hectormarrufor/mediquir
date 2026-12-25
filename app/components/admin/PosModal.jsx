@@ -35,6 +35,7 @@ import { CONTENIDO_SIN_RELLENO } from '@/app/components/ui/modalMovil';
 import CantidadProductoModal from '@/app/components/ui/CantidadProductoModal';
 import { esSinRif, formatearIdentificacion } from '@/app/constants/identificacion';
 import { accionTrasCerrarOverlay, useOverlayAtras } from '@/app/helpers/navegacionAtras';
+import { estaEnFalla, estadoAuditoriaProducto, ETIQUETA_AUDITORIA, COLOR_AUDITORIA } from '@/app/constants/estadoInventario';
 
 const ImportarPresupuestoIA = dynamic(() => import('./ImportarPresupuestoIA'), { ssr: false });
 
@@ -563,6 +564,13 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
     const [preguntar, setPreguntar] = useState(null); // { producto, clave }
     const pedirProducto = (producto, presentacion = 'UNIDAD') => {
         if (motivoSinAgregar) return notifications.show({ color: 'red', title: 'Antes de agregar productos', message: motivoSinAgregar });
+        if (!esPresupuesto && estaEnFalla(producto)) {
+            return notifications.show({
+                color: 'red',
+                title: 'Producto en falla (stock 0)',
+                message: `"${producto.nombre}" está marcado en falla y no se puede facturar ni vender.`,
+            });
+        }
         if (esPresupuesto || isMobile) setPreguntar({ producto, clave: presentacion });
         else agregarAlCarrito(producto, presentacion);
     };
@@ -1001,9 +1009,24 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
         }
     };
 
+    // Stock total sumado por grupo de equivalencia (solo lectura visual en el selector)
+    const stockPorGrupo = useMemo(() => {
+        const m = new Map();
+        (productos || []).forEach((p) => {
+            const gid = p.grupoEquivalenciaId;
+            if (!gid) return;
+            const s = estaEnFalla(p) ? 0 : (Number(p.stockAlmacen) || 0);
+            m.set(gid, (m.get(gid) || 0) + s);
+        });
+        return m;
+    }, [productos]);
     // La búsqueda difusa recorre todo el catálogo: se calcula solo cuando cambia el texto, no en cada cambio del formulario o del carrito
     const busquedaDiferida = useDeferredValue(busquedaProducto);
-    const productosFiltrados = useMemo(() => buscarProductos(productos, busquedaDiferida).slice(0, 20), [productos, busquedaDiferida]);
+    const productosFiltrados = useMemo(() => {
+        const res = buscarProductos(productos, busquedaDiferida);
+        if (esPresupuesto) return res.slice(0, 20);
+        return [...res].sort((a, b) => Number(estaEnFalla(a)) - Number(estaEnFalla(b))).slice(0, 20);
+    }, [productos, busquedaDiferida, esPresupuesto]);
     // Unidades de cada producto que ya están en el carrito: la lista las marca para que se vea que el toque sirvió
     const unidadesEnCarrito = useMemo(() => {
         const m = new Map();
@@ -1158,9 +1181,13 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
         const info = calcularPrecioInfo(prod, formVenta.values.tipoPrecio);
         const imgFinal = getImageUrl(prod.imagen) || getImageUrl(prod.marca?.imagen);
         const enCarrito = unidadesEnCarrito.get(prod.id) || 0;
-        const stockProd = Number(prod.stockAlmacen) || 0;
+        const enFalla = estaEnFalla(prod);
+        const estAud = estadoAuditoriaProducto(prod);
+        const bloqueadoFalla = enFalla && !esPresupuesto;
+        const stockProd = enFalla ? 0 : (Number(prod.stockAlmacen) || 0);
+        const stockGrupo = prod.grupoEquivalenciaId ? (stockPorGrupo.get(prod.grupoEquivalenciaId) ?? prod.stockGrupo ?? null) : null;
         const botonesPresentacion = presentacionesDe(prod).filter((p) => p.clave !== 'UNIDAD').map((p) => (
-            <Button key={p.clave} size={isMobile ? 'compact-sm' : 'compact-xs'} color="grape" variant="light" onClick={(e) => { e.stopPropagation(); pedirProducto(prod, p.clave); }}>
+            <Button key={p.clave} size={isMobile ? 'compact-sm' : 'compact-xs'} color="grape" variant="light" disabled={bloqueadoFalla} onClick={(e) => { e.stopPropagation(); pedirProducto(prod, p.clave); }}>
                 + {p.etiqueta}
             </Button>
         ));
@@ -1168,7 +1195,12 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
             <Paper
                 key={prod.id} p={compactoPres ? '5px 8px' : (isMobile ? 6 : 'sm')} withBorder radius={isMobile ? 'sm' : 'md'} role="button" tabIndex={0}
                 onClick={() => pedirProducto(prod)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) pedirProducto(prod); }}
-                style={{ cursor: motivoSinAgregar ? 'not-allowed' : 'pointer', opacity: motivoSinAgregar ? 0.6 : 1, ...(enCarrito ? { borderColor: 'var(--mantine-color-blue-4)', background: 'var(--mantine-color-blue-0)' } : {}) }}
+                style={{
+                    cursor: (motivoSinAgregar || bloqueadoFalla) ? 'not-allowed' : 'pointer',
+                    opacity: bloqueadoFalla ? 0.55 : (motivoSinAgregar ? 0.6 : 1),
+                    ...(enFalla ? { borderLeft: '3px solid var(--mantine-color-red-6)', background: 'var(--mantine-color-red-0)' } : {}),
+                    ...(enCarrito ? { borderColor: 'var(--mantine-color-blue-4)', background: 'var(--mantine-color-blue-0)' } : {}),
+                }}
             >
                 <Group wrap="nowrap" justify="space-between" gap={compactoPres ? 6 : (isMobile ? 8 : 'sm')} align="center">
                     <Group wrap="nowrap" gap={compactoPres ? 6 : (isMobile ? 8 : 'sm')} style={{ minWidth: 0, flex: 1 }}>
@@ -1180,15 +1212,21 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
                                 <Text fw={600} fz={compactoPres ? 12.5 : (isMobile ? 13 : 'sm')} lineClamp={2} lh={1.2}>{prod.nombre}</Text>
                                 {info.tieneDescuento && <IconTag size={13} color="#FF6B6B" style={{ flexShrink: 0, marginTop: 2 }} />}
                             </Group>
-                            <Group gap={5} wrap="nowrap" mt={1}>
+                            <Group gap={5} wrap="wrap" mt={1}>
                                 <Text fz={11} c="dimmed" lineClamp={1}>
                                     {prod.codigo}{prod.marca?.nombre ? ` · ${prod.marca.nombre}` : ''}
                                     {compactoPres && (
-                                        <Text span fw={600} c={stockProd > 0 ? 'teal.7' : 'red.6'}>
+                                        <Text span fw={600} c={enFalla ? 'red.7' : (stockProd > 0 ? 'teal.7' : 'red.6')}>
                                             {` · Disp: ${stockProd}`}
                                         </Text>
                                     )}
                                 </Text>
+                                <Badge size="xs" color={COLOR_AUDITORIA[estAud]} variant={enFalla ? 'filled' : 'light'} tt="none" style={{ flexShrink: 0 }}>
+                                    {enFalla ? 'En falla (0)' : ETIQUETA_AUDITORIA[estAud]}
+                                </Badge>
+                                {stockGrupo !== null && (
+                                    <Text fz={10.5} c="dimmed" fw={600}>Grupo: {stockGrupo}</Text>
+                                )}
                                 {enCarrito > 0 && <Badge size="xs" color="blue" variant="filled" tt="none" style={{ flexShrink: 0 }}>{enCarrito} und</Badge>}
                             </Group>
                         </Box>

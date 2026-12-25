@@ -15,6 +15,9 @@ import { fechaCaracas } from '@/app/constants/hora';
 import { presentacionDe } from '@/app/constants/presentaciones';
 import { normalizarAgenciaEnvio } from '@/app/constants/agencias';
 import { emitirRealtime } from '../_lib/realtime';
+import { estaEnFalla } from '@/app/constants/estadoInventario';
+import { aplicarDescuentoVentaProducto, registrarAuditoriaLog } from '@/app/api/inventario/_estadoStock';
+import { invalidarCacheCatalogoPublico } from '@/app/api/productos/_cachePublico';
 
 // Presentación que se pidió ("2 cajas") validada contra la ficha del producto y contra la cantidad en unidades;
 // si algo no cuadra el renglón queda sin presentación (se entrega según el desglose por defecto)
@@ -334,6 +337,7 @@ export async function POST(request) {
         }
 
         // --- 4. DETALLES E INVENTARIO ---
+        const logsAuditoria = [];
         for (let i = 0; i < detalles.length; i++) {
             const item = detalles[i];
             const renglon = factura.renglones[i];
@@ -354,16 +358,24 @@ export async function POST(request) {
 
             if (!afectaInventario || diferir) continue;
             const productoDB = productos.get(Number(item.productoId));
-            const stock = Number(productoDB.stockAlmacen) || 0;
+
+            // Bloquea productos marcados en falla (stock confirmado 0) salvo copia histórica de talonario
+            if (!esTalonario && estaEnFalla(productoDB)) {
+                throw new ErrorNegocio(`"${productoDB.nombre}" está en falla (stock 0) y no se puede facturar ni vender.`, 409);
+            }
 
             // Si la entrega es en el momento (cliente en sitio / venta rápida), descuenta el stock de inmediato;
             // si el cliente o un chofer lo va a buscar después, pasa por empaque y descuenta al armar la caja.
             if (entregaInmediata) {
-                if (productoDB.inventarioAuditado) {
-                    if (stock < renglon.cantidad) throw new ErrorNegocio(`Inventario insuficiente: ${productoDB.nombre} (disponible ${stock})`);
-                    productoDB.stockAlmacen = stock - renglon.cantidad;
-                }
-                productoDB.nroVentas = (Number(productoDB.nroVentas) || 0) + renglon.cantidad;
+                const resDesc = aplicarDescuentoVentaProducto({
+                    producto: productoDB,
+                    cantidad: renglon.cantidad,
+                    permitirParcial: esTalonario,
+                    nota: `Agotado en venta ${numeroDocumento}`,
+                    usuarioId: esVend ? Number(acceso.sesion.id) : (vendedorId || null),
+                });
+                if (!resDesc.ok) throw new ErrorNegocio(resDesc.error, 409);
+                if (resDesc.log) logsAuditoria.push(resDesc.log);
             }
             await productoDB.save({ transaction: t });
 
@@ -377,6 +389,7 @@ export async function POST(request) {
                 solicitadoPorId: esVend ? Number(acceso.sesion.id) : (vendedorId || null),
             }, { transaction: t });
         }
+        if (logsAuditoria.length) await registrarAuditoriaLog(logsAuditoria, t);
 
         // La retención de IVA ya no se calcula sola: se declara por factura al registrar un abono (o desde la venta) cuando el cliente retiene
 
@@ -412,6 +425,7 @@ export async function POST(request) {
         await asegurarComisionFactura({ venta: nuevaVenta, transaction: t });
 
         await t.commit();
+        invalidarCacheCatalogoPublico();
 
         const porAprobar = false;
         const clienteDB = clienteId ? await Cliente.findByPk(clienteId).catch(() => null) : null;

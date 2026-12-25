@@ -22,6 +22,8 @@ import { controlesLibres, reservarControl, ErrorNumeracion } from './numeracion.
 import { recalcularCobro, hoyCaracas } from './retencionesVenta.js';
 import { sincronizarLogisticaTrasNota } from './empaqueNotas.js';
 import { fechaCaracas } from '../../constants/hora.js';
+import { aplicarDevolucionVentaProducto } from '../inventario/_estadoStock.js';
+import { invalidarCacheCatalogoPublico } from '../productos/_cachePublico.js';
 
 const { sequelize, Venta, VentaDetalle, Producto, SalidaInventario, VentaEmpaqueItem, PagoSms, CuentaPorCobrar, Abono, ComisionVenta, RetencionIva, NotaFiscal, Correlativo, Cliente, MovimientoFinanciero, CategoriaFinanciera } = db;
 const { Op } = db.Sequelize;
@@ -209,20 +211,30 @@ export async function anularFacturaDirecta({ venta, motivo, tieneOriginalYCopias
 
     let unidadesDevueltas = 0;
     if (yaSalio(venta)) {
-        const detalles = await VentaDetalle.findAll({ where: { ventaId: venta.id }, transaction: t });
+        const [detalles, empaqueItems] = await Promise.all([
+            VentaDetalle.findAll({ where: { ventaId: venta.id }, transaction: t }),
+            VentaEmpaqueItem.findAll({ where: { ventaId: venta.id }, attributes: ['ventaDetalleId', 'repartoMarcas'], transaction: t }),
+        ]);
+        const repartoPorDet = new Map(
+            empaqueItems
+                .filter((ei) => Array.isArray(ei.repartoMarcas) && ei.repartoMarcas.length > 0)
+                .map((ei) => [ei.ventaDetalleId, ei.repartoMarcas])
+        );
         for (const item of detalles) {
             if (item.isFicticio || item.afectaInventario === false || !item.productoId) continue;
-            const cant = Number(item.cantidad) || 0;
-            if (cant <= 0) continue;
-            const producto = await Producto.findByPk(item.productoId, { transaction: t, lock: t.LOCK.UPDATE });
-            if (!producto) continue;
-            if (producto.inventarioAuditado) {
-                producto.stockAlmacen = Number(producto.stockAlmacen) + cant;
+            const destinoReparto = item.cualquierMarca && repartoPorDet.has(item.id)
+                ? repartoPorDet.get(item.id).map((r) => ({ productoId: Number(r.productoId), cantidad: Number(r.cantidad) || 0 })).filter((r) => r.productoId > 0 && r.cantidad > 0)
+                : [{ productoId: item.productoId, cantidad: Number(item.cantidad) || 0 }];
+            for (const dest of destinoReparto) {
+                if (dest.cantidad <= 0) continue;
+                const producto = await Producto.findByPk(dest.productoId, { transaction: t, lock: t.LOCK.UPDATE });
+                if (!producto) continue;
+                aplicarDevolucionVentaProducto({ producto, cantidad: dest.cantidad });
+                await producto.save({ transaction: t });
+                unidadesDevueltas += dest.cantidad;
             }
-            producto.nroVentas = Math.max(0, (Number(producto.nroVentas) || 0) - cant);
-            await producto.save({ transaction: t });
-            unidadesDevueltas += cant;
         }
+        invalidarCacheCatalogoPublico();
     }
 
     await SalidaInventario.update({ estado: 'Cancelada' }, { where: { ventaId: venta.id }, transaction: t });
