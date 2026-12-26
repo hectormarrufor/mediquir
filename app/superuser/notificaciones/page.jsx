@@ -120,7 +120,7 @@ export default function NotificacionesPage() {
                       </Group>
                     }
                   >
-                    <Text c="dimmed" size="sm" mt={4}>{notif.mensaje}</Text>
+                    <Text c="dimmed" size="sm" mt={4} style={{ whiteSpace: 'pre-line' }}>{notif.mensaje}</Text>
 
                     <Group justify="space-between" mt="xs">
                       <Text size="xs" c="dimmed">{tiempoRelativo(notif)}{notif.fechaHoraCaracas ? ` · ${notif.fechaHoraCaracas}` : ''}</Text>
