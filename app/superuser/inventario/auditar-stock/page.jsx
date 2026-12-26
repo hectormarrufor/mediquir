@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActionIcon, Alert, Badge, Box, Button, Card, Collapse, Divider, Group, Modal, NumberInput,
     Pagination, Paper, Progress, SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table,
@@ -10,12 +10,14 @@ import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-    IconAlertTriangle, IconArrowBackUp, IconArrowLeft, IconCalculator, IconCheck,
-    IconClipboardCheck, IconClock, IconCopy, IconHistory, IconPackageOff, IconScan, IconSearch,
+    IconAdjustments, IconAlertTriangle, IconArrowBackUp, IconArrowLeft, IconCalculator, IconCategory,
+    IconCheck, IconChecks, IconChevronDown, IconChevronUp, IconClipboardCheck, IconClock, IconCopy,
+    IconHistory, IconPackageOff, IconScan, IconSearch,
 } from '@tabler/icons-react';
 import { COLOR_AUDITORIA, ETIQUETA_AUDITORIA } from '@/app/constants/estadoInventario';
 import { useVolver } from '@/app/helpers/useVolver';
 import EscanerCodigo, { escanerDisponible } from '../../ventas/_components/EscanerCodigo';
+import AjusteMermaModal from '../productos/_components/AjusteMermaModal';
 
 const fmtFechaHora = (v) => (v ? new Date(v).toLocaleString('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' }) : '—');
 const FONDO_EST = { falla: '#fff5f5', pendiente: '#fff8ef', auditado: '#ebfbee' };
@@ -29,6 +31,8 @@ const ACCION_LABEL = {
     REVERTIR: { label: 'Reversión', color: 'orange' },
     AGOTADO_VENTA: { label: 'Agotado en venta', color: 'pink' },
     EDICION_HOJA: { label: 'Edición hoja', color: 'blue' },
+    AJUSTE_MERMA: { label: 'Merma / baja', color: 'grape' },
+    AJUSTE_POSITIVO: { label: 'Ajuste (+)', color: 'cyan' },
 };
 
 function CalcEmpaque({ prod, onAplicar }) {
@@ -75,6 +79,17 @@ export default function AuditarStockPage() {
     const [avisosCambio, setAvisosCambio] = useState({}); // prodId -> stockActual
     const [modalFalla, setModalFalla] = useState(null); // { tipo, grupo?, producto? }
     const [notaFalla, setNotaFalla] = useState('');
+    const [verAvanceCat, setVerAvanceCat] = useState(false);
+    const [ajustarProd, setAjustarProd] = useState(null);
+    const inputRefs = useRef({});
+
+    const enfocarInput = (id) => {
+        const el = inputRefs.current[id];
+        if (el) {
+            el.focus();
+            if (typeof el.select === 'function') el.select();
+        }
+    };
 
     const paramsQs = useMemo(() => {
         const sp = new URLSearchParams({ vista });
@@ -182,6 +197,24 @@ export default function AuditarStockPage() {
         await enviarAccion(payload, `g-${grupo.id}`, `${grupo.nombre}: ${llenados.length} marca(s) auditada(s).`, llenados.map((p) => p.id));
     };
 
+    const restoEnCeroYConfirmar = async (grupo, productos) => {
+        const vacios = productos.filter((p) => conteos[p.id] === '' || conteos[p.id] == null);
+        if (!vacios.length) return auditarGrupo(grupo, productos);
+        const nombresVacios = vacios.slice(0, 4).map((p) => p.marca || p.nombre).join(', ');
+        const extra = vacios.length > 4 ? ` y ${vacios.length - 4} más` : '';
+        if (!window.confirm(`Se pondrán en 0 (en falla / rojo) las ${vacios.length} marca(s) sin número (${nombresVacios}${extra}) y se confirmará todo el grupo "${grupo.nombre}".\n\n¿Continuar?`)) return;
+        const payload = {
+            accion: 'AUDITAR_GRUPO',
+            grupoId: grupo.id,
+            conteos: productos.map((p) => ({
+                productoId: p.id,
+                stockReal: (conteos[p.id] !== '' && conteos[p.id] != null) ? Number(conteos[p.id]) : 0,
+                esperado: avisosCambio[p.id] ?? p.stock,
+            })),
+        };
+        await enviarAccion(payload, `g-${grupo.id}`, `${grupo.nombre}: ${productos.length} marca(s) confirmada(s) (resto en 0).`, productos.map((p) => p.id));
+    };
+
     const copiarListaFallas = async () => {
         if (!data) return;
         const lineas = ['*LISTA DE FALLAS (Stock 0) — MEDIQUIR*', ''];
@@ -250,10 +283,68 @@ export default function AuditarStockPage() {
                                 <Tooltip label={`Sin auditar: ${pen}`}><Progress.Section value={(pen / totalEnt) * 100} color="orange.3" /></Tooltip>
                             </Progress.Root>
                         )}
-                        <Text size="xs" c="dimmed">
-                            <b>Rojo (falla):</b> stock 0 confirmado, bloqueado para facturar y oculto en la tienda/B2B. Al entrar mercancía por Compras pasa solo a verde. ·{' '}
-                            <b>Naranja:</b> sin contar aún (vender no descuenta stock). · <b>Verde:</b> stock real confiable.
-                        </Text>
+                        <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                            <Text size="xs" c="dimmed" style={{ flex: '1 1 320px' }}>
+                                <b>Rojo (falla):</b> stock 0 confirmado, bloqueado para facturar y oculto en la tienda/B2B. Al entrar mercancía por Compras pasa solo a verde. ·{' '}
+                                <b>Naranja:</b> sin contar aún (vender no descuenta stock). · <b>Verde:</b> stock real confiable.
+                            </Text>
+                            {data?.avanceCategorias?.length > 0 && (
+                                <Button
+                                    size="compact-xs"
+                                    variant={verAvanceCat ? 'filled' : 'light'}
+                                    color="navy.9"
+                                    leftSection={<IconCategory size={14} />}
+                                    rightSection={verAvanceCat ? <IconChevronUp size={13} /> : <IconChevronDown size={13} />}
+                                    onClick={() => setVerAvanceCat((v) => !v)}
+                                >
+                                    Avance por categoría ({data.avanceCategorias.filter((c) => c.pendientes > 0).length} pend.)
+                                </Button>
+                            )}
+                        </Group>
+                        <Collapse in={verAvanceCat}>
+                            <Divider my={6} />
+                            <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} spacing={6}>
+                                {(data?.avanceCategorias || []).map((cat) => {
+                                    const activa = cat.id != null && String(cat.id) === String(categoriaId);
+                                    const audPct = cat.total > 0 ? (cat.auditados / cat.total) * 100 : 0;
+                                    const falPct = cat.total > 0 ? (cat.enFalla / cat.total) * 100 : 0;
+                                    const penPct = cat.total > 0 ? (cat.pendientes / cat.total) * 100 : 0;
+                                    return (
+                                        <Paper
+                                            key={cat.id ?? 'sin-cat'}
+                                            withBorder
+                                            radius="sm"
+                                            p={6}
+                                            onClick={() => {
+                                                if (cat.id == null) return;
+                                                setCategoriaId(activa ? null : String(cat.id));
+                                                setPagina(1);
+                                            }}
+                                            style={{
+                                                cursor: cat.id != null ? 'pointer' : 'default',
+                                                borderColor: activa ? 'var(--mantine-color-navy-9)' : undefined,
+                                                background: activa ? 'var(--mantine-color-blue-0)' : (cat.pendientes === 0 ? 'var(--mantine-color-teal-0)' : 'white'),
+                                            }}
+                                        >
+                                            <Group justify="space-between" gap={4} wrap="nowrap">
+                                                <Text size="xs" fw={700} lineClamp={1} style={{ minWidth: 0 }}>{cat.nombre}</Text>
+                                                <Text fz={10.5} fw={800} c={cat.pendientes === 0 ? 'teal.8' : 'navy.9'} style={{ flexShrink: 0 }}>{cat.pctRevisado}%</Text>
+                                            </Group>
+                                            <Progress.Root size={6} radius="xl" my={4}>
+                                                <Progress.Section value={audPct} color="teal.6" />
+                                                <Progress.Section value={falPct} color="red.6" />
+                                                <Progress.Section value={penPct} color="orange.3" />
+                                            </Progress.Root>
+                                            <Text fz={10} c="dimmed" lineClamp={1}>
+                                                {cat.pendientes > 0 ? `${cat.pendientes} pend.` : 'Lista'}
+                                                {cat.enFalla > 0 ? ` · ${cat.enFalla} falla` : ''}
+                                                {` · ${cat.total} total`}
+                                            </Text>
+                                        </Paper>
+                                    );
+                                })}
+                            </SimpleGrid>
+                        </Collapse>
                     </Stack>
                 </Paper>
 
@@ -304,6 +395,14 @@ export default function AuditarStockPage() {
                                     </Button>
                                 )}
                             </Group>
+                        )}
+
+                        {vista === 'grupos' && data?.buscoEnTodos && (
+                            <Alert color="blue" variant="light" py={6} mb="xs" icon={<IconSearch size={15} />}>
+                                <Text size="xs">
+                                    Buscando en <b>todos los estados</b> (incluye productos verdes y rojos) para que puedas encontrar y reportar fallas aunque tengas un filtro activo.
+                                </Text>
+                            </Alert>
                         )}
 
                         {error && <Alert color="red" mb="sm">{error.message}</Alert>}
@@ -357,6 +456,13 @@ export default function AuditarStockPage() {
                                                                             Deshacer
                                                                         </Button>
                                                                     )}
+                                                                    {llenados > 0 && llenados < prods.length && (
+                                                                        <Button size="xs" color="teal" variant="light" leftSection={<IconChecks size={14} />}
+                                                                            loading={ocupado === `g-${g.id}`}
+                                                                            onClick={() => restoEnCeroYConfirmar(g, prods)}>
+                                                                            Resto en 0 y confirmar todo
+                                                                        </Button>
+                                                                    )}
                                                                     <Button size="xs" color="teal" leftSection={<IconCheck size={14} />}
                                                                         disabled={!llenados} loading={ocupado === `g-${g.id}`}
                                                                         onClick={() => auditarGrupo(g, prods)}>
@@ -366,8 +472,9 @@ export default function AuditarStockPage() {
                                                             </Group>
 
                                                             <Stack gap={6}>
-                                                                {prods.map((p) => {
+                                                                {prods.map((p, idxProd) => {
                                                                     const tieneEmp = (Number(p.unidadesPorCaja) || 0) > 0 || (Number(p.unidadesPorBulto) || 0) > 1;
+                                                                    const siguienteProd = prods[idxProd + 1];
                                                                     return (
                                                                         <Paper key={p.id} withBorder radius="sm" p="xs" style={{ background: FONDO_EST[p.estadoAuditoria] }}>
                                                                             <Group justify="space-between" wrap="wrap" gap="xs" align="center">
@@ -387,16 +494,31 @@ export default function AuditarStockPage() {
                                                                                 </Box>
                                                                                 <Group gap={4} wrap="nowrap">
                                                                                     <NumberInput
+                                                                                        ref={(el) => { inputRefs.current[p.id] = el; }}
                                                                                         size="xs" w={110} min={0} allowNegative={false} decimalScale={2} hideControls
                                                                                         placeholder="Contado"
                                                                                         value={conteos[p.id] ?? ''}
                                                                                         onChange={(v) => setConteos((c) => ({ ...c, [p.id]: v }))}
+                                                                                        onKeyDown={(e) => {
+                                                                                            if (e.key !== 'Enter') return;
+                                                                                            e.preventDefault();
+                                                                                            if (siguienteProd) {
+                                                                                                enfocarInput(siguienteProd.id);
+                                                                                            } else if (conteos[p.id] !== '' && conteos[p.id] != null) {
+                                                                                                auditarGrupo(g, prods);
+                                                                                            }
+                                                                                        }}
                                                                                     />
                                                                                     <Button size="xs" color="red" variant="light" px={8} title="Poner en 0 (falla)" onClick={() => setConteos((c) => ({ ...c, [p.id]: 0 }))}>0</Button>
                                                                                     {tieneEmp && (
                                                                                         <ActionIcon size="input-xs" variant="default" title="Calcular por bulto/caja" onClick={() => setCalcAbierta((s) => ({ ...s, [p.id]: !s[p.id] }))}>
                                                                                             <IconCalculator size={14} />
                                                                                         </ActionIcon>
+                                                                                    )}
+                                                                                    {data?.esEditor && p.auditado && (
+                                                                                        <Button size="xs" color="grape" variant="light" px={7} leftSection={<IconAdjustments size={13} />} title="Ajustar por merma, daño o vencido" onClick={() => setAjustarProd(p)}>
+                                                                                            Merma
+                                                                                        </Button>
                                                                                     )}
                                                                                     <Button size="xs" color="teal" variant="light" px={8}
                                                                                         disabled={conteos[p.id] === '' || conteos[p.id] == null}
@@ -444,15 +566,32 @@ export default function AuditarStockPage() {
                                                             </Box>
                                                             <Group gap={6} wrap="wrap">
                                                                 <NumberInput
+                                                                    ref={(el) => { inputRefs.current[p.id] = el; }}
                                                                     size="xs" w={116} min={0} allowNegative={false} decimalScale={2} hideControls
                                                                     placeholder="Contado"
                                                                     value={conteos[p.id] ?? ''}
                                                                     onChange={(v) => setConteos((c) => ({ ...c, [p.id]: v }))}
+                                                                    onKeyDown={(e) => {
+                                                                        if (e.key !== 'Enter') return;
+                                                                        e.preventDefault();
+                                                                        if (conteos[p.id] === '' || conteos[p.id] == null) return;
+                                                                        enviarAccion(
+                                                                            { accion: 'AUDITAR_PRODUCTO', productoId: p.id, stockReal: Number(conteos[p.id]), esperado: avisosCambio[p.id] ?? p.stock },
+                                                                            `p-${p.id}`,
+                                                                            `${p.nombre}: stock fijado en ${conteos[p.id]}.`,
+                                                                            [p.id],
+                                                                        );
+                                                                    }}
                                                                 />
                                                                 {tieneEmp && (
                                                                     <ActionIcon size="input-xs" variant="default" title="Calcular por bulto/caja" onClick={() => setCalcAbierta((s) => ({ ...s, [p.id]: !s[p.id] }))}>
                                                                         <IconCalculator size={14} />
                                                                     </ActionIcon>
+                                                                )}
+                                                                {data?.esEditor && p.auditado && (
+                                                                    <Button size="xs" color="grape" variant="light" leftSection={<IconAdjustments size={13} />} title="Ajustar por merma, daño o vencido" onClick={() => setAjustarProd(p)}>
+                                                                        Merma
+                                                                    </Button>
                                                                 )}
                                                                 <Button size="xs" color="teal" leftSection={<IconCheck size={14} />}
                                                                     disabled={conteos[p.id] === '' || conteos[p.id] == null}
@@ -659,6 +798,12 @@ export default function AuditarStockPage() {
                 onClose={() => setEscaner(false)}
                 titulo="Escanea el producto"
                 onDetectar={(valor) => { setQ(valor); setEscaner(false); setPagina(1); }}
+            />
+
+            <AjusteMermaModal
+                producto={ajustarProd}
+                onClose={() => setAjustarProd(null)}
+                onListo={refrescar}
             />
         </Box>
     );

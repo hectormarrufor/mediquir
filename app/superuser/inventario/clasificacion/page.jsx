@@ -4,7 +4,7 @@ import React, { Suspense, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-    ActionIcon, Alert, Anchor, Avatar, Badge, Box, Button, Center, Group, Loader, Paper, Table, Tabs, Text, TextInput, Title, Tooltip,
+    ActionIcon, Alert, Anchor, Avatar, Badge, Box, Button, Center, Group, Loader, Paper, Switch, Table, Tabs, Text, TextInput, Title, Tooltip,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
@@ -53,6 +53,7 @@ function Clasificacion() {
     const tab = PESTANAS.some((p) => p.value === sp.get('tab')) ? sp.get('tab') : 'categorias';
     const pestana = PESTANAS.find((p) => p.value === tab);
     const [busqueda, setBusqueda] = useState('');
+    const [soloDiffB2B, setSoloDiffB2B] = useState(false);
     const [formulario, setFormulario] = useState(null); // { tipo, item|null }
     const [aBorrar, setABorrar] = useState(null);       // { tipo, item }
 
@@ -61,15 +62,23 @@ function Clasificacion() {
         queryFn: async () => pedir('/api/inventario/clasificacion'),
     });
     const puedeEditar = Boolean(data?.permisos?.editar);
+    const gruposConDiffCount = useMemo(
+        () => (data?.grupos || []).filter((g) => g.diferencias?.alguna).length,
+        [data?.grupos],
+    );
 
     const filas = useMemo(() => {
-        const lista = data?.[LISTA[pestana.tipo]] || [];
+        let lista = data?.[LISTA[pestana.tipo]] || [];
+        if (pestana.tipo === 'grupo' && soloDiffB2B) {
+            lista = lista.filter((x) => x.diferencias?.alguna);
+        }
         const q = sinAcentos(busqueda.trim());
         return q ? lista.filter((x) => sinAcentos(`${x.nombre} ${x.descripcion || ''} ${x.categoria || ''}`).includes(q)) : lista;
-    }, [data, pestana.tipo, busqueda]);
+    }, [data, pestana.tipo, busqueda, soloDiffB2B]);
 
     const cambiarTab = (v) => {
         setBusqueda('');
+        setSoloDiffB2B(false);
         router.replace(`/superuser/inventario/clasificacion?tab=${v}`, { scroll: false });
     };
 
@@ -144,6 +153,33 @@ function Clasificacion() {
             ) },
             { titulo: 'Stock mínimo', ta: 'center', w: 110, celda: (x) => <Text size="sm" fw={700} c="teal.8">{x.stockMinimoGlobal}</Text> },
             { titulo: 'Productos', ta: 'center', w: 100, celda: celdaProductos },
+            { titulo: 'B2B / Marcas', ta: 'center', w: 170, celda: (x) => {
+                const d = x.diferencias;
+                if (d?.alguna) {
+                    const tags = [
+                        (d.precio6 || d.precio7) && { label: 'Precio ≠', color: 'red' },
+                        d.iva && { label: 'IVA ≠', color: 'red' },
+                        d.presentacion && { label: 'Pres. ≠', color: 'orange' },
+                        d.caja && { label: 'Caja ≠', color: 'yellow' },
+                        d.bulto && { label: 'Bulto ≠', color: 'yellow' },
+                    ].filter(Boolean);
+                    return (
+                        <Group gap={4} justify="center" wrap="wrap">
+                            {tags.map((t) => (
+                                <Tooltip key={t.label} label="Clic para revisar y homologar en la hoja de inventario">
+                                    <Badge size="xs" color={t.color} variant="light" style={{ cursor: 'pointer' }} onClick={() => verProductos(x)}>
+                                        {t.label}
+                                    </Badge>
+                                </Tooltip>
+                            ))}
+                        </Group>
+                    );
+                }
+                if (x.nProductos >= 2) {
+                    return <Badge size="xs" color="teal" variant="light">OK</Badge>;
+                }
+                return <Text size="xs" c="dimmed">—</Text>;
+            } },
         ],
     };
     const columnas = COLUMNAS[pestana.tipo];
@@ -180,6 +216,16 @@ function Clasificacion() {
                         leftSection={<IconSearch size={16} />} value={busqueda} onChange={(e) => setBusqueda(e.currentTarget.value)}
                         rightSection={busqueda ? <ActionIcon variant="subtle" color="gray" size="sm" onClick={() => setBusqueda('')} aria-label="Borrar búsqueda"><IconX size={14} /></ActionIcon> : null}
                     />
+                    {pestana.tipo === 'grupo' && (
+                        <Switch
+                            size="sm"
+                            color="orange"
+                            label={`Solo con diferencias B2B (${gruposConDiffCount})`}
+                            checked={soloDiffB2B}
+                            onChange={(e) => setSoloDiffB2B(e.currentTarget.checked)}
+                            style={{ flexShrink: 0 }}
+                        />
+                    )}
                     {puedeEditar && (
                         <Button color={pestana.color} leftSection={<IconPlus size={16} />} onClick={() => setFormulario({ tipo: pestana.tipo, item: null })} tt="none" fullWidth={isMobile}>
                             {pestana.nuevo}
@@ -200,7 +246,7 @@ function Clasificacion() {
                         {error?.message} <Button size="compact-sm" variant="white" ml="sm" onClick={() => refetch()} tt="none">Reintentar</Button>
                     </Alert>
                 ) : (
-                    <Table.ScrollContainer minWidth={pestana.tipo === 'grupo' ? 760 : 520}>
+                    <Table.ScrollContainer minWidth={pestana.tipo === 'grupo' ? 880 : 520}>
                         <Table striped highlightOnHover verticalSpacing="xs">
                             <Table.Thead bg={`${pestana.color}.0`}>
                                 <Table.Tr>

@@ -420,3 +420,77 @@ export function whereNoEnFalla() {
         },
     };
 }
+
+export const MOTIVOS_AJUSTE = {
+    VENCIDO: 'Producto vencido',
+    DANADO: 'Dañado / roto',
+    MERMA: 'Merma / extravío',
+    CONSUMO_INTERNO: 'Consumo interno',
+    CORRECCION: 'Corrección de conteo',
+    OTRO: 'Otro motivo',
+};
+
+/**
+ * Ajuste rápido por merma, daño, vencimiento o corrección sobre un producto YA auditado (verde/rojo).
+ * Mantiene `inventarioAuditado = true`; si queda en 0 pasa a rojo (`enFalla = true`); si sube de 0 a > 0 vuelve a verde.
+ */
+export async function ajustarStockAuditado({ productoId, delta, motivo, nota = null, usuarioId = null, transaction }) {
+    const producto = await Producto.findByPk(Number(productoId), { transaction, lock: transaction.LOCK.UPDATE });
+    if (!producto) {
+        const err = new Error('Producto no encontrado');
+        err.status = 404;
+        throw err;
+    }
+    if (!producto.inventarioAuditado) {
+        const err = new Error('Este producto aún está sin auditar (naranja). Audítalo primero antes de registrar un ajuste o merma.');
+        err.status = 409;
+        throw err;
+    }
+    const deltaNum = Number(delta);
+    const deltaRound = Math.round(deltaNum * 100) / 100;
+    if (!Number.isFinite(deltaRound) || deltaRound === 0) {
+        const err = new Error('La cantidad del ajuste debe ser distinta de 0.');
+        err.status = 400;
+        throw err;
+    }
+    const labelMotivo = MOTIVOS_AJUSTE[motivo];
+    if (!labelMotivo) {
+        const err = new Error('Selecciona un motivo válido para el ajuste.');
+        err.status = 400;
+        throw err;
+    }
+    const notaLimpia = String(nota || '').trim().slice(0, 400);
+    if (motivo === 'OTRO' && notaLimpia.length < 3) {
+        const err = new Error('Describe brevemente el motivo del ajuste (mínimo 3 caracteres).');
+        err.status = 400;
+        throw err;
+    }
+
+    const stockAnterior = Number(producto.stockAlmacen) || 0;
+    const stockNuevo = Math.max(0, Math.round((stockAnterior + deltaRound) * 100) / 100);
+    const esFalla = stockNuevo <= 0;
+    const ahora = new Date();
+    const uid = usuarioId ? Number(usuarioId) : null;
+    const accion = deltaRound < 0 ? 'AJUSTE_MERMA' : 'AJUSTE_POSITIVO';
+    const notaFinal = `[${labelMotivo}]${notaLimpia ? ` ${notaLimpia}` : ''}`;
+
+    const log = snapshotLog(producto, {
+        accion,
+        stockNuevo,
+        auditadoNuevo: true,
+        enFallaNuevo: esFalla,
+        usuarioId: uid,
+        nota: notaFinal,
+    });
+
+    await producto.update({
+        stockAlmacen: stockNuevo,
+        inventarioAuditado: true,
+        enFalla: esFalla,
+        fallaReportadaAt: esFalla ? ahora : null,
+        fallaReportadaPorId: esFalla ? uid : null,
+    }, { transaction });
+
+    await registrarAuditoriaLog([log], transaction);
+    return { producto, stockAnterior, stockNuevo, enFalla: esFalla };
+}

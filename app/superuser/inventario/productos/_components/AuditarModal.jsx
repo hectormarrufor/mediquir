@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     Alert, Badge, Box, Button, Collapse, Divider, Group, Loader, Modal, NumberInput, Paper, Stack, Text, TextInput,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconAlertTriangle, IconCalculator, IconCheck } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCalculator, IconCheck, IconChecks } from '@tabler/icons-react';
 import { COLOR_AUDITORIA, ETIQUETA_AUDITORIA, estadoAuditoriaProducto } from '@/app/constants/estadoInventario';
 
 // Mini calculadora Bultos / Cajas / Sueltas -> unidades base
@@ -47,6 +47,15 @@ export default function AuditarModal({ objetivo, onCerrar, onListo }) {
     const [nota, setNota] = useState('');
     const [guardando, setGuardando] = useState(false);
     const [conflicto, setConflicto] = useState(null); // { cambios: [...] }
+    const inputRefs = useRef({});
+
+    const enfocarInput = (id) => {
+        const el = inputRefs.current[id];
+        if (el) {
+            el.focus();
+            if (typeof el.select === 'function') el.select();
+        }
+    };
 
     useEffect(() => {
         if (!objetivo) return;
@@ -144,6 +153,50 @@ export default function AuditarModal({ objetivo, onCerrar, onListo }) {
         }
     };
 
+    const restoEnCeroYGuardar = async () => {
+        if (!esGrupo) return guardar(false);
+        const vacios = hermanos.filter((p) => conteos[p.id] === '' || conteos[p.id] == null);
+        if (!vacios.length) return guardar(false);
+        const nombresVacios = vacios.slice(0, 4).map((p) => p.marca || p.nombre).join(', ');
+        const extra = vacios.length > 4 ? ` y ${vacios.length - 4} más` : '';
+        if (!window.confirm(`Se pondrán en 0 (en falla / rojo) las ${vacios.length} marca(s) sin número (${nombresVacios}${extra}) y se guardará todo el grupo "${infoGrupo.nombre}".\n\n¿Continuar?`)) return;
+        setGuardando(true);
+        try {
+            const res = await fetch('/api/inventario/auditoria-stock', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    accion: 'AUDITAR_GRUPO',
+                    grupoId: infoGrupo.id,
+                    nota: nota.trim() || null,
+                    conteos: hermanos.map((p) => ({
+                        productoId: p.id,
+                        stockReal: (conteos[p.id] !== '' && conteos[p.id] != null) ? Number(conteos[p.id]) : 0,
+                        esperado: p.stock,
+                    })),
+                }),
+            });
+            const j = await res.json().catch(() => ({}));
+            if (res.status === 409 && j.cambio) {
+                setConflicto(j);
+                notifications.show({ color: 'orange', title: 'El stock cambió mientras contabas', message: j.error, autoClose: 10000 });
+                return;
+            }
+            if (!res.ok) throw new Error(j.error || 'No se pudo guardar la auditoría');
+            notifications.show({
+                color: 'teal',
+                title: 'Grupo auditado',
+                message: `${infoGrupo.nombre}: ${hermanos.length} marca(s) confirmada(s) (resto en 0).`,
+            });
+            onListo?.();
+            onCerrar();
+        } catch (e) {
+            notifications.show({ color: 'red', title: 'Error', message: e.message });
+        } finally {
+            setGuardando(false);
+        }
+    };
+
     const marcarGrupoFalla = async () => {
         if (!window.confirm(`¿Confirmas que NO queda existencia de "${infoGrupo.nombre}" en NINGUNA marca? Todas las ${hermanos.length} marca(s) pasarán a 0 (rojo) y quedarán bloqueadas para facturar.`)) return;
         setGuardando(true);
@@ -195,9 +248,10 @@ export default function AuditarModal({ objetivo, onCerrar, onListo }) {
                     )}
 
                     <Stack gap={8}>
-                        {hermanos.map((p) => {
+                        {hermanos.map((p, idx) => {
                             const tieneEmpaque = (Number(p.unidadesPorCaja) || 0) > 0 || (Number(p.unidadesPorBulto) || 0) > 1;
                             const est = p.estadoAuditoria || 'pendiente';
+                            const siguiente = hermanos[idx + 1];
                             return (
                                 <Paper key={p.id} withBorder radius="sm" p="xs" bg={est === 'falla' ? 'red.0' : est === 'auditado' ? 'teal.0' : 'orange.0'}>
                                     <Group justify="space-between" wrap="wrap" gap="xs" align="center">
@@ -214,10 +268,20 @@ export default function AuditarModal({ objetivo, onCerrar, onListo }) {
                                         </Box>
                                         <Group gap={4} wrap="nowrap">
                                             <NumberInput
+                                                ref={(el) => { inputRefs.current[p.id] = el; }}
                                                 size="xs" w={110} min={0} allowNegative={false} decimalScale={2} hideControls
                                                 placeholder="Contado"
                                                 value={conteos[p.id] ?? ''}
                                                 onChange={(v) => setConteos((c) => ({ ...c, [p.id]: v }))}
+                                                onKeyDown={(e) => {
+                                                    if (e.key !== 'Enter') return;
+                                                    e.preventDefault();
+                                                    if (siguiente) {
+                                                        enfocarInput(siguiente.id);
+                                                    } else if (llenados.length > 0) {
+                                                        guardar(false);
+                                                    }
+                                                }}
                                                 aria-label={`Cantidad contada de ${p.nombre}`}
                                             />
                                             <Button size="xs" color="red" variant="light" px={8} title="Poner en 0 (falla)" onClick={() => setConteos((c) => ({ ...c, [p.id]: 0 }))}>
@@ -262,8 +326,13 @@ export default function AuditarModal({ objetivo, onCerrar, onListo }) {
                                 Marcar todo el grupo en falla (0)
                             </Button>
                         ) : <Box />}
-                        <Group gap="xs">
+                        <Group gap="xs" wrap="wrap">
                             <Button variant="default" size="sm" onClick={onCerrar} disabled={guardando}>Cancelar</Button>
+                            {esGrupo && llenados.length > 0 && llenados.length < hermanos.length && (
+                                <Button color="teal" variant="light" size="sm" leftSection={<IconChecks size={15} />} loading={guardando} onClick={restoEnCeroYGuardar}>
+                                    Resto en 0 y guardar todo
+                                </Button>
+                            )}
                             <Button color="teal" size="sm" leftSection={<IconCheck size={16} />} loading={guardando} disabled={!llenados.length} onClick={() => guardar(false)}>
                                 {esGrupo ? `Guardar auditoría (${llenados.length})` : 'Confirmar stock'}
                             </Button>

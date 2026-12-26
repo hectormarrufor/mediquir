@@ -6,12 +6,13 @@ import { useLocalStorage, useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { IconAlertCircle, IconBarcode, IconCategory, IconClipboardCheck, IconEye, IconPencil, IconPhotoCheck } from '@tabler/icons-react';
+import { IconAlertCircle, IconClipboardCheck, IconEye, IconPencil } from '@tabler/icons-react';
 import { COLUMNAS, VISIBLES_POR_DEFECTO, aplanarEntradas } from './_lib/columnas';
 import { useInventarioParams } from './_hooks/useInventarioParams';
 import { useEdicionInventario, useListaInventario, useOpcionesInventario, useResumenInventario } from './_hooks/useInventario';
 import BarraFiltros from './_components/BarraFiltros';
 import AuditarModal from './_components/AuditarModal';
+import AjusteMermaModal from './_components/AjusteMermaModal';
 import FotoModal from './_components/FotoModal';
 import ListaPreciosModal from './_components/ListaPreciosModal';
 import ExportarExcelModal from './_components/ExportarExcelModal';
@@ -34,7 +35,7 @@ export default function InventarioProductosPage() {
     const { data: opciones } = useOpcionesInventario();
     const edicion = useEdicionInventario(opciones);
 
-    const [visibles, setVisibles] = useLocalStorage({ key: 'inv.columnas.v6', defaultValue: VISIBLES_POR_DEFECTO });
+    const [visibles, setVisibles] = useLocalStorage({ key: 'inv.columnas.v7', defaultValue: VISIBLES_POR_DEFECTO });
     const [bloqueado, setBloqueado] = useLocalStorage({ key: 'inv.bloqueado', defaultValue: false });
     // Cada persona ajusta la hoja a su gusto: ancho de cada columna y orden de las columnas (se guardan en su navegador)
     const [anchos, setAnchos] = useLocalStorage({ key: 'inv.anchos.v1', defaultValue: {} });
@@ -42,6 +43,7 @@ export default function InventarioProductosPage() {
     const [contraidos, setContraidos] = useState(() => new Set());
     const [fotoDe, setFotoDe] = useState(null);
     const [auditarObjetivo, setAuditarObjetivo] = useState(null);
+    const [ajustarObjetivo, setAjustarObjetivo] = useState(null);
     const [listaPrecios, setListaPrecios] = useState(false);
     const [exportar, setExportar] = useState(false);
 
@@ -173,34 +175,22 @@ export default function InventarioProductosPage() {
     // La hoja usa TODO el ancho de la pantalla (sin tope ni márgenes laterales): cuanto más ancha, más columnas a la vista
     return (
         <Box px={isMobile ? 'xs' : 6} py={isMobile ? 'xs' : 'sm'} w="100%">
-            <Group justify="space-between" align="center" mb="sm">
+            <Group justify="space-between" align="center" mb="xs" wrap="wrap" gap="xs">
                 <Box>
-                    <Title order={2} c="white" fz={isMobile ? 22 : 28} tt="none" display="block" pb={0}>Inventario</Title>
-                    <Text size="sm" c="gray.4">Hoja de control de productos, costos, precios y existencias</Text>
+                    <Title order={2} c="white" fz={isMobile ? 20 : 24} tt="none" display="block" pb={0}>Inventario</Title>
+                    <Text size="xs" c="gray.4">Hoja de control de productos, costos, precios y existencias</Text>
                 </Box>
-                {data && (
-                    tienePermiso
-                        ? <Badge size="lg" variant="light" color={puedeEditar ? 'teal' : 'gray'} leftSection={puedeEditar ? <IconPencil size={14} /> : <IconEye size={14} />}>{puedeEditar ? 'Edición activa' : 'Edición bloqueada'}</Badge>
-                        : <Tooltip label="Pide al administrador el permiso de edición de inventario"><Badge size="lg" variant="light" color="gray" leftSection={<IconEye size={14} />}>Solo lectura</Badge></Tooltip>
-                )}
+                <Group gap="xs" wrap="wrap">
+                    <Button size="xs" variant="filled" color="orange" leftSection={<IconClipboardCheck size={15} />} onClick={() => router.push('/superuser/inventario/auditar-stock')} tt="none">
+                        Fallas y conteo
+                    </Button>
+                    {data && (
+                        tienePermiso
+                            ? <Badge size="md" variant="light" color={puedeEditar ? 'teal' : 'gray'} leftSection={puedeEditar ? <IconPencil size={13} /> : <IconEye size={13} />}>{puedeEditar ? 'Edición activa' : 'Edición bloqueada'}</Badge>
+                            : <Tooltip label="Pide al administrador el permiso de edición de inventario"><Badge size="md" variant="light" color="gray" leftSection={<IconEye size={13} />}>Solo lectura</Badge></Tooltip>
+                    )}
+                </Group>
             </Group>
-
-            {tienePermiso && (
-                <SimpleGrid cols={{ base: 2, sm: 4 }} spacing={isMobile ? 6 : 'xs'} mb="sm">
-                    <Button size={isMobile ? 'xs' : 'sm'} variant="white" leftSection={<IconBarcode size={16} />} onClick={() => router.push('/superuser/inventario/codigos')}>
-                        {isMobile ? 'Códigos barras' : 'Cargar códigos de barras'}
-                    </Button>
-                    <Button size={isMobile ? 'xs' : 'sm'} variant="filled" color="orange" leftSection={<IconClipboardCheck size={16} />} onClick={() => router.push('/superuser/inventario/auditar-stock')}>
-                        {isMobile ? 'Auditar stock' : 'Auditar existencias'}
-                    </Button>
-                    <Button size={isMobile ? 'xs' : 'sm'} variant="white" leftSection={<IconPhotoCheck size={16} />} onClick={() => router.push('/superuser/inventario/auditar')}>
-                        {isMobile ? 'Auditar fichas' : 'Auditar fotos y precios'}
-                    </Button>
-                    <Button size={isMobile ? 'xs' : 'sm'} variant="white" leftSection={<IconCategory size={16} />} onClick={() => router.push('/superuser/inventario/clasificacion')}>
-                        {isMobile ? 'Clasificación' : 'Marcas, categorías y grupos'}
-                    </Button>
-                </SimpleGrid>
-            )}
 
             <ResumenKpis resumen={resumen} params={params} setParams={setParams} cargando={cargandoResumen} />
 
@@ -214,6 +204,7 @@ export default function InventarioProductosPage() {
                 onNuevo={() => router.push('/superuser/inventario/productos/nuevo')}
                 onListaPrecios={() => setListaPrecios(true)}
                 onExportar={() => setExportar(true)}
+                onNavegar={(ruta) => router.push(ruta)}
             />
 
             {isError && !data ? (
@@ -225,7 +216,7 @@ export default function InventarioProductosPage() {
             ) : (
                 <>
                     {isMobile ? (
-                        <ListaMovil entries={entries} puedeEditar={tienePermiso} onGuardar={guardarMovil} onGuardarGrupo={(g, valor) => edicion.editarGrupo(g, 'stockMinimoGlobal', valor)} onFicha={irFicha} onAuditar={setAuditarObjetivo} onMarcarFalla={marcarFalla} />
+                        <ListaMovil entries={entries} puedeEditar={tienePermiso} onGuardar={guardarMovil} onGuardarGrupo={(g, valor) => edicion.editarGrupo(g, 'stockMinimoGlobal', valor)} onFicha={irFicha} onAuditar={setAuditarObjetivo} onMarcarFalla={marcarFalla} onAjustar={tienePermiso ? setAjustarObjetivo : null} />
                     ) : (
                         <InventarioGrid
                             items={items} columnas={columnas} opciones={opciones}
@@ -235,6 +226,7 @@ export default function InventarioProductosPage() {
                             onAncho={cambiarAncho} onRestablecerAncho={restablecerAncho} onMoverColumna={moverColumna}
                             onFicha={irFicha} onEliminar={eliminar} onFoto={setFotoDe} onToggleGrupo={alternarGrupo}
                             onAuditar={setAuditarObjetivo} onMarcarFalla={marcarFalla} onRevertirAuditoria={revertirAuditoria}
+                            onAjustar={tienePermiso ? setAjustarObjetivo : null}
                             cargando={isPlaceholderData || edicion.procesando}
                         />
                     )}
@@ -261,6 +253,7 @@ export default function InventarioProductosPage() {
             <ExportarExcelModal opened={exportar} onClose={() => setExportar(false)} params={params} hayFiltros={hayFiltros} totalProductos={data?.totalProductos} />
             <FotoModal item={fotoDe} onCerrar={() => setFotoDe(null)} onCambiarImagen={cambiarImagen} onCambiarMarca={cambiarFotoMarca} />
             <AuditarModal objetivo={auditarObjetivo} onCerrar={() => setAuditarObjetivo(null)} onListo={() => queryClient.invalidateQueries({ queryKey: ['productos'] })} />
+            <AjusteMermaModal producto={ajustarObjetivo} onClose={() => setAjustarObjetivo(null)} onListo={() => queryClient.invalidateQueries({ queryKey: ['productos'] })} />
         </Box>
     );
 }

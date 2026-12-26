@@ -6,7 +6,7 @@ import {
     Modal, Button, Group, Title, TextInput, NumberInput, 
     Select, Paper, Stack, Grid, Table, ActionIcon, 
     Text, Divider, Badge, Checkbox, Box, ScrollArea, Avatar, ThemeIcon, Textarea,
-    Alert, SegmentedControl, SimpleGrid, CloseButton, UnstyledButton, Switch
+    Alert, SegmentedControl, SimpleGrid, CloseButton, UnstyledButton, Switch, Tooltip
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useQuery, useQueryClient } from '@tanstack/react-query'; // 🔥 AÑADIDO useQueryClient
@@ -15,7 +15,7 @@ import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
     IconTrash, IconPlus, IconMinus, IconExchange,
-    IconPackage, IconReceiptTax, IconCheck, IconTag,
+    IconPackage, IconPackageOff, IconReceiptTax, IconCheck, IconTag,
     IconZoomIn, IconZoomOut, IconEdit, IconArrowBackUp, IconFileInvoice,
     IconSearch, IconShoppingCart, IconChevronRight, IconPrinter, IconSparkles
 } from '@tabler/icons-react';
@@ -36,6 +36,7 @@ import CantidadProductoModal from '@/app/components/ui/CantidadProductoModal';
 import { esSinRif, formatearIdentificacion } from '@/app/constants/identificacion';
 import { accionTrasCerrarOverlay, useOverlayAtras } from '@/app/helpers/navegacionAtras';
 import { estaEnFalla, estadoAuditoriaProducto, ETIQUETA_AUDITORIA, COLOR_AUDITORIA } from '@/app/constants/estadoInventario';
+import ReportarFallaModal from '@/app/superuser/inventario/_components/ReportarFallaModal';
 
 const ImportarPresupuestoIA = dynamic(() => import('./ImportarPresupuestoIA'), { ssr: false });
 
@@ -157,6 +158,7 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
     
     const [modalFicticio, setModalFicticio] = useState(false);
     const [modalImportarIA, setModalImportarIA] = useState(false);
+    const [fallaProd, setFallaProd] = useState(null);
     const formFicticio = useForm({
         initialValues: { nombre: 'Producto Genérico', precio: '', cantidad: 1, aplicaIva: true }
     });
@@ -1233,13 +1235,37 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
                     </Group>
 
                     <Stack gap={4} align="flex-end" style={{ flexShrink: 0 }}>
-                        {faltaTarifa ? (
-                            <Badge color="gray" variant="light" size={compactoPres ? 'sm' : (isMobile ? 'md' : 'lg')} px={6} tt="none">Elige tarifa</Badge>
-                        ) : (
-                            <Badge color={info.simbolo === 'Bs' ? 'teal' : 'blue'} variant="light" size={compactoPres ? 'sm' : (isMobile ? 'md' : 'lg')} px={6}>
-                                <PrecioVisual valor={info.precio} simbolo={info.simbolo} size={isMobile ? 'xs' : 'sm'} fw={700} />
-                            </Badge>
-                        )}
+                        <Group gap={4} wrap="nowrap">
+                            {!esPresupuesto && !enFalla && (
+                                <Tooltip label="Reportar falla (stock 0)">
+                                    <ActionIcon
+                                        size={compactoPres ? 'xs' : 'sm'}
+                                        color="red"
+                                        variant="subtle"
+                                        aria-label="Reportar falla"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setFallaProd({
+                                                id: prod.id,
+                                                nombre: prod.nombre,
+                                                marca: prod.marca?.nombre || null,
+                                                grupoEquivalenciaId: prod.grupoEquivalenciaId || null,
+                                                grupoNombre: prod.grupoEquivalencia?.nombre || null,
+                                            });
+                                        }}
+                                    >
+                                        <IconPackageOff size={14} />
+                                    </ActionIcon>
+                                </Tooltip>
+                            )}
+                            {faltaTarifa ? (
+                                <Badge color="gray" variant="light" size={compactoPres ? 'sm' : (isMobile ? 'md' : 'lg')} px={6} tt="none">Elige tarifa</Badge>
+                            ) : (
+                                <Badge color={info.simbolo === 'Bs' ? 'teal' : 'blue'} variant="light" size={compactoPres ? 'sm' : (isMobile ? 'md' : 'lg')} px={6}>
+                                    <PrecioVisual valor={info.precio} simbolo={info.simbolo} size={isMobile ? 'xs' : 'sm'} fw={700} />
+                                </Badge>
+                            )}
+                        </Group>
                         {!isMobile && botonesPresentacion}
                     </Stack>
                 </Group>
@@ -2461,6 +2487,15 @@ export default function PosModal({ opened, onClose, tasaBcv = 1, modo = 'venta',
                     }}
                 />
             )}
+
+            <ReportarFallaModal
+                producto={fallaProd}
+                onClose={() => setFallaProd(null)}
+                onListo={() => {
+                    queryClient.invalidateQueries({ queryKey: ['productos-pos'] });
+                    queryClient.invalidateQueries({ queryKey: ['productos'] });
+                }}
+            />
         </>
     );
 }

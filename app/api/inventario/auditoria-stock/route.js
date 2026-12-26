@@ -4,6 +4,7 @@ import { AuditoriaInventario, Categoria, Empleado, GrupoEquivalencia, Marca, Pro
 import { puedeEditarInventario, requerirStaff } from '../_lib';
 import { cargarGrupos } from '../_grupos';
 import {
+    ajustarStockAuditado,
     asegurarColumnasInventarioFallas,
     auditarProductos,
     marcarEnFalla,
@@ -111,6 +112,63 @@ async function calcularResumenGlobal() {
             (SELECT COUNT(*)::int FROM "Productos" WHERE COALESCE("enFalla", false) = true OR ("inventarioAuditado" = true AND "stockAlmacen" <= 0)) AS "productosEnFalla"
     `);
     return r;
+}
+
+async function calcularAvancePorCategoria() {
+    const filas = await sequelize.query(`
+        WITH g AS (
+            SELECT gr."id",
+                   gr."categoriaId",
+                   COALESCE(SUM(CASE WHEN COALESCE(p."enFalla", false) = true OR (p."inventarioAuditado" = true AND p."stockAlmacen" <= 0) THEN 0 ELSE p."stockAlmacen" END), 0) AS total,
+                   COUNT(p."id")::int AS n,
+                   COUNT(p."id") FILTER (WHERE COALESCE(p."enFalla", false) = true OR (p."inventarioAuditado" = true AND p."stockAlmacen" <= 0))::int AS n_falla,
+                   COUNT(p."id") FILTER (WHERE COALESCE(p."enFalla", false) = false AND p."inventarioAuditado" = true AND p."stockAlmacen" > 0)::int AS n_aud,
+                   COUNT(p."id") FILTER (WHERE COALESCE(p."enFalla", false) = false AND p."inventarioAuditado" = false)::int AS n_pend
+            FROM "GruposEquivalencia" gr
+            JOIN "Productos" p ON p."grupoEquivalenciaId" = gr."id"
+            GROUP BY gr."id", gr."categoriaId"
+        ), renglones AS (
+            SELECT "categoriaId",
+                   CASE
+                       WHEN n > 0 AND (n_falla = n OR (n_pend = 0 AND total <= 0)) THEN 'falla'
+                       WHEN n > 0 AND n_pend = 0 AND n_aud > 0 AND total > 0 THEN 'auditado'
+                       ELSE 'pendiente'
+                   END AS est
+            FROM g
+            UNION ALL
+            SELECT "categoriaId",
+                   CASE
+                       WHEN COALESCE("enFalla", false) = true OR ("inventarioAuditado" = true AND "stockAlmacen" <= 0) THEN 'falla'
+                       WHEN "inventarioAuditado" = true THEN 'auditado'
+                       ELSE 'pendiente'
+                   END AS est
+            FROM "Productos" WHERE "grupoEquivalenciaId" IS NULL
+        )
+        SELECT r."categoriaId" AS id,
+               COALESCE(c."nombre", 'Sin categoría') AS nombre,
+               COUNT(*)::int AS total,
+               COUNT(*) FILTER (WHERE r.est = 'auditado')::int AS auditados,
+               COUNT(*) FILTER (WHERE r.est = 'falla')::int AS "enFalla",
+               COUNT(*) FILTER (WHERE r.est = 'pendiente')::int AS pendientes
+        FROM renglones r
+        LEFT JOIN "Categorias" c ON c."id" = r."categoriaId"
+        GROUP BY r."categoriaId", c."nombre"
+        ORDER BY pendientes DESC, nombre ASC
+    `, { type: sequelize.QueryTypes.SELECT });
+
+    return filas.map((f) => {
+        const total = Number(f.total) || 0;
+        const revisados = (Number(f.auditados) || 0) + (Number(f.enFalla) || 0);
+        return {
+            id: f.id,
+            nombre: f.nombre,
+            total,
+            auditados: Number(f.auditados) || 0,
+            enFalla: Number(f.enFalla) || 0,
+            pendientes: Number(f.pendientes) || 0,
+            pctRevisado: total > 0 ? Math.round((revisados / total) * 1000) / 10 : 0,
+        };
+    });
 }
 
 async function mapaUsuariosPorId(ids) {
@@ -318,11 +376,13 @@ export async function GET(request) {
 
         // Modo principal: vista=grupos (agrupado por GrupoEquivalencia + productos sueltos)
         const estado = ['pendiente', 'auditado', 'falla'].includes(sp.get('estado')) ? sp.get('estado') : 'todos';
+        const forzarEstado = sp.get('forzarEstado') === '1';
         const pagina = Math.max(1, parseInt(sp.get('pagina'), 10) || 1);
 
-        const [resumen, categorias, gruposMap, coincidencias] = await Promise.all([
+        const [resumen, categorias, avanceCategorias, gruposMap, coincidencias] = await Promise.all([
             calcularResumenGlobal(),
             Categoria.findAll({ attributes: ['id', 'nombre'], order: [['nombre', 'ASC']], raw: true }),
+            calcularAvancePorCategoria(),
             cargarGrupos(),
             Producto.findAll({
                 where: whereProd,
@@ -386,9 +446,11 @@ export async function GET(request) {
             });
         }
 
-        const filtradas = estado === 'todos' ? entradas : entradas.filter((e) => e.estadoAuditoria === estado);
+        // Al escribir en el buscador (o escanear), buscamos en TODOS los estados para no ocultar productos verdes que se acabaron físicamente
+        const buscoEnTodos = Boolean(qTexto && estado !== 'todos' && !forzarEstado);
+        const filtradas = (estado === 'todos' || buscoEnTodos) ? entradas : entradas.filter((e) => e.estadoAuditoria === estado);
         const prioridad = { pendiente: 0, falla: 1, auditado: 2 };
-        filtradas.sort((a, b) => (estado === 'todos' ? (prioridad[a.estadoAuditoria] - prioridad[b.estadoAuditoria]) : 0) || a.nombreOrden.localeCompare(b.nombreOrden, 'es'));
+        filtradas.sort((a, b) => (estado === 'todos' || buscoEnTodos ? (prioridad[a.estadoAuditoria] - prioridad[b.estadoAuditoria]) : 0) || a.nombreOrden.localeCompare(b.nombreOrden, 'es'));
 
         const total = filtradas.length;
         const paginas = Math.max(1, Math.ceil(total / TAM_PAGINA));
@@ -398,6 +460,8 @@ export async function GET(request) {
         return NextResponse.json({
             resumen,
             categorias,
+            avanceCategorias,
+            buscoEnTodos,
             total,
             pagina: paginaActual,
             paginas,
@@ -510,6 +574,31 @@ export async function POST(request) {
                     enFalla: estaEnFalla(p),
                     estadoAuditoria: estadoAuditoriaProducto(p),
                     stock: Number(p.stockAlmacen),
+                };
+            } else if (accion === 'AJUSTAR_STOCK') {
+                if (!esEditor) {
+                    await t.rollback();
+                    return NextResponse.json({ error: 'Solo administración o encargados de inventario pueden registrar ajustes por merma o daño.' }, { status: 403 });
+                }
+                const productoId = Number(body.productoId);
+                if (!productoId) {
+                    await t.rollback();
+                    return NextResponse.json({ error: 'Producto inválido' }, { status: 400 });
+                }
+                const r = await ajustarStockAuditado({
+                    productoId,
+                    delta: body.delta,
+                    motivo: body.motivo,
+                    nota: body.nota || null,
+                    usuarioId,
+                    transaction: t,
+                });
+                resultado = {
+                    success: true,
+                    accion,
+                    stockAnterior: r.stockAnterior,
+                    stockNuevo: r.stockNuevo,
+                    enFalla: r.enFalla,
                 };
             } else if (accion === 'REVERTIR') {
                 const grupoId = body.grupoId ? Number(body.grupoId) : null;

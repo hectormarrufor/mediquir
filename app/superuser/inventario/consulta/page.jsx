@@ -6,8 +6,8 @@ import {
     SegmentedControl, Select, SimpleGrid, Skeleton, Stack, Table, Text, TextInput, Title,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { IconAlertTriangle, IconArrowLeft, IconClipboardCheck, IconLock, IconSearch } from '@tabler/icons-react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { IconAlertTriangle, IconArrowLeft, IconClipboardCheck, IconLock, IconPackageOff, IconSearch } from '@tabler/icons-react';
 import Link from 'next/link';
 import { ETIQUETA_AUDITORIA, COLOR_AUDITORIA } from '@/app/constants/estadoInventario';
 import { aBolivares } from '@/app/constants/facturacion';
@@ -16,6 +16,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useEsTelefono } from '@/app/components/ui/modalMovil';
 import { useVolver } from '@/app/helpers/useVolver';
 import { getMainImage, PLACEHOLDER_IMG, getPresentacionLabel } from '@/app/components/landing/productUtils';
+import ReportarFallaModal from '../_components/ReportarFallaModal';
 
 const precio = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const fmtPrecio = (v) => (v === null || v === undefined ? <Text span c="dimmed" size="sm">—</Text> : `$${precio.format(v)}`);
@@ -32,6 +33,7 @@ async function pedirJson(url) {
 
 export default function ConsultaInventario() {
     const volver = useVolver('/superuser/inventario');
+    const queryClient = useQueryClient();
     const telefono = useEsTelefono();
     const [busqueda, setBusqueda] = useState('');
     const [q] = useDebouncedValue(busqueda.trim(), 350);
@@ -40,6 +42,7 @@ export default function ConsultaInventario() {
     const [estado, setEstado] = useState('todos');
     const [pagina, setPagina] = useState(1);
     const [filtros, setFiltros] = useState({ categorias: [], marcas: [] });
+    const [fallaProd, setFallaProd] = useState(null);
     const { tasa } = useTasaBcv();
     const { esVendedor } = useAuth();
     const soloBs = esVendedor && tasa > 0; // el vendedor ve los precios solo en bolívares (los dólares son de administración y de los presupuestos)
@@ -137,6 +140,23 @@ export default function ConsultaInventario() {
                                                 {p.stockGrupo !== null && p.stockGrupo !== undefined && (
                                                     <Text fz={10.5} c="dimmed" fw={600}>Grupo: {p.stockGrupo}</Text>
                                                 )}
+                                                {!p.enFalla && (
+                                                    <Button
+                                                        size="compact-xs"
+                                                        variant="subtle"
+                                                        color="red"
+                                                        leftSection={<IconPackageOff size={12} />}
+                                                        onClick={() => setFallaProd({
+                                                            id: p.id,
+                                                            nombre: p.nombre,
+                                                            marca: p.marca?.nombre || null,
+                                                            grupoEquivalenciaId: p.grupoEquivalencia?.id || null,
+                                                            grupoNombre: p.grupoNombre || null,
+                                                        })}
+                                                    >
+                                                        Falla
+                                                    </Button>
+                                                )}
                                             </Group>
                                         </Box>
                                     </Group>
@@ -192,6 +212,23 @@ export default function ConsultaInventario() {
                                                             {p.stockGrupo !== null && p.stockGrupo !== undefined && (
                                                                 <Text size="xs" c="dimmed" fw={600}>Grupo ({p.grupoNombre || 'equiv.'}): {p.stockGrupo}</Text>
                                                             )}
+                                                            {!p.enFalla && (
+                                                                <Button
+                                                                    size="compact-xs"
+                                                                    variant="subtle"
+                                                                    color="red"
+                                                                    leftSection={<IconPackageOff size={12} />}
+                                                                    onClick={() => setFallaProd({
+                                                                        id: p.id,
+                                                                        nombre: p.nombre,
+                                                                        marca: p.marca?.nombre || null,
+                                                                        grupoEquivalenciaId: p.grupoEquivalencia?.id || null,
+                                                                        grupoNombre: p.grupoNombre || null,
+                                                                    })}
+                                                                >
+                                                                    Falla
+                                                                </Button>
+                                                            )}
                                                         </Group>
                                                     </Box>
                                                 </Group>
@@ -220,6 +257,15 @@ export default function ConsultaInventario() {
 
                 {data?.paginas > 1 && <Center><Pagination total={data.paginas} value={pagina} onChange={setPagina} color="navy.9" size={telefono ? 'sm' : 'md'} siblings={telefono ? 0 : 1} /></Center>}
             </Stack>
+
+            <ReportarFallaModal
+                producto={fallaProd}
+                onClose={() => setFallaProd(null)}
+                onListo={() => {
+                    queryClient.invalidateQueries({ queryKey: ['vendedor', 'inventario'] });
+                    queryClient.invalidateQueries({ queryKey: ['productos'] });
+                }}
+            />
         </Box>
     );
 }

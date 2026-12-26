@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActionIcon, Avatar, Badge, Group, Menu, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconAlertTriangle, IconArrowBackUp, IconChevronDown, IconChevronRight, IconClipboardCheck, IconDotsVertical, IconEdit, IconTrash } from '@tabler/icons-react';
+import { IconAdjustments, IconAlertTriangle, IconArrowBackUp, IconChevronDown, IconChevronRight, IconClipboardCheck, IconDotsVertical, IconEdit, IconTrash } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { COLOR_AUDITORIA, ETIQUETA_AUDITORIA, estadoAuditoriaProducto } from '@/app/constants/estadoInventario';
 import { formatearNumero, margen, valorDe, valorInventario } from '../_lib/columnas';
@@ -74,6 +74,7 @@ export function renderCelda(item, col, ctx) {
                     <Menu.Target><ActionIcon variant="subtle" color="gray" aria-label="Acciones"><IconDotsVertical size={16} /></ActionIcon></Menu.Target>
                     <Menu.Dropdown>
                         {ctx.onAuditar && <Menu.Item color="teal" leftSection={<IconClipboardCheck size={14} />} onClick={() => ctx.onAuditar({ tipo: 'producto', fila })}>Auditar stock (pasar a verde)</Menu.Item>}
+                        {ctx.onAjustar && fila.inventarioAuditado && <Menu.Item color="grape" leftSection={<IconAdjustments size={14} />} onClick={() => ctx.onAjustar(fila)}>Ajustar stock (merma / vencido)</Menu.Item>}
                         {ctx.onMarcarFalla && est !== 'falla' && <Menu.Item color="red" leftSection={<IconAlertTriangle size={14} />} onClick={() => ctx.onMarcarFalla({ tipo: 'producto', fila })}>Marcar en falla (0)</Menu.Item>}
                         {ctx.onRevertirAuditoria && est !== 'pendiente' && <Menu.Item color="orange" leftSection={<IconArrowBackUp size={14} />} onClick={() => ctx.onRevertirAuditoria({ tipo: 'producto', fila })}>Volver a sin auditar</Menu.Item>}
                         <Menu.Divider />

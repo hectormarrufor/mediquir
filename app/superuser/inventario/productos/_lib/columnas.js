@@ -63,10 +63,42 @@ function por(valor, factor, dividir = false) {
     return dividir ? Number(valor) / factor : Number(valor) * factor;
 }
 
-// Columnas visibles al entrar (las demás se activan desde el menú "Columnas")
-export const VISIBLES_POR_DEFECTO = COLUMNAS
-    .filter((c) => !['porcentajeIva', 'valor', 'tags'].includes(c.key))
-    .map((c) => c.key);
+// Vistas rápidas predefinidas para evitar abrumar con las 26 columnas a la vez
+export const VISTAS_COLUMNAS = {
+    basica: {
+        label: 'Básica',
+        cols: ['imagen', 'codigo', 'nombre', 'marcaId', 'stockAlmacen', 'estadoAuditoria', 'precio6', 'precio7', 'acciones'],
+    },
+    conteo: {
+        label: 'Conteo',
+        cols: ['imagen', 'codigo', 'nombre', 'marcaId', 'grupoEquivalenciaId', 'stockAlmacen', 'estadoAuditoria', 'stockCajas', 'stockBultos', 'stockMinimo', 'acciones'],
+    },
+    precios: {
+        label: 'Precios y costos',
+        cols: ['imagen', 'codigo', 'nombre', 'marcaId', 'stockAlmacen', 'estadoAuditoria', 'costoUsd', 'costoCaja', 'costoBulto', 'precio6', 'precio7', 'porcentajeDescuento', 'margen', 'acciones'],
+    },
+    empaque: {
+        label: 'Empaque y códigos',
+        cols: ['imagen', 'codigo', 'nombre', 'marcaId', 'codigoBarras', 'codigoBarrasCaja', 'codigoBarrasBulto', 'presentacion', 'unidadesPorCaja', 'cajasPorBulto', 'unidadesPorBulto', 'acciones'],
+    },
+    todas: {
+        label: 'Todas',
+        cols: COLUMNAS.map((c) => c.key),
+    },
+};
+
+export function detectarVista(visibles) {
+    const set = new Set(visibles || []);
+    for (const [k, v] of Object.entries(VISTAS_COLUMNAS)) {
+        const ref = v.cols.filter((c) => !COLUMNAS.find((col) => col.key === c)?.fija);
+        const cur = [...set].filter((c) => !COLUMNAS.find((col) => col.key === c)?.fija);
+        if (ref.length === cur.length && ref.every((c) => set.has(c))) return k;
+    }
+    return 'personalizada';
+}
+
+// Columnas visibles al entrar: vista Básica limpia (el resto con 1 clic en "Vista" o "Columnas")
+export const VISIBLES_POR_DEFECTO = VISTAS_COLUMNAS.basica.cols;
 
 const numeroVE = (v, [min, max]) =>
     v === null || v === undefined || Number.isNaN(v) ? '' : Number(v).toLocaleString('es-VE', { minimumFractionDigits: min, maximumFractionDigits: max });

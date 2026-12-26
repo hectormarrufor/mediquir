@@ -44,6 +44,17 @@ const BADGE_MOV = {
     AUDITORIA: { color: 'grape', etiqueta: 'Auditoría / Falla', icono: IconClipboardList },
 };
 
+const BADGE_AUDITORIA = {
+    AJUSTE_MERMA: { color: 'grape', etiqueta: 'Merma / baja' },
+    AJUSTE_POSITIVO: { color: 'cyan', etiqueta: 'Ajuste (+)' },
+    FALLA: { color: 'red', etiqueta: 'Falla (0)' },
+    AUDITORIA: { color: 'teal', etiqueta: 'Conteo auditado' },
+    COMPRA_REACTIVACION: { color: 'green', etiqueta: 'Compra (verde)' },
+    AGOTADO_VENTA: { color: 'pink', etiqueta: 'Agotado en venta' },
+    REVERTIR: { color: 'orange', etiqueta: 'Reversión' },
+    EDICION_HOJA: { color: 'blue', etiqueta: 'Edición hoja' },
+};
+
 function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
     const { data, isLoading, error } = useQuery({
         queryKey: ['kardex-movimientos', productoId],
@@ -64,7 +75,7 @@ function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
         return (
             <Stack gap={6} mt="xs">
                 {movs.map((m) => {
-                    const conf = BADGE_MOV[m.tipo] || BADGE_MOV.VENTA;
+                    const conf = (m.tipo === 'AUDITORIA' && BADGE_AUDITORIA[m.accion]) || BADGE_MOV[m.tipo] || BADGE_MOV.VENTA;
                     return (
                         <Paper
                             key={m.key}
@@ -86,7 +97,7 @@ function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
                                 </Box>
                                 <Box ta="right" style={{ flexShrink: 0 }}>
                                     {m.tipo === 'AUDITORIA' ? (
-                                        <Text size="xs" fw={800} c="grape.8" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                        <Text size="xs" fw={800} c={`${conf.color}.8`} style={{ fontVariantNumeric: 'tabular-nums' }}>
                                             {m.stockAnterior} → {m.stockNuevo}
                                         </Text>
                                     ) : (
@@ -122,7 +133,7 @@ function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
                     </Table.Thead>
                     <Table.Tbody>
                         {movs.map((m) => {
-                            const conf = BADGE_MOV[m.tipo] || BADGE_MOV.VENTA;
+                            const conf = (m.tipo === 'AUDITORIA' && BADGE_AUDITORIA[m.accion]) || BADGE_MOV[m.tipo] || BADGE_MOV.VENTA;
                             return (
                                 <Table.Tr
                                     key={m.key}
@@ -133,7 +144,7 @@ function HistorialMovimientos({ productoId, esVendedor, telefono, onNavegar }) {
                                     <Table.Td><Badge size="xs" variant="light" color={conf.color}>{conf.etiqueta}</Badge></Table.Td>
                                     <Table.Td fw={700} style={{ whiteSpace: 'nowrap' }}>{m.numero}</Table.Td>
                                     <Table.Td><Text size="xs" lineClamp={1} maw={230}>{m.tercero}</Text></Table.Td>
-                                    <Table.Td ta="right" fw={800} c={m.tipo === 'AUDITORIA' ? 'grape.8' : (m.cantidad < 0 ? 'blue.7' : 'teal.7')} style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                                    <Table.Td ta="right" fw={800} c={m.tipo === 'AUDITORIA' ? `${conf.color}.8` : (m.cantidad < 0 ? 'blue.7' : 'teal.7')} style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                                         {m.tipo === 'AUDITORIA' ? `${m.stockAnterior} → ${m.stockNuevo}` : `${m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad} uds.`}
                                     </Table.Td>
                                     {!esVendedor && (

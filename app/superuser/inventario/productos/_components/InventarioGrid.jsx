@@ -20,7 +20,7 @@ const specsDe = (edit) => (edit.tabla === 'grupo' ? CAMPOS_GRUPO : CAMPOS);
 export default function InventarioGrid({
     items, columnas, opciones, puedeEditar, estados, orden, onOrden,
     onEditar, onPegarBloque, onDeshacer, onFicha, onEliminar, onFoto, onToggleGrupo, cargando,
-    onAncho, onRestablecerAncho, onMoverColumna, onAuditar, onMarcarFalla, onRevertirAuditoria,
+    onAncho, onRestablecerAncho, onMoverColumna, onAuditar, onMarcarFalla, onRevertirAuditoria, onAjustar,
 }) {
     const [sobre, setSobre] = useState(null); // columna sobre la que se está arrastrando otra
     const navegables = useMemo(() => columnas.filter((c) => !c.fija), [columnas]);
@@ -190,7 +190,7 @@ export default function InventarioGrid({
     const movible = (col) => !col.fija && !col.sticky;
 
     const iconoOrden = (col) => (orden.sort !== col.orden ? <IconArrowsSort size={12} opacity={0.4} /> : orden.dir === 'asc' ? <IconArrowUp size={12} /> : <IconArrowDown size={12} />);
-    const ctx = { onFoto, onToggleGrupo, onFicha, onEliminar, onAuditar, onMarcarFalla, onRevertirAuditoria, puedeEditar };
+    const ctx = { onFoto, onToggleGrupo, onFicha, onEliminar, onAuditar, onMarcarFalla, onRevertirAuditoria, onAjustar, puedeEditar };
 
     const estadoFila = (item) => (item.k === 'grupo' ? item.grupo.estado : item.k === 'hijo' ? 'hijo' : estadoDe(item.fila.stockAlmacen, item.fila.stockMinimo));
     const estadoAuditoriaFila = (item) => (item.k === 'grupo'

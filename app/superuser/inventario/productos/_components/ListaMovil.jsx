@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Avatar, Badge, Box, Button, Card, Drawer, Group, NumberInput, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
-import { IconAlertTriangle, IconBarcode, IconClipboardCheck, IconEdit, IconScan } from '@tabler/icons-react';
+import { IconAdjustments, IconAlertTriangle, IconBarcode, IconClipboardCheck, IconEdit, IconScan } from '@tabler/icons-react';
 import { presentacionesDe } from '@/app/constants/presentaciones';
 import { COLOR_AUDITORIA, ETIQUETA_AUDITORIA, estadoAuditoriaProducto } from '@/app/constants/estadoInventario';
 import EscanerCodigo, { escanerDisponible } from '../../../ventas/_components/EscanerCodigo';
@@ -160,7 +160,7 @@ function EditorMinimoGrupo({ grupo, onCerrar, onGuardar }) {
     );
 }
 
-function TarjetaProducto({ f, puedeEditar, onEditar, onCodigos, onFicha, onAuditar, onMarcarFalla, hijo }) {
+function TarjetaProducto({ f, puedeEditar, onEditar, onCodigos, onFicha, onAuditar, onMarcarFalla, onAjustar, hijo }) {
     const est = f.estadoAuditoria || estadoAuditoriaProducto(f);
     const esCaja = f.unidadesPorCaja > 0;
     const datos = [
@@ -192,6 +192,7 @@ function TarjetaProducto({ f, puedeEditar, onEditar, onCodigos, onFicha, onAudit
             )}
             <Group gap={6} mt="sm" grow>
                 {onAuditar && <Button size="xs" variant="light" color="teal" leftSection={<IconClipboardCheck size={14} />} onClick={() => onAuditar({ tipo: 'producto', fila: f })} tt="none">Auditar</Button>}
+                {onAjustar && f.inventarioAuditado && <Button size="xs" variant="light" color="grape" leftSection={<IconAdjustments size={14} />} onClick={() => onAjustar(f)} tt="none">Merma</Button>}
                 {onMarcarFalla && est !== 'falla' && <Button size="xs" variant="light" color="red" leftSection={<IconAlertTriangle size={14} />} onClick={() => onMarcarFalla({ tipo: 'producto', fila: f })} tt="none">Falla</Button>}
                 {puedeEditar && <Button size="xs" variant="light" color="brand.6" leftSection={<IconEdit size={14} />} onClick={() => onEditar(f)} tt="none">Editar</Button>}
                 {puedeEditar && <Button size="xs" variant="light" color="blue" leftSection={<IconBarcode size={14} />} onClick={() => onCodigos(f.id)} tt="none">Códigos</Button>}
@@ -201,7 +202,7 @@ function TarjetaProducto({ f, puedeEditar, onEditar, onCodigos, onFicha, onAudit
     );
 }
 
-export default function ListaMovil({ entries, puedeEditar, onGuardar, onGuardarGrupo, onFicha, onAuditar, onMarcarFalla }) {
+export default function ListaMovil({ entries, puedeEditar, onGuardar, onGuardarGrupo, onFicha, onAuditar, onMarcarFalla, onAjustar }) {
     const [editando, setEditando] = useState(null);
     const [editandoGrupo, setEditandoGrupo] = useState(null);
     const [codigosId, setCodigosId] = useState(null);
@@ -213,7 +214,7 @@ export default function ListaMovil({ entries, puedeEditar, onGuardar, onGuardarG
             <Stack gap="xs">
                 {entries.length === 0 && <Text ta="center" c="dimmed" py="xl">No hay productos que coincidan con los filtros.</Text>}
                 {entries.map((e) => {
-                    if (e.tipo === 'producto') return <TarjetaProducto key={`p${e.fila.id}`} f={e.fila} puedeEditar={puedeEditar} onEditar={setEditando} onCodigos={setCodigosId} onFicha={onFicha} onAuditar={onAuditar} onMarcarFalla={onMarcarFalla} />;
+                    if (e.tipo === 'producto') return <TarjetaProducto key={`p${e.fila.id}`} f={e.fila} puedeEditar={puedeEditar} onEditar={setEditando} onCodigos={setCodigosId} onFicha={onFicha} onAuditar={onAuditar} onMarcarFalla={onMarcarFalla} onAjustar={onAjustar} />;
                     const g = e.grupo;
                     const estG = g.estadoAuditoria || 'pendiente';
                     const revisados = (g.nAuditados || 0) + (g.nFalla || 0);
@@ -235,7 +236,7 @@ export default function ListaMovil({ entries, puedeEditar, onGuardar, onGuardarG
                                 {puedeEditar && <Button size="compact-xs" variant="subtle" onClick={() => setEditandoGrupo(g)} tt="none">Mínimo</Button>}
                             </Group>
                             <Stack gap={6} pl="sm" style={{ borderLeft: `3px solid var(--mantine-color-${COLOR_AUDITORIA[estG]}-5)`, marginLeft: 8 }}>
-                                {e.filas.map((f) => <TarjetaProducto key={`p${f.id}`} f={f} hijo puedeEditar={puedeEditar} onEditar={setEditando} onCodigos={setCodigosId} onFicha={onFicha} onAuditar={onAuditar} onMarcarFalla={onMarcarFalla} />)}
+                                {e.filas.map((f) => <TarjetaProducto key={`p${f.id}`} f={f} hijo puedeEditar={puedeEditar} onEditar={setEditando} onCodigos={setCodigosId} onFicha={onFicha} onAuditar={onAuditar} onMarcarFalla={onMarcarFalla} onAjustar={onAjustar} />)}
                             </Stack>
                         </Box>
                     );
