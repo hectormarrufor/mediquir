@@ -91,7 +91,7 @@ export async function PUT(request, { params }) {
             // quien elimina dice qué pasó con la forma física: si se usó o se dañó queda anotada como anulada; si no salió, el control se recupera.
             if (!(await puedeCorregirFacturas(acceso.sesion))) throw new ErrorNota('Solo administración o el usuario 1 pueden eliminar notas', 403);
             if (nota.origen !== 'VENTA') throw new ErrorNota('Solo se eliminan las notas que emitió la empresa', 409);
-            const control = /^00-(d+)$/.exec(String(nota.numeroControl || ''));
+            const control = /^00-(\d+)$/.exec(String(nota.numeroControl || ''));
             if (nota.numeroControl && typeof body.formaUsada !== 'boolean') throw new ErrorNota(`Indica si la forma física con el control ${nota.numeroControl} se usó o no antes de eliminar la nota`, 400);
             if (nota.estado === 'EMITIDA') await anularNota({ nota, transaction: t }); // revierte inventario, abono y saldo a favor
             await NotaFiscal.destroy({ where: { id: nota.id }, transaction: t }); // sus renglones se borran en cascada
