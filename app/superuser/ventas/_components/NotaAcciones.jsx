@@ -67,10 +67,10 @@ export default function NotaAcciones({ nota, onCambio }) {
                         <Menu.Item leftSection={<IconReceipt size={14} />} onClick={() => abrirReciboNota(nota.id)}>Recibo de pago</Menu.Item>
                     )}
                     {vigente && nota.origen !== 'VENTA' && <Menu.Item leftSection={<IconHash size={14} />} onClick={() => abrir('control')}>Número de control</Menu.Item>}
-                    {esDeLaEmpresa && rolUsuario !== 'vendedor' && <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={() => abrir('eliminar')}>{sinControl ? 'Eliminar nota (aún sin control)' : 'Eliminar nota (forma dañada o no impresa)'}</Menu.Item>}
+                    {esDeLaEmpresa && sinControl && vigente && rolUsuario !== 'vendedor' && <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={() => abrir('eliminar')}>Eliminar nota</Menu.Item>}
                     {puedeReintegrar && <Menu.Item leftSection={<IconArrowsSplit2 size={14} />} onClick={() => abrir('compensar')}>Compensar con otras facturas del cliente</Menu.Item>}
                     {puedeReintegrar && <Menu.Item leftSection={<IconCash size={14} />} onClick={() => abrir('reintegro')}>Reintegrar dinero al cliente</Menu.Item>}
-                    {vigente && rolUsuario === 'admin' && <Menu.Item color="red" leftSection={<IconBan size={14} />} onClick={() => abrir('anular')}>Anular nota</Menu.Item>}
+                    {vigente && (!esDeLaEmpresa || !sinControl) && rolUsuario === 'admin' && <Menu.Item color="red" leftSection={<IconBan size={14} />} onClick={() => abrir('anular')}>Anular nota</Menu.Item>}
                 </Menu.Dropdown>
             </Menu>
 
@@ -78,20 +78,12 @@ export default function NotaAcciones({ nota, onCambio }) {
 
             <Modal opened={modal === 'eliminar'} onClose={() => setModal(null)} centered title={<Text fw={800}>Eliminar {nota.numeroDocumento}</Text>}>
                 <Stack>
-                    <Text size="sm">Se revierten sus efectos y la nota desaparece; si fue un error al hacerla, emítela de nuevo.</Text>
+                    <Text size="sm">Esta nota aún no tiene número de control (no se ha impreso). Se revertirán sus efectos y desaparecerá; si era la última, su número queda libre.</Text>
                     {error && <Alert color="red">{error}</Alert>}
-                    {sinControl ? (
-                        <Group justify="flex-end"><Button variant="default" onClick={() => setModal(null)}>Volver</Button><Button color="red" loading={enviando} onClick={() => enviar({ accion: 'ELIMINAR' }, 'Nota eliminada')}>Sí, eliminar</Button></Group>
-                    ) : (
-                        <>
-                            <Text size="sm" fw={700}>¿La forma física con el control {nota.numeroControl} se usó (o se dañó)?</Text>
-                            <Group justify="flex-end" gap="xs">
-                                <Button variant="default" onClick={() => setModal(null)}>Volver</Button>
-                                <Button color="teal" loading={enviando} onClick={() => enviar({ accion: 'ELIMINAR', formaUsada: false }, 'Nota eliminada: el control se recuperó')}>No se usó (no salió o falló la impresión): recuperar el control</Button>
-                                <Button color="orange" loading={enviando} onClick={() => enviar({ accion: 'ELIMINAR', formaUsada: true }, 'Nota eliminada: la forma quedó anotada como anulada')}>Sí se usó o se dañó: anotarla como anulada</Button>
-                            </Group>
-                        </>
-                    )}
+                    <Group justify="flex-end">
+                        <Button variant="default" onClick={() => setModal(null)}>Volver</Button>
+                        <Button color="red" loading={enviando} onClick={() => enviar({ accion: 'ELIMINAR' }, 'Nota eliminada')}>Sí, eliminar</Button>
+                    </Group>
                 </Stack>
             </Modal>
 
@@ -121,7 +113,10 @@ export default function NotaAcciones({ nota, onCambio }) {
                         {nota.origen === 'COMPRA'
                             ? (nota.tipo === 'CREDITO' ? 'lo que se le debe al proveedor vuelve a subir' : 'lo que se le debe al proveedor vuelve a bajar')
                             : (nota.tipo === 'CREDITO' ? 'lo que el cliente debe vuelve a subir (y la mercancía sale del inventario si se había reintegrado)' : 'lo que el cliente debe vuelve a bajar')}
-                        . La numeración queda usada.
+                        .{' '}
+                        {nota.origen === 'VENTA'
+                            ? 'El documento y su número de control quedan registrados como ANULADA para el Libro de Ventas (SENIAT).'
+                            : 'La numeración queda usada.'}
                     </Text>
                     {error && <Alert color="red">{error}</Alert>}
                     <Group justify="flex-end"><Button variant="default" onClick={() => setModal(null)}>Volver</Button><Button color="red" loading={enviando} onClick={() => enviar({ accion: 'ANULAR' }, 'Nota anulada')}>Sí, anular</Button></Group>

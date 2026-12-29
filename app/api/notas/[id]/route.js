@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { Marca, Producto, Cliente, NotaFiscal, NotaFiscalDetalle, Proveedor, Venta, FacturaCompra, FormaAnulada, Correlativo, sequelize } from '@/models';
+import { Marca, Producto, Cliente, NotaFiscal, NotaFiscalDetalle, Proveedor, Venta, FacturaCompra, Correlativo, sequelize } from '@/models';
 import { requerirAdmin, requerirNoVendedor } from '@/app/api/_lib/acceso';
 import { tasaVigente } from '@/app/api/_lib/tasaBcv';
 import { estaPorAprobar, esNotaAprobadaDe, avisarAlVendedor } from '@/app/api/_lib/aprobacion';
@@ -87,21 +87,20 @@ export async function PUT(request, { params }) {
         } else if (accion === 'ANULAR') {
             await anularNota({ nota, transaction: t });
         } else if (accion === 'ELIMINAR') {
-            // Una nota se puede eliminar: se revierten sus efectos y desaparece; su número queda libre si era el último. Si ya tiene control (se mandó a imprimir),
-            // quien elimina dice qué pasó con la forma física: si se usó o se dañó queda anotada como anulada; si no salió, el control se recupera.
+            // Solo se eliminan notas sin número de control (no impresas). Si ya tienen control, según normativa fiscal deben anularse.
             if (!(await puedeCorregirFacturas(acceso.sesion))) throw new ErrorNota('Solo administración o el usuario 1 pueden eliminar notas', 403);
             if (nota.origen !== 'VENTA') throw new ErrorNota('Solo se eliminan las notas que emitió la empresa', 409);
-            const control = /^00-(\d+)$/.exec(String(nota.numeroControl || ''));
-            if (nota.numeroControl && typeof body.formaUsada !== 'boolean') throw new ErrorNota(`Indica si la forma física con el control ${nota.numeroControl} se usó o no antes de eliminar la nota`, 400);
+            if (nota.numeroControl) throw new ErrorNota('Esta nota ya tiene número de control asignado: según normativa fiscal debe anularse, no eliminarse', 409);
             if (nota.estado === 'EMITIDA') await anularNota({ nota, transaction: t }); // revierte inventario, abono y saldo a favor
             await NotaFiscal.destroy({ where: { id: nota.id }, transaction: t }); // sus renglones se borran en cascada
-            if (control) {
-                const n = Number(control[1]);
-                if (body.formaUsada) {
-                    await FormaAnulada.findOrCreate({ where: { numero: n }, defaults: { motivo: `Forma usada o dañada: se eliminó la nota ${nota.numeroDocumento}` }, transaction: t });
-                } else {
-                    const c = await Correlativo.findOne({ where: { prefijo: 'CONTROL' }, transaction: t, lock: t.LOCK.UPDATE });
-                    if (c && n < Number(c.siguienteNumero)) { c.siguienteNumero = n; await c.save({ transaction: t }); }
+            const matchDoc = /^(NC|ND)-0*(\d+)$/i.exec(String(nota.numeroDocumento || ''));
+            if (matchDoc) {
+                const prefijo = matchDoc[1].toUpperCase();
+                const numDoc = Number(matchDoc[2]);
+                const corr = await Correlativo.findOne({ where: { prefijo }, transaction: t, lock: t.LOCK.UPDATE });
+                if (corr && Number(corr.siguienteNumero) === numDoc + 1) {
+                    corr.siguienteNumero = numDoc;
+                    await corr.save({ transaction: t });
                 }
             }
             avisoEliminada = { vendedorId: nota.registradoPorId, numero: nota.numeroDocumento, actorId: acceso.sesion.id };

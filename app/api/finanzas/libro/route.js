@@ -141,12 +141,12 @@ async function libroVentas(q) {
         // Retenciones calculadas al facturar a las que aún les falta el comprobante del cliente: no entran al libro hasta tenerlo
         q(`SELECT r."facturaAfectada", r."contraparteNombre", r."estado", r."ivaRetenido"::float AS "ivaRetenido" FROM "RetencionesIva" r
            WHERE r."tipo" = 'VENTA' AND r."estado" IN ('PENDIENTE', 'POR_REVISAR') AND r."fecha" BETWEEN :desde AND :hasta ORDER BY r."fecha", r."id"`),
-        // Notas de crédito y de débito que emitió la empresa a sus clientes
-        q(`SELECT n."tipo", n."numeroDocumento" AS numero, n."numeroControl" AS control, n."fecha", n."moneda"::text AS moneda, n."tasaCambio"::float AS tasa,
+        // Notas de crédito y de débito que emitió la empresa a sus clientes (emitidas y anuladas)
+        q(`SELECT n."tipo", n."estado", n."numeroDocumento" AS numero, n."numeroControl" AS control, n."fecha", n."moneda"::text AS moneda, n."tasaCambio"::float AS tasa,
                 n."totalFinal"::float AS total, n."montoIva"::float AS iva, n."baseImponible"::float AS base, n."alicuotaIva"::float AS alicuota,
                 c."identificacion" AS rif, c."nombre", COALESCE(NULLIF((SELECT string_agg(e->>'numeroDocumento', ', ') FROM jsonb_array_elements(n."facturasAfectadas") e), ''), v."numeroDocumento") AS afectada
            FROM "NotasFiscales" n LEFT JOIN "Clientes" c ON c."id" = n."clienteId" LEFT JOIN "Ventas" v ON v."id" = n."ventaId"
-           WHERE n."origen" = 'VENTA' AND n."estado" = 'EMITIDA' AND n."fecha" BETWEEN :desde AND :hasta ORDER BY n."fecha", n."createdAt"`),
+           WHERE n."origen" = 'VENTA' AND n."estado" IN ('EMITIDA', 'ANULADA') AND n."fecha" BETWEEN :desde AND :hasta ORDER BY n."fecha", n."createdAt"`),
     ]);
 
     const filasFac = facturas.map((v) => {
@@ -163,8 +163,18 @@ async function libroVentas(q) {
         tipo: 'ANULADA', fecha: iso(v.emision), rif: '', nombre: 'ANULADA', documento: v.numero, facturaAfectada: '',
         control: v.control || '', tipoTrans: '03', total: 0, base: 0, alicuota: 0, exento: 0, iva: 0, ivaRetenido: null,
     }));
-    const filas = [...filasFac, ...filasAnuladas, ...notas.map(filaNota), ...retenciones.map(filaRetencion)].map((f, i) => ({ n: i + 1, ...f }));
-    const anul = { monto: r2(anuladas.reduce((a, v) => a + aBs(v.total, v.moneda, v.tasa), 0)), iva: r2(anuladas.reduce((a, v) => a + aBs(v.iva, v.moneda, v.tasa), 0)), cant: anuladas.length };
+    const notasEmitidas = notas.filter((n) => n.estado === 'EMITIDA');
+    const notasAnuladas = notas.filter((n) => n.estado === 'ANULADA');
+    const filasNotasAnuladas = notasAnuladas.map((n) => ({
+        tipo: 'ANULADA', fecha: iso(n.fecha), rif: '', nombre: 'ANULADA', documento: n.numero, facturaAfectada: n.afectada || '',
+        control: n.control || '', tipoTrans: '03', total: 0, base: 0, alicuota: 0, exento: 0, iva: 0, ivaRetenido: null,
+    }));
+    const filas = [...filasFac, ...filasAnuladas, ...notasEmitidas.map(filaNota), ...filasNotasAnuladas, ...retenciones.map(filaRetencion)].map((f, i) => ({ n: i + 1, ...f }));
+    const anul = {
+        monto: r2(anuladas.reduce((a, v) => a + aBs(v.total, v.moneda, v.tasa), 0) + notasAnuladas.reduce((a, n) => a + aBs(n.total, n.moneda, n.tasa), 0)),
+        iva: r2(anuladas.reduce((a, v) => a + aBs(v.iva, v.moneda, v.tasa), 0) + notasAnuladas.reduce((a, n) => a + aBs(n.iva, n.moneda, n.tasa), 0)),
+        cant: anuladas.length + notasAnuladas.length,
+    };
 
     return {
         filas, resumen: resumir(filas, { anuladas: anul }),
