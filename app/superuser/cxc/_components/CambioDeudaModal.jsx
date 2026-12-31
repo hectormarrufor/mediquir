@@ -6,10 +6,10 @@ import { notifications } from '@mantine/notifications';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { IconBuildingBank, IconInfoCircle, IconPlus } from '@tabler/icons-react';
 import { fechaCaracas } from '@/app/constants/hora';
-import { useTasaBcv } from '@/hooks/useTasaBcv';
+import { useTasaBcvPorFecha } from '@/hooks/useTasaBcv';
 import DiferencialCambiarioModal from '../../ventas/_components/DiferencialCambiarioModal';
 import { Dialogo } from './Piezas';
-import { bolivares, dolares, r2 } from './utilidades';
+import { bolivares, dolares, fmtFecha, r2 } from './utilidades';
 import OfertaReciboAbono from './OfertaReciboAbono';
 import CuentasDestinoModal, { metodoSugeridoPorCuenta, useCuentasDestino } from './CuentasDestinoModal';
 import classes from './cxc.module.css';
@@ -21,7 +21,6 @@ const METODOS_ABONO = ['Zelle', 'Efectivo ($)', 'Transferencia', 'Pago Móvil', 
 //   tipoInicial: 'ABONO' | 'AJUSTE' (desde el menú «Ajustar la deuda») · onCerrar(guardado)
 export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicial = 'ABONO', onCerrar }) {
     const queryClient = useQueryClient();
-    const { tasa: tasaHoy } = useTasaBcv();
     const { data: dataCuentas } = useCuentasDestino();
     const cuentasDestino = useMemo(() => dataCuentas?.cuentas || [], [dataCuentas]);
     const diferencia = nuevoSaldo === null || nuevoSaldo === undefined ? null : Math.round((cuenta.saldo - Number(nuevoSaldo)) * 100) / 100;
@@ -29,6 +28,7 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
     const [monedaMonto, setMonedaMonto] = useState('USD');
     const [monto, setMonto] = useState('');
     const [tasaManual, setTasaManual] = useState('');
+    const [aTasaFactura, setATasaFactura] = useState(false);
     const [fecha, setFecha] = useState(fechaCaracas());
     const [cuentaDestinoId, setCuentaDestinoId] = useState(null);
     const [metodo, setMetodo] = useState('Zelle');
@@ -42,23 +42,55 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
     const [abrirNd, setAbrirNd] = useState(false);
     const [cuentasModalAbierto, setCuentasModalAbierto] = useState(false);
 
-    useEffect(() => {
-        if (tasaHoy > 0 && !tasaManual) setTasaManual(r2(tasaHoy));
-    }, [tasaHoy, tasaManual]);
+    const esAjuste = tipo === 'AJUSTE';
+    const esNoDinero = esAjuste || /retenci|nota de cr|descuento/i.test(metodo);
+    const tasaFactura = Number(cuenta?.tasaVenta || cuenta?.tasa) || 0;
+    const { tasa: tasaDeFecha, fechaTasa, cargando: cargandoTasaFecha, esFechaPasada } = useTasaBcvPorFecha(fecha, {
+        enabled: Boolean(cuenta) && !cuenta?.manual && !esAjuste,
+    });
 
     useEffect(() => {
         if (!cuenta) return;
         setFecha(fechaCaracas()); setReferencia(''); setNotas(''); setRetuvo(false); setCierra(false); setDiferencialPendiente(false); setPasoDiferencial(null); setAbrirNd(false);
-        setMonedaMonto('USD'); setCuentaDestinoId(null); setTasaManual(tasaHoy > 0 ? r2(tasaHoy) : '');
+        setMonedaMonto('USD'); setCuentaDestinoId(null); setATasaFactura(false); setTasaManual(tasaDeFecha > 0 ? tasaDeFecha : '');
         if (diferencia !== null) { setTipo(diferencia >= 0 ? 'ABONO' : 'AJUSTE'); setMonto(Math.abs(diferencia)); setMetodo(diferencia >= 0 ? 'Zelle' : 'Ajuste de saldo'); }
         else { setTipo(tipoInicial); setMonto(''); setMetodo(tipoInicial === 'AJUSTE' ? 'Ajuste de saldo' : 'Zelle'); }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cuenta?.id, nuevoSaldo, tipoInicial]);
 
-    const tasaUsada = Number(tasaManual) > 0 ? Number(tasaManual) : (Number(tasaHoy) > 0 ? Number(tasaHoy) : 0);
+    useEffect(() => {
+        if (aTasaFactura && tasaFactura > 0) {
+            setTasaManual(tasaFactura);
+        } else if (tasaDeFecha > 0) {
+            setTasaManual(tasaDeFecha);
+        } else if (!cargandoTasaFecha && esFechaPasada) {
+            setTasaManual('');
+        }
+    }, [fecha, tasaDeFecha, cargandoTasaFecha, esFechaPasada, aTasaFactura, tasaFactura]);
+
+    const puedeRetener = !esAjuste && !cuenta?.manual && cuenta?.tipoDoc === 'FACTURA' && Number(cuenta?.retEsperada) > 0 && !cuenta?.retEstado;
+    const retencionUsd = retuvo && puedeRetener ? Math.min(Number(cuenta.retEsperada), Number(cuenta.saldo)) : 0;
+    const saldoSinRet = Number(cuenta?.saldo || 0) - retencionUsd;
+    const retBsDescontar = retuvo && puedeRetener ? (Number(cuenta?.retBs) > 0 ? Number(cuenta.retBs) : r2(retencionUsd * tasaFactura)) : 0;
+    const saldoBsFacturaNeto = Number(cuenta?.saldoBsFactura) > 0
+        ? r2(Math.max(0, Number(cuenta.saldoBsFactura) - retBsDescontar))
+        : (tasaFactura > 0 ? r2(Math.max(0, saldoSinRet) * tasaFactura) : 0);
+
+    const tasaUsada = aTasaFactura && tasaFactura > 0
+        ? tasaFactura
+        : (Number(tasaManual) > 0 ? Number(tasaManual) : (Number(tasaDeFecha) > 0 ? Number(tasaDeFecha) : 0));
+    const tasaRefDif = (tasaDeFecha > 0 ? tasaDeFecha : tasaUsada) || 0;
+
     const importeUsdCalculado = monedaMonto === 'BS'
-        ? (tasaUsada > 0 ? r2(Number(monto || 0) / tasaUsada) : 0)
+        ? (aTasaFactura && saldoBsFacturaNeto > 0 && Number(monto) > 0 && Math.abs(Number(monto) - saldoBsFacturaNeto) <= 0.05
+            ? r2(saldoSinRet)
+            : (tasaUsada > 0 ? r2(Number(monto || 0) / tasaUsada) : 0))
         : r2(Number(monto || 0));
+    const montoBsPreview = monedaMonto === 'BS'
+        ? r2(Number(monto || 0))
+        : (aTasaFactura && saldoBsFacturaNeto > 0 && Math.abs(importeUsdCalculado - saldoSinRet) <= 0.01
+            ? saldoBsFacturaNeto
+            : (tasaUsada > 0 ? r2(importeUsdCalculado * tasaUsada) : 0));
 
     const seleccionarCuenta = (val) => {
         setCuentaDestinoId(val);
@@ -72,15 +104,21 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
         mutationFn: async () => {
             const importe = importeUsdCalculado;
             if (!(importe > 0)) throw new Error('Escribe el monto');
+            const montoBsExacto = (!esAjuste && !esNoDinero && monedaMonto === 'BS' && Number(monto) > 0)
+                ? r2(monto)
+                : ((!esAjuste && !esNoDinero && aTasaFactura && saldoBsFacturaNeto > 0 && Math.abs(importe - saldoSinRet) <= 0.01)
+                    ? saldoBsFacturaNeto
+                    : null);
             const res = await fetch(cuenta.manual ? `/api/finanzas/cxc/manual/${cuenta.idReal}/abonos` : `/api/finanzas/cxc/${cuenta.id}/abonos`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     tipo, monto: tipo === 'AJUSTE' ? -importe : importe, fecha, metodo, referencia, notas,
                     cuentaDestinoId: cuentaDestinoId ? Number(cuentaDestinoId) : null,
                     tasaCambio: tasaUsada || null,
+                    montoBsExacto,
                     retencion: retuvo && puedeRetener, cierraFactura: cierra && !esAjuste,
                     diferencialPendiente: diferencialPendiente && !esAjuste && cuenta.tipoDoc === 'FACTURA',
-                    tasaDiferencial: tasaHoy || null,
+                    tasaDiferencial: tasaRefDif || null,
                 }),
             });
             const cuerpo = await res.json().catch(() => ({}));
@@ -141,23 +179,24 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
             </Dialogo>
         );
     }
-    const esAjuste = tipo === 'AJUSTE';
-    const esNoDinero = esAjuste || /retenci|nota de cr|descuento/i.test(metodo);
     const importe = importeUsdCalculado;
-    // Retención de IVA: solo en facturas con IVA que todavía no tienen una declarada. El 75 % lo calcula el sistema a la tasa de la factura.
-    const puedeRetener = !esAjuste && !cuenta.manual && cuenta.tipoDoc === 'FACTURA' && cuenta.retEsperada > 0 && !cuenta.retEstado;
-    const retencionUsd = retuvo && puedeRetener ? Math.min(cuenta.retEsperada, cuenta.saldo) : 0;
-    const saldoSinRet = cuenta.saldo - retencionUsd;
+    const puedeUsarTasaFactura = !esAjuste && !esNoDinero && !cuenta.manual && tasaFactura > 0;
     // «Parece que retuvo»: lo que paga + la retención cubre justo lo que debe
     const parecioRetener = puedeRetener && importe > 0 && Math.abs(importe + cuenta.retEsperada - cuenta.saldo) <= 1;
     const saldoResultante = Math.round((saldoSinRet - (esAjuste ? -importe : importe)) * 100) / 100;
     const pasaDelSaldo = !esAjuste && importe - saldoSinRet > 0.005;
-    const tasaFactura = Number(cuenta.tasaVenta || cuenta.tasa) || 0;
-    const hayDifTasa = tasaHoy > 0 && tasaFactura > 0 && tasaHoy > tasaFactura + 0.01;
-    const difBsEst = hayDifTasa && importe > 0 ? Math.round(importe * (tasaHoy - tasaFactura) * 100) / 100 : 0;
-    const difUsdEst = hayDifTasa && difBsEst > 0 ? Math.round((difBsEst / tasaHoy) * 100) / 100 : 0;
+    const hayDifTasa = tasaRefDif > 0 && tasaFactura > 0 && tasaRefDif > tasaFactura + 0.01;
+    const difBsEst = hayDifTasa && importe > 0 ? Math.round(importe * (tasaRefDif - tasaFactura) * 100) / 100 : 0;
+    const difUsdEst = hayDifTasa && difBsEst > 0 ? Math.round((difBsEst / tasaRefDif) * 100) / 100 : 0;
     const resaltarDif = hayDifTasa && (saldoResultante <= 0.005 || /transferencia|pago m/i.test(metodo));
     const cuentasOpciones = cuentasDestino.map((c) => ({ value: String(c.id), label: `${c.nombre} (${c.moneda})` }));
+    const descTasa = aTasaFactura
+        ? `Tasa factura${cuenta.emision ? ` (${fmtFecha(cuenta.emision)})` : ''}`
+        : cargandoTasaFecha
+            ? 'Consultando tasa BCV…'
+            : tasaDeFecha > 0
+                ? (esFechaPasada && fechaTasa ? `BCV al ${fmtFecha(fechaTasa)}` : 'BCV vigente hoy')
+                : (esFechaPasada ? 'Sin tasa para esa fecha' : 'Sin tasa BCV');
 
     return (
         <>
@@ -186,29 +225,60 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
                     data={[{ value: 'ABONO', label: 'Abono: el cliente pagó' }, { value: 'AJUSTE', label: 'Ajuste: la deuda sube' }]}
                 />
                 {!esAjuste && !cuenta.manual && (
-                    <Group gap="xs" align="flex-end" wrap="wrap">
-                        <SegmentedControl
-                            size="xs"
-                            color="navy.9"
-                            value={monedaMonto}
-                            onChange={(v) => { setMonedaMonto(v); setMonto(''); }}
-                            data={[{ value: 'USD', label: 'En USD ($)' }, { value: 'BS', label: 'En Bs' }]}
-                        />
-                        {monedaMonto === 'BS' && (
+                    <Stack gap={6}>
+                        <Group gap="xs" align="flex-end" wrap="wrap">
+                            <SegmentedControl
+                                size="xs"
+                                color="navy.9"
+                                value={monedaMonto}
+                                onChange={(v) => { setMonedaMonto(v); setMonto(''); }}
+                                data={[{ value: 'USD', label: 'En USD ($)' }, { value: 'BS', label: 'En Bs' }]}
+                            />
                             <NumberInput
                                 size="xs"
                                 label="Tasa BCV"
+                                description={descTasa}
                                 min={0}
                                 decimalScale={4}
                                 value={tasaManual}
                                 onChange={setTasaManual}
-                                w={130}
+                                disabled={aTasaFactura && tasaFactura > 0}
+                                placeholder={cargandoTasaFecha ? 'Consultando…' : 'Tasa BCV'}
+                                w={155}
                             />
+                            {Number(monto) > 0 && tasaUsada > 0 && (
+                                <Text size="xs" fw={700} c="navy.9" pb={4}>
+                                    {monedaMonto === 'BS' ? `= ${dolares(importeUsdCalculado)}` : `= ${bolivares(montoBsPreview)}`}
+                                </Text>
+                            )}
+                        </Group>
+                        {puedeUsarTasaFactura && (
+                            <Box
+                                p="xs"
+                                style={{
+                                    border: `1px solid ${aTasaFactura ? '#1971c2' : '#d5dbe5'}`,
+                                    borderRadius: 8,
+                                    background: aTasaFactura ? '#e7f5ff' : '#f8f9fa',
+                                }}
+                            >
+                                <Switch
+                                    checked={aTasaFactura}
+                                    onChange={(e) => setATasaFactura(e.currentTarget.checked)}
+                                    color="blue"
+                                    size="sm"
+                                    fw={700}
+                                    label={`¿Este abono es a la tasa de la factura? (Bs ${tasaFactura.toFixed(2)})`}
+                                    description={aTasaFactura
+                                        ? `Se aplicará la tasa de emisión${cuenta.emision ? ` (${fmtFecha(cuenta.emision)})` : ''}. Al pagar ${bolivares(saldoBsFacturaNeto)} la factura queda en $0.00.`
+                                        : (cargandoTasaFecha
+                                            ? `Consultando tasa BCV para el ${fmtFecha(fecha)}…`
+                                            : tasaDeFecha > 0
+                                                ? `Se usará la tasa BCV del ${fmtFecha(fechaTasa || fecha)} (Bs ${tasaDeFecha.toFixed(2)}). Actívalo si por consideración se le respeta la tasa de la factura.`
+                                                : `No se encontró tasa BCV para el ${fmtFecha(fecha)}. Puedes escribirla manualmente o activar la tasa de la factura.`)}
+                                />
+                            </Box>
                         )}
-                        {monedaMonto === 'BS' && Number(monto) > 0 && tasaUsada > 0 && (
-                            <Text size="xs" fw={700} c="navy.9">= {dolares(importeUsdCalculado)}</Text>
-                        )}
-                    </Group>
+                    </Stack>
                 )}
                 <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
                     <NumberInput
@@ -217,7 +287,9 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
                         rightSection={!esAjuste && cuenta.saldo > 0 ? (
                             <UnstyledButton
                                 fz={11} fw={800} c="brand.7" px={6}
-                                onClick={() => setMonto(monedaMonto === 'BS' && tasaUsada > 0 ? r2(saldoSinRet * tasaUsada) : r2(saldoSinRet))}
+                                onClick={() => setMonto(monedaMonto === 'BS'
+                                    ? (aTasaFactura && saldoBsFacturaNeto > 0 ? saldoBsFacturaNeto : r2(saldoSinRet * tasaUsada))
+                                    : r2(saldoSinRet))}
                                 aria-label="Abonar todo el saldo"
                             >
                                 TODO
@@ -269,7 +341,7 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
                             color="indigo"
                             fw={700}
                             label={hayDifTasa
-                                ? `Queda pendiente de pago el diferencial cambiario (tasa ${tasaFactura.toFixed(2)} → ${tasaHoy.toFixed(2)})`
+                                ? `Queda pendiente de pago el diferencial cambiario (tasa ${tasaFactura.toFixed(2)} → ${tasaRefDif.toFixed(2)})`
                                 : 'Marcar factura como pendiente de diferencial cambiario'}
                             description={difBsEst > 0
                                 ? `Diferencial estimado sobre este abono: ${bolivares(difBsEst)} (${dolares(difUsdEst)}). Al guardar podrás generar o no la Nota de Débito.`
@@ -285,7 +357,7 @@ export default function CambioDeudaModal({ cuenta, nuevoSaldo = null, tipoInicia
                 </Group>
                 <Group justify="flex-end" gap="xs">
                     <Button variant="default" size="sm" onClick={() => onCerrar(false)}>Cancelar</Button>
-                    <Button size="sm" color={esAjuste ? 'orange' : 'teal'} loading={guardar.isPending} disabled={!(importe > 0) || pasaDelSaldo} onClick={() => guardar.mutate()}>{esAjuste ? 'Registrar ajuste' : 'Abonar a esta factura'}</Button>
+                    <Button size="sm" color={esAjuste ? 'orange' : 'teal'} loading={guardar.isPending} disabled={!(importe > 0) || pasaDelSaldo || (!esAjuste && !cuenta.manual && !aTasaFactura && cargandoTasaFecha) || (!esAjuste && !esNoDinero && !cuenta.manual && !(tasaUsada > 0))} onClick={() => guardar.mutate()}>{esAjuste ? 'Registrar ajuste' : 'Abonar a esta factura'}</Button>
                 </Group>
             </Stack>
         </Dialogo>

@@ -64,7 +64,7 @@ export async function GET(request) {
                 (SELECT COALESCE(SUM("stockAlmacen" * "costoUsd"), 0)::float FROM "Productos") AS inventario,
                 (SELECT COALESCE(SUM(CASE WHEN "moneda" = 'BS' THEN "saldoPendiente" / NULLIF("tasaCambio", 0) ELSE "saldoPendiente" END), 0)::float FROM "CuentasPorCobrar" WHERE "estado" <> 'Pagado')
                  + (SELECT COALESCE(SUM(CASE WHEN v."moneda" = 'BS'
-                        THEN GREATEST(v."totalFinal" - COALESCE((SELECT SUM(a."montoVes") FROM "Abonos" a WHERE a."ventaId" = v."id"), 0), 0) / NULLIF(v."tasaCambio", 0)
+                        THEN GREATEST(v."totalFinal" - COALESCE((SELECT SUM(CASE WHEN ABS(COALESCE(a."tasaBcvAplicada", v."tasaCambio") - v."tasaCambio") < 0.005 THEN a."montoVes" ELSE ROUND((a."montoUsd" * v."tasaCambio")::numeric, 2) END) FROM "Abonos" a WHERE a."ventaId" = v."id"), 0), 0) / NULLIF(v."tasaCambio", 0)
                         ELSE GREATEST(v."totalFinal" - COALESCE((SELECT SUM(a."montoUsd") FROM "Abonos" a WHERE a."ventaId" = v."id"), 0), 0) END), 0)::float
                     FROM "Ventas" v WHERE v."clienteId" IS NOT NULL AND v."statusPago" <> 'Pagado' AND v."statusDespacho" <> 'Cancelado'
                       AND NOT EXISTS (SELECT 1 FROM "CuentasPorCobrar" x WHERE x."ventaId" = v."id")) AS "porCobrar",

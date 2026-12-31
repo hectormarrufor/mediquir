@@ -12,7 +12,7 @@ import {
     IconCheck, IconCircleCheck, IconDiscount, IconInfoCircle, IconPlus, IconPrinter, IconSparkles,
 } from '@tabler/icons-react';
 import { fechaCaracas } from '@/app/constants/hora';
-import { useTasaBcv } from '@/hooks/useTasaBcv';
+import { useTasaBcvPorFecha } from '@/hooks/useTasaBcv';
 import { Dialogo } from './Piezas';
 import CuentasDestinoModal, { metodoSugeridoPorCuenta, useCuentasDestino } from './CuentasDestinoModal';
 import { bolivares, dolares, enviar, fmtFecha, r2, usd, useEsTelefono } from './utilidades';
@@ -25,7 +25,6 @@ const puedeRetenerFactura = (f) => !f.manual && f.tipoDoc === 'FACTURA' && Numbe
 export default function AbonoMultipleModal({ grupo, onCerrar, onVerTransferencias = null }) {
     const queryClient = useQueryClient();
     const telefono = useEsTelefono();
-    const { tasa: tasaHoy } = useTasaBcv();
     const { data: dataCuentas } = useCuentasDestino();
     const cuentasDestino = useMemo(() => dataCuentas?.cuentas || [], [dataCuentas]);
 
@@ -42,6 +41,7 @@ export default function AbonoMultipleModal({ grupo, onCerrar, onVerTransferencia
     const [montoOriginal, setMontoOriginal] = useState('');
     const [fecha, setFecha] = useState(fechaCaracas());
     const [tasaCambio, setTasaCambio] = useState('');
+    const [aTasaFactura, setATasaFactura] = useState(false);
     const [cuentaDestinoId, setCuentaDestinoId] = useState(null);
     const [metodoPago, setMetodoPago] = useState('Transferencia');
     const [referencia, setReferencia] = useState('');
@@ -62,16 +62,29 @@ export default function AbonoMultipleModal({ grupo, onCerrar, onVerTransferencia
     const [resultadoGuardado, setResultadoGuardado] = useState(null);
     const [imprimiendoRecibo, setImprimiendoRecibo] = useState(false);
 
-    useEffect(() => {
-        if (tasaHoy > 0 && !tasaCambio) setTasaCambio(r2(tasaHoy));
-    }, [tasaHoy, tasaCambio]);
+    const { tasa: tasaDeFecha, fechaTasa, cargando: cargandoTasaFecha, esFechaPasada } = useTasaBcvPorFecha(fecha, {
+        enabled: Boolean(grupo),
+    });
+
+    const facturaPorId = useMemo(() => new Map(facturasPendientes.map((f) => [f.id, f])), [facturasPendientes]);
+
+    const tasaFacturaComun = useMemo(() => {
+        if (!seleccionadasIds.length) return null;
+        const tasas = seleccionadasIds
+            .map((id) => Number(facturaPorId.get(id)?.tasaVenta) || 0)
+            .filter((t) => t > 0);
+        if (tasas.length !== seleccionadasIds.length) return null;
+        const primera = tasas[0];
+        return tasas.every((t) => Math.abs(t - primera) < 0.005) ? primera : null;
+    }, [seleccionadasIds, facturaPorId]);
 
     useEffect(() => {
         if (!grupo) return;
         setMoneda('USD');
         setMontoOriginal('');
         setFecha(fechaCaracas());
-        setTasaCambio(tasaHoy > 0 ? r2(tasaHoy) : '');
+        setATasaFactura(false);
+        setTasaCambio(tasaDeFecha > 0 ? tasaDeFecha : '');
         setCuentaDestinoId(null);
         setMetodoPago('Transferencia');
         setReferencia('');
@@ -86,9 +99,23 @@ export default function AbonoMultipleModal({ grupo, onCerrar, onVerTransferencia
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [grupo?.id]);
 
-    const facturaPorId = useMemo(() => new Map(facturasPendientes.map((f) => [f.id, f])), [facturasPendientes]);
+    useEffect(() => {
+        if (aTasaFactura && !tasaFacturaComun) {
+            setATasaFactura(false);
+            return;
+        }
+        if (aTasaFactura && tasaFacturaComun > 0) {
+            setTasaCambio(tasaFacturaComun);
+        } else if (tasaDeFecha > 0) {
+            setTasaCambio(tasaDeFecha);
+        } else if (!cargandoTasaFecha && esFechaPasada) {
+            setTasaCambio('');
+        }
+    }, [fecha, tasaDeFecha, cargandoTasaFecha, esFechaPasada, aTasaFactura, tasaFacturaComun]);
 
-    const tasaNum = Number(tasaCambio) > 0 ? Number(tasaCambio) : (Number(tasaHoy) > 0 ? Number(tasaHoy) : 0);
+    const tasaNum = aTasaFactura && tasaFacturaComun > 0
+        ? tasaFacturaComun
+        : (Number(tasaCambio) > 0 ? Number(tasaCambio) : (Number(tasaDeFecha) > 0 ? Number(tasaDeFecha) : 0));
     const montoOrigNum = Number(montoOriginal) > 0 ? r2(montoOriginal) : 0;
     const montoTransferenciaUsd = moneda === 'USD'
         ? montoOrigNum
@@ -438,6 +465,7 @@ export default function AbonoMultipleModal({ grupo, onCerrar, onVerTransferencia
     const puedeGuardar = montoTransferenciaUsd > 0
         && Boolean(cuentaDestinoId)
         && Boolean(fecha)
+        && !(cargandoTasaFecha && !aTasaFactura)
         && (moneda === 'USD' || tasaNum > 0)
         && simulacion.items.length > 0
         && simulacion.estadoMonto !== 'EXCEDE'
@@ -508,15 +536,48 @@ export default function AbonoMultipleModal({ grupo, onCerrar, onVerTransferencia
                                 <NumberInput
                                     size="xs"
                                     label="Tasa BCV (Bs/$)"
+                                    description={aTasaFactura && tasaFacturaComun
+                                        ? 'Tasa de la(s) factura(s)'
+                                        : cargandoTasaFecha
+                                            ? 'Consultando tasa BCV…'
+                                            : tasaDeFecha > 0
+                                                ? (esFechaPasada && fechaTasa ? `Vigente al ${fmtFecha(fechaTasa)}` : 'Vigente hoy')
+                                                : (esFechaPasada ? `Sin tasa para ${fmtFecha(fecha)}` : 'Sin tasa BCV')}
                                     withAsterisk={moneda === 'BS'}
                                     min={0}
                                     decimalScale={4}
                                     value={tasaCambio}
                                     onChange={setTasaCambio}
-                                    placeholder={tasaHoy ? String(tasaHoy) : 'Tasa del día'}
+                                    disabled={aTasaFactura && Boolean(tasaFacturaComun)}
+                                    placeholder={cargandoTasaFecha ? 'Consultando…' : (tasaDeFecha ? String(tasaDeFecha) : 'Tasa BCV')}
                                     inputMode="decimal"
                                 />
                             </SimpleGrid>
+
+                            {tasaFacturaComun > 0 && (
+                                <Box
+                                    p="xs"
+                                    style={{
+                                        border: `1px solid ${aTasaFactura ? '#1971c2' : '#d5dbe5'}`,
+                                        borderRadius: 8,
+                                        background: aTasaFactura ? '#e7f5ff' : '#f8f9fa',
+                                    }}
+                                >
+                                    <Switch
+                                        size="xs"
+                                        color="blue"
+                                        fw={700}
+                                        checked={aTasaFactura}
+                                        onChange={(e) => setATasaFactura(e.currentTarget.checked)}
+                                        label={`¿Este pago es a la tasa de la(s) factura(s)? (Bs ${tasaFacturaComun.toFixed(2)})`}
+                                        description={aTasaFactura
+                                            ? 'Se aplicará la tasa original de emisión de las facturas seleccionadas.'
+                                            : (tasaDeFecha > 0
+                                                ? `Actualmente usando tasa BCV del ${fmtFecha(fechaTasa || fecha)} (Bs ${tasaDeFecha.toFixed(2)}).`
+                                                : 'Actívalo para mantener la tasa de emisión de las facturas.')}
+                                    />
+                                </Box>
+                            )}
 
                             {montoOrigNum > 0 && tasaNum > 0 && (
                                 <Group gap="xs" px={8} py={5} style={{ background: '#f8fafc', borderRadius: 6, border: '1px solid #e2e8f0' }}>

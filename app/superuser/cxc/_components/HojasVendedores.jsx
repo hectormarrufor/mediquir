@@ -47,6 +47,9 @@ export default function HojasVendedores() {
                 return setDialogo({ tipo: 'cobro', cuenta: {
                     id: factura.cxcId, ventaId: factura.ventaId, manual: false, documento: factura.numeroVenta || factura.documentoTexto, cliente: factura.clienteNombre || factura.clienteTexto || '',
                     saldo: Number(factura.saldoCxc), tipoDoc: factura.tipoDoc, retEstado: factura.retEstado || null,
+                    tasaVenta: Number(factura.tasaVenta) || 0,
+                    emision: factura.emisionVenta || factura.fecha || null,
+                    saldoBsFactura: factura.saldoBsCxc !== null && factura.saldoBsCxc !== undefined ? Number(factura.saldoBsCxc) : null,
                     retEsperada: factura.tipoDoc === 'FACTURA' && ivaUsd > 0 ? r2(ivaUsd * 0.75) : 0,
                 } });
             }

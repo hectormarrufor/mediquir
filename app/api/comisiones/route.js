@@ -67,6 +67,10 @@ export async function GET() {
                        FROM "CuentasPorCobrar" c WHERE c."ventaId" = cv."ventaId" ORDER BY c.id DESC LIMIT 1) AS "saldoCxc",
                     (SELECT c.id FROM "CuentasPorCobrar" c WHERE c."ventaId" = cv."ventaId" ORDER BY c.id DESC LIMIT 1) AS "cxcId",
                     v."tipoDocumento"::text AS "tipoDoc",
+                    v."tasaCambio"::float AS "tasaVenta",
+                    (COALESCE(v."fechaEmision", v."createdAt") AT TIME ZONE 'America/Caracas')::date::text AS "emisionVenta",
+                    (SELECT (CASE WHEN c.moneda::text = 'BS' THEN c."saldoPendiente" ELSE NULL END)::float
+                       FROM "CuentasPorCobrar" c WHERE c."ventaId" = cv."ventaId" ORDER BY c.id DESC LIMIT 1) AS "saldoBsCxc",
                     (SELECT r.estado FROM "RetencionesIva" r WHERE r."ventaId" = cv."ventaId" LIMIT 1) AS "retEstado",
                     (v."montoIva" / (CASE WHEN v.moneda::text = 'BS' THEN NULLIF(v."tasaCambio", 0) ELSE 1 END))::float AS "ivaUsd",
                     -- IVA que el cliente retuvo (75 %): no lo paga en dinero. Descuentos otorgados: tampoco generan comisión.

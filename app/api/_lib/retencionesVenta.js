@@ -10,9 +10,20 @@ const { Abono, CuentaPorCobrar, RetencionIva, Cliente, VentaDetalle, MovimientoF
 export const hoyCaracas = () =>
     new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
+const r2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+
+// Convierte un abono a la moneda en que está anclada la cuenta por cobrar sin alterar los Bs reales que pagó el cliente.
+export function abonoEnMonedaCuenta(abono, monedaCuenta, tasaCuenta) {
+    if (monedaCuenta !== 'BS') return Number(abono.montoUsd) || 0;
+    const tc = Number(tasaCuenta) || 1;
+    const tasaAbono = Number(abono.tasaBcvAplicada) || Number(abono.tasaCambio) || tc;
+    if (Math.abs(tasaAbono - tc) < 0.005) return Number(abono.montoVes) || 0;
+    return r2((Number(abono.montoUsd) || 0) * tc);
+}
+
 // Deja el cobro de la venta coherente con sus abonos (incluida la retención): saldo de la cuenta por cobrar y estado de pago
 export async function recalcularCobro(venta, t) {
-    const abonos = await Abono.findAll({ where: { ventaId: venta.id }, attributes: ['montoUsd', 'montoVes'], transaction: t });
+    const abonos = await Abono.findAll({ where: { ventaId: venta.id }, attributes: ['montoUsd', 'montoVes', 'tasaBcvAplicada', 'tasaCambio'], transaction: t });
     const totalUsd = venta.moneda === 'BS' ? aDolares(Number(venta.totalFinal), Number(venta.tasaCambio)) : Number(venta.totalFinal);
     const abonadoUsd = abonos.reduce((a, x) => a + Number(x.montoUsd), 0);
     let pagada = abonadoUsd >= totalUsd - 0.005;
@@ -22,8 +33,9 @@ export async function recalcularCobro(venta, t) {
         // Sin cuenta por cobrar: venta de contado. Si se cobró en caja al registrarla, ese cobro son sus ingresos de caja (no abonos).
         // Se compara en la moneda de la venta para no perder céntimos al convertir.
         const enMoneda = (x) => Number(venta.moneda === 'BS' ? x.montoVes : x.montoUsd) || 0;
+        const tasaVenta = Number(venta.tasaCambio) || 1;
         const cobradoCaja = await MovimientoFinanciero.findAll({ where: { ventaId: venta.id, tipo: 'INGRESO', abonoId: null }, attributes: ['montoUsd', 'montoVes'], transaction: t });
-        const cobrado = abonos.reduce((a, x) => a + enMoneda(x), 0) + cobradoCaja.reduce((a, x) => a + enMoneda(x), 0);
+        const cobrado = abonos.reduce((a, x) => a + abonoEnMonedaCuenta(x, venta.moneda, tasaVenta), 0) + cobradoCaja.reduce((a, x) => a + enMoneda(x), 0);
         pagada = cobrado >= Number(venta.totalFinal) - 0.005;
     }
     // La cuenta creada por una nota de débito sobre una factura ya cobrada solo tiene la deuda de la nota: sus pagos no son los de la factura
@@ -33,12 +45,13 @@ export async function recalcularCobro(venta, t) {
         return;
     }
     if (cxc) {
-        const abonado = cxc.moneda === 'USD' ? abonadoUsd : abonos.reduce((a, x) => a + Number(x.montoVes), 0);
-        const pendiente = Math.max(0, Number((Number(cxc.montoTotal) - abonado).toFixed(2)));
         const tasaCuenta = Number(cxc.tasaCambio) || Number(venta.tasaCambio) || 1;
+        const abonado = cxc.moneda === 'USD' ? abonadoUsd : abonos.reduce((a, x) => a + abonoEnMonedaCuenta(x, 'BS', tasaCuenta), 0);
+        const pendiente = Math.max(0, Number((Number(cxc.montoTotal) - abonado).toFixed(2)));
         const saldoUsd = cxc.moneda === 'BS' ? pendiente / tasaCuenta : pendiente;
-        cxc.saldoPendiente = saldoUsd <= 0.005 ? 0 : pendiente;
-        cxc.estado = saldoUsd <= 0.005 ? 'Pagado' : 'Pendiente';
+        const liquidada = saldoUsd <= 0.01;
+        cxc.saldoPendiente = liquidada ? 0 : pendiente;
+        cxc.estado = liquidada ? 'Pagado' : 'Pendiente';
         await cxc.save({ transaction: t });
         pagada = cxc.estado === 'Pagado'; // con notas de débito la deuda es mayor que el total de la factura
     }

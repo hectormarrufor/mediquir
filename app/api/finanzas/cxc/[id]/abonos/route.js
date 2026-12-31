@@ -23,6 +23,7 @@ export async function POST(request, { params }) {
             diferencialPendiente: Boolean(b.diferencialPendiente), tasaDiferencial: b.tasaDiferencial ? Number(b.tasaDiferencial) : null,
             cuentaDestinoId: b.cuentaDestinoId || null, cuentaDestinoNombre: b.cuentaDestinoNombre || null,
             tasaPersonalizada: b.tasaCambio ? Number(b.tasaCambio) : null,
+            montoBsExacto: b.montoBsExacto !== undefined && b.montoBsExacto !== null && Number(b.montoBsExacto) > 0 ? Number(b.montoBsExacto) : null,
             transaction: t,
         });
         await t.commit();

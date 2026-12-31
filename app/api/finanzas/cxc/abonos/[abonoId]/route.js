@@ -53,10 +53,12 @@ export async function PUT(request, { params }) {
             const tasa = (await tasaDelDia(cambios.fechaPago || abono.fechaPago, { transaction: t })) || Number(abono.tasaBcvAplicada) || 1;
             const monto = cambios.montoUsd ?? Number(abono.montoUsd);
             const cxc = await CuentaPorCobrar.findOne({ where: { ventaId: venta.id }, transaction: t });
+            const esNoDinero = /retenci|nota de cr|descuento|ajuste/i.test(String(cambios.metodoPago || abono.metodoPago || ''));
             const tasaCuenta = cxc?.moneda === 'BS' ? (Number(cxc.tasaCambio) || Number(venta.tasaCambio) || tasa) : tasa;
-            const montoVesCuenta = r2(monto * tasaCuenta);
-            montoVesCaja = r2(monto * tasa);
-            Object.assign(cambios, { tasaBcvAplicada: tasa, tasaCambio: tasaCuenta, montoVes: montoVesCuenta, montoBs: montoVesCuenta });
+            const tasaReg = esNoDinero && cxc?.moneda === 'BS' ? tasaCuenta : tasa;
+            const montoVesReg = r2(monto * tasaReg);
+            montoVesCaja = montoVesReg;
+            Object.assign(cambios, { tasaBcvAplicada: tasaReg, tasaCambio: tasaReg, montoVes: montoVesReg, montoBs: montoVesReg });
         }
         await abono.update(cambios, { transaction: t });
         // Si el abono tenía su ingreso de caja, ese movimiento sigue al abono

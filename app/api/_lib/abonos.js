@@ -5,6 +5,7 @@ import db from '../../../models/index.js';
 import { aBolivares, aDolares } from '../../constants/facturacion.js';
 import { generarComisionPorPago, completarComisionAlSaldar } from './comisionesPago.js';
 import { asegurarEsquemaTransferencias } from './cuentasDestino.js';
+import { abonoEnMonedaCuenta } from './retencionesVenta.js';
 
 const { Abono, CuentaPorCobrar, MovimientoFinanciero, CategoriaFinanciera, RetencionIva, NotaFiscal } = db;
 
@@ -34,8 +35,8 @@ export async function asegurarCuentaContado({ venta, transaction: t }) {
     if (venta.statusDespacho === 'Cancelado') throw new ErrorAbono('Esta venta está cancelada', 409);
     if (venta.statusPago === 'Pagado') throw new ErrorAbono('Esta venta ya está pagada', 409);
     if (!venta.clienteId) throw new ErrorAbono('La venta no tiene cliente: no se le puede llevar una cuenta', 409);
-    const abonos = await Abono.findAll({ where: { ventaId: venta.id }, attributes: ['montoUsd', 'montoVes'], transaction: t });
-    const abonado = abonos.reduce((a, x) => a + Number(venta.moneda === 'BS' ? x.montoVes : x.montoUsd), 0);
+    const abonos = await Abono.findAll({ where: { ventaId: venta.id }, attributes: ['montoUsd', 'montoVes', 'tasaBcvAplicada', 'tasaCambio'], transaction: t });
+    const abonado = abonos.reduce((a, x) => a + abonoEnMonedaCuenta(x, venta.moneda, Number(venta.tasaCambio) || 1), 0);
     // La deuda de la factura incluye sus notas de débito (el cliente debe más por ellas)
     const notas = await NotaFiscal.findAll({ where: { ventaId: venta.id, origen: 'VENTA', tipo: 'DEBITO', estado: 'EMITIDA' }, attributes: ['totalFinal'], transaction: t });
     const debitos = notas.reduce((a, n) => a + Number(n.totalFinal), 0);
@@ -84,15 +85,17 @@ export async function registrarAbono({
 
     // En la moneda de la cuenta (la que se descuenta del saldo)
     const saldo = Number(cxc.saldoPendiente);
-    let enMonedaCuenta = cxc.moneda === 'USD' ? abonoUsd : abonoBs;
+    const tasaCuenta = Number(cxc.tasaCambio) || Number(venta.tasaCambio) || 1;
+    const mismaTasaCuenta = cxc.moneda !== 'BS' || Math.abs(tasaNum - tasaCuenta) < 0.005;
+    let enMonedaCuenta = cxc.moneda === 'USD' ? abonoUsd : (mismaTasaCuenta ? abonoBs : r2(abonoUsd * tasaCuenta));
     const exceso = r2(enMonedaCuenta - saldo);
     if (exceso > 0.01) {
-        const tolerancia = cxc.moneda === 'USD' ? toleranciaUsd : toleranciaUsd * tasaNum;
+        const tolerancia = cxc.moneda === 'USD' ? toleranciaUsd : toleranciaUsd * tasaCuenta;
         if (exceso > tolerancia) {
             throw new ErrorAbono(`El abono (${enMonedaCuenta.toFixed(2)} ${cxc.moneda}) supera el saldo pendiente (${saldo.toFixed(2)} ${cxc.moneda})`, 409, 'EXCEDE_SALDO');
         }
-        // Diferencia mínima por la tasa: se liquida exactamente el saldo
-        if (cxc.moneda === 'USD') abonoUsd = saldo; else abonoBs = saldo;
+        // Diferencia mínima por la tasa: se liquida exactamente el saldo sin alterar los Bs pagados si fue otra tasa
+        if (cxc.moneda === 'USD') abonoUsd = saldo; else if (mismaTasaCuenta) abonoBs = saldo;
         enMonedaCuenta = saldo;
     }
 
@@ -106,9 +109,8 @@ export async function registrarAbono({
     const comisionesCreadas = await generarComisionPorPago({ abono, forzarLineaAbono: forzarLineaAbonoComision, transaction: t });
 
     const pendiente = Math.max(0, r2(saldo - enMonedaCuenta));
-    const tasaCuenta = Number(cxc.tasaCambio) || Number(venta.tasaCambio) || 1;
     const saldoUsd = cxc.moneda === 'BS' ? pendiente / tasaCuenta : pendiente;
-    const liquidada = saldoUsd <= 0.005;
+    const liquidada = saldoUsd <= 0.01;
     cxc.saldoPendiente = liquidada ? 0 : pendiente;
     if (liquidada) {
         cxc.estado = 'Pagado';

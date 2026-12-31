@@ -80,18 +80,27 @@ export async function registrarAbonoCxc({
         await cuenta.reload({ transaction: t });
         return { abono: registrado, cuenta, retencion: retencionDeclarada };
     }
-    // En cuentas en bolívares, el abono se convierte a la tasa de la cuenta; si liquida el saldo en USD se asientan los bolívares exactos pendientes para no dejar centavos de residuo.
-    const montoBsCuenta = cuenta.moneda === 'BS'
-        ? ((tipo === 'ABONO' && importe > 0 && Math.abs(importe - saldoUsd) <= 0.01) ? r2(Number(cuenta.saldoPendiente)) : r2(importe * tasaCuenta))
-        : (montoBsExacto !== null && Number(montoBsExacto) > 0 ? r2(montoBsExacto) : r2(importe * tasa));
+    // En pagos reales de dinero se guardan los bolívares efectivamente pagados (con la tasa del pago o montoBsExacto),
+    // mientras que en retenciones, notas de crédito, descuentos y ajustes se mantiene anclado a la tasa de la cuenta.
+    const esPagoDinero = tipo === 'ABONO' && importe > 0 && !noEsDinero;
+    const mismaTasaCuenta = cuenta.moneda === 'BS' && Math.abs(tasa - tasaCuenta) < 0.005;
+    const montoBsReal = montoBsExacto !== null && Number(montoBsExacto) > 0
+        ? r2(montoBsExacto)
+        : (mismaTasaCuenta && Math.abs(importe - saldoUsd) <= 0.01 ? r2(Number(cuenta.saldoPendiente)) : r2(importe * tasa));
+    const tasaReg = esPagoDinero ? tasa : (cuenta.moneda === 'BS' ? tasaCuenta : tasa);
+    const montoBsReg = esPagoDinero
+        ? montoBsReal
+        : (cuenta.moneda === 'BS'
+            ? ((tipo === 'ABONO' && importe > 0 && Math.abs(importe - saldoUsd) <= 0.01) ? r2(Number(cuenta.saldoPendiente)) : r2(importe * tasaCuenta))
+            : r2(importe * tasa));
     const abono = await Abono.create({
         ventaId: venta.id, fechaPago, metodoPago, referencia: refLimpia,
-        montoUsd: importe, tasaBcvAplicada: tasa, montoVes: montoBsCuenta, montoBs: montoBsCuenta, tasaCambio: cuenta.moneda === 'BS' ? tasaCuenta : tasa,
+        montoUsd: importe, tasaBcvAplicada: tasaReg, montoVes: montoBsReg, montoBs: montoBsReg, tasaCambio: tasaReg,
         notas: notasAbono,
         cuentaDestinoId: cuentaDest.id, cuentaDestinoNombre: cuentaDest.nombre, transferenciaId: transferenciaId || null,
     }, { transaction: t });
 
-    if (tipo === 'ABONO' && importe > 0 && !noEsDinero) {
+    if (esPagoDinero) {
         await generarComisionPorPago({ abono, forzarLineaAbono: forzarLineaAbonoComision, transaction: t });
     }
 
@@ -102,9 +111,8 @@ export async function registrarAbonoCxc({
         if (!yaTieneIngreso) {
             let cat = await CategoriaFinanciera.findOne({ where: { nombre: 'Ingreso por Cobranza (CxC)' }, transaction: t });
             if (!cat) cat = await CategoriaFinanciera.create({ nombre: 'Ingreso por Cobranza (CxC)', tipo: 'INGRESO' }, { transaction: t });
-            const montoVesCaja = montoBsExacto !== null && Number(montoBsExacto) > 0 ? r2(montoBsExacto) : r2(importe * tasa);
             await MovimientoFinanciero.create({
-                tipo: 'INGRESO', fecha: fechaPago, metodoPago, referencia: abono.referencia, montoUsd: importe, tasaBcvAplicada: tasa, montoVes: montoVesCaja,
+                tipo: 'INGRESO', fecha: fechaPago, metodoPago, referencia: abono.referencia, montoUsd: importe, tasaBcvAplicada: tasa, montoVes: montoBsReal,
                 descripcion: `Cobranza ${venta.numeroDocumento}`, categoriaId: cat.id, ventaId: venta.id, abonoId: abono.id,
                 cuentaDestinoId: cuentaDest.id, cuentaDestinoNombre: cuentaDest.nombre,
             }, { transaction: t });
